@@ -1,0 +1,29 @@
+# Fase 1 — ouvido: wake word -> VAD -> STT -> texto no console.
+# Fora do Turborepo de propósito (voice/CLAUDE.md).
+#
+#   python -m venv .venv
+#   .venv\Scripts\activate        (Windows)   |   source .venv/bin/activate (WSL)
+#   pip install -r requirements.txt
+#   python -m voice.wake.baixar_modelos
+#   python -m voice.principal
+
+# Wake word — o modelo hey_jarvis já vem pré-treinado.
+openwakeword>=0.6.0
+
+# Captura de microfone.
+sounddevice>=0.5.0
+numpy>=1.26,<3
+
+# STT. Puxa CTranslate2; o modelo baixa no primeiro uso.
+faster-whisper>=1.1.0
+
+# CUDA para o CTranslate2 sem instalar o Toolkit inteiro.
+# Necessário no Windows quando não há CUDA no sistema — sem estas duas, a
+# carga do modelo passa e a primeira inferência morre com
+# "Library cublas64_12.dll is not found". Ver voice/cuda.py.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+
+# VAD do Silero via torch.hub. Opcional: sem ele o corte de silêncio cai
+# para energia RMS, que funciona mas é mais burro.
+# torch>=2.4.0

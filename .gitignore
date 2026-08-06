@@ -53,6 +53,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+*.tflite
 .pytest_cache/
 .ruff_cache/
 

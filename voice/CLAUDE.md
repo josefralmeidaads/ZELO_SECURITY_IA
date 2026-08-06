@@ -40,8 +40,10 @@ Rode o wake word em CPU e mantenha o STT carregado em GPU — carregar o modelo 
 
 O projeto usa **duas vozes**, escolhidas por variável de ambiente (`VOICE_PROFILE`):
 
-- `publica` — voz TTS genérica (Piper, voz masculina britânica). **Padrão.**
+- `publica` — voz TTS genérica: Piper `pt_BR-faber-medium`. **Padrão.**
 - `privada` — voz clonada, uso doméstico exclusivo
+
+**O agente responde em português.** "Britânico" aqui é jeito, não sotaque: em português não existe timbre britânico, e forçar um rende sotaque estrangeiro ruim. A sensação de Jarvis — tratamento formal, concisão, ironia seca — vem do prompt da persona em `apps/api`. Ver §Personalidade vs. voz.
 
 ### Inegociáveis
 
@@ -83,6 +85,9 @@ Teste a persona com a voz `publica` antes de investir na clonagem — é comum j
 | Wake word → início da captura | < 200ms |
 | Fim da fala (VAD) → transcrição | < 800ms |
 | LLM → primeira palavra da resposta | < 1,5s |
-| **Total percebido** | **< 3s** |
+| **TTS → primeira amostra de áudio** | **< 300ms** |
+| **Total percebido** | **< 2,9s** |
+
+A execução no dispositivo fica **fora** do caminho crítico — o agente fala antes de a luz responder.
 
 Acima disso o agente "parece travado" e a experiência degrada rápido. Prefira modelo menor com resposta rápida a modelo grande com resposta lenta — em assistente de voz, latência pesa mais que qualidade.
