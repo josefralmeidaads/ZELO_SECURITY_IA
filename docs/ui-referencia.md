@@ -92,4 +92,7 @@ Latência por etapa, falsos positivos do wake word, taxa de desambiguação, fal
 
 - Nada depende só de cor: estado sempre tem ícone ou texto
 - Contraste mínimo AA em texto e em indicadores de estado
-- Alvos de toque adequados — o painel será aberto no celular também
+- Foco de teclado sempre visível
+- `prefers-reduced-motion` respeitado, preservando o indicador de escuta
+
+**Escopo:** o painel é operado só no PC. Celular saiu — junto com ele saiu o alvo de toque de 44px, e o risco de expor a API na rede deixou de existir (a API faz bind em `127.0.0.1`).

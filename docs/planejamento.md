@@ -8,15 +8,18 @@ Este documento guarda o **porquê** das decisões. As regras operacionais ficam 
 
 ## 1. Premissas
 
-| Premissa                              | Consequência                                                              |
-| ------------------------------------- | ------------------------------------------------------------------------- |
-| Roda local na RTX 5070                | Sem custo recorrente, sem dependência de internet, privacidade por padrão |
-| Uso doméstico, um usuário             | Sem multi-tenancy, sem autenticação complexa                              |
-| Luzes Tuya já existem, hoje via Alexa | Home Assistant como abstração; Alexa pode conviver                        |
-| Deve suportar outros equipamentos     | O domínio fala com dispositivos genéricos, não com Tuya                   |
-| Voz privada só em casa                | Adapter plugável, voz pública como padrão                                 |
-| Guarda informações pessoais           | Memória persistente + portão de consentimento para a nuvem                |
-| Windows como máquina principal        | WSL2 para o stack Python                                                  |
+| Premissa                              | Consequência                                                                                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Roda local na RTX 5070                | Sem custo recorrente, sem dependência de internet, privacidade por padrão                                         |
+| Uso doméstico, um usuário             | Sem multi-tenancy, sem autenticação complexa                                                                      |
+| Luzes Tuya já existem, hoje via Alexa | Home Assistant como abstração; Alexa pode conviver                                                                |
+| Deve suportar outros equipamentos     | O domínio fala com dispositivos genéricos, não com Tuya                                                           |
+| Voz privada só em casa                | Adapter plugável, voz pública como padrão                                                                         |
+| Guarda informações pessoais           | Memória persistente + portão de consentimento para a nuvem                                                        |
+| Windows como máquina principal        | WSL2 para o stack Python                                                                                          |
+| Microfone do fone, no PC              | Alta relação sinal-ruído; **sem eco acústico** — o agente não escuta a si mesmo e não dispara o próprio wake word |
+| Painel operado só no PC               | API faz bind em `127.0.0.1`; sem token, sem LAN, sem trabalho responsivo para celular                             |
+| Agente responde em português          | Piper `pt_BR-faber-medium`; a personalidade britânica vive no prompt, não no timbre                               |
 
 ---
 
@@ -94,12 +97,18 @@ Consequência de arquitetura: **um único portão**. Todo caminho que envia dado
 
 Num agente de voz, latência pesa mais que qualidade de resposta. Um que responde em 5 segundos com resposta ótima é pior que um que responde em 1,5s com resposta boa — porque o usuário desiste de falar com ele.
 
-| Etapa                     | Alvo     |
-| ------------------------- | -------- |
-| Wake word → captura       | < 200ms  |
-| Fim da fala → transcrição | < 800ms  |
-| LLM → primeira palavra    | < 1,5s   |
-| **Total percebido**       | **< 3s** |
+| Etapa                      | Alvo        |
+| -------------------------- | ----------- |
+| Wake word → captura        | < 200ms     |
+| Fim da fala → transcrição  | < 800ms     |
+| Resolução de intenção      | < 100ms     |
+| LLM → primeira palavra     | < 1,5s      |
+| **TTS → primeira amostra** | **< 300ms** |
+| **Total percebido**        | **< 2,9s**  |
+
+A **execução no dispositivo fica fora do caminho crítico**: o agente começa a falar antes de a luz responder, e corrige em seguida se falhar.
+
+A tabela anterior somava 2,5s de um alvo de 3s **sem incluir a síntese** — o orçamento estava estourado no papel. Daí a linha do TTS e o gate da fase 8: medir XTTS-v2 na RTX 5070 antes de começar. Se não entregar a primeira amostra em 300ms, a voz privada não entra no caminho crítico — fica para respostas longas, com Piper respondendo o resto. O alvo é o requisito; o engine é meio.
 
 Implicações práticas:
 
@@ -112,38 +121,47 @@ Implicações práticas:
 
 ## 6. Roadmap e sequenciamento
 
-| Fase | Entrega                                                    | Depende de |
-| ---- | ---------------------------------------------------------- | ---------- |
-| 0    | Scaffold do monorepo, CI, lint, teste de arquitetura       | —          |
-| 1    | Wake word → STT → texto no console                         | —          |
-| 2    | Home Assistant + Tuya; acender/apagar por comando          | 1          |
-| 3    | Domínio e orquestrador: intenções, dispositivos, rotinas   | 2          |
-| 4    | TTS com voz genérica + persona Jarvis                      | 3          |
-| 5    | Memória pessoal + roteamento local/nuvem com autorização   | 3          |
-| 6    | Painel web: histórico, dispositivos, memória, configuração | 5          |
-| 7    | Voz privada como adapter alternativo                       | 4          |
-| 8    | Satélites de áudio em outros cômodos                       | 4          |
+Reordenado — decisões em `docs/decisoes.md`. A prioridade passou a ser **ver o agente conversando antes de integrar a casa**.
 
-**Por que a fase 7 vem depois da 4:** ter a voz genérica funcionando primeiro garante que o sistema nunca dependa da voz privada para operar. Invertendo a ordem, a voz privada viraria caminho padrão por inércia.
+| Fase | Entrega                                                                 | Depende de |
+| ---- | ----------------------------------------------------------------------- | ---------- |
+| 0    | Scaffold, CI, lint, teste de arquitetura, bind local, tokens de design  | —          |
+| 1    | **Ouvido** — wake word `hey_jarvis` → faster-whisper → texto no console | 0          |
+| 2    | **Cérebro** — Ollama + persona Jarvis, texto→texto, streaming           | 1          |
+| 3    | **Voz** — Piper, streaming LLM→TTS. _O agente conversa._                | 2          |
+| 4    | **Domínio** — `Interacao`, intenções, controlador de dispositivo falso  | 3          |
+| 5    | **Painel** — timeline, escuta, badge de voz, diagnóstico                | 4          |
+| 6    | **Memória** — fatos, `SeletorDeModelo`, autorização + telas             | 5          |
+| 7    | **Casa** — Home Assistant + LocalTuya; troca o falso pelo real. Rotinas | 4          |
+| 8    | Voz privada como adapter alternativo                                    | 3          |
+| 9    | Satélites de áudio em outros cômodos                                    | 3          |
 
-**Por que o painel vem depois da memória:** a tela de memória é uma das mais importantes do painel; construir o painel antes obrigaria a voltar nele.
+**Por que a voz privada vem depois da genérica:** ter a voz genérica funcionando primeiro garante que o sistema nunca dependa da voz privada para operar. Invertendo a ordem, a voz privada viraria caminho padrão por inércia.
 
-**Por que satélites ficam por último:** resolver captura multi-cômodo antes do pipeline funcionar é otimização prematura. O microfone do PC basta até a fase 6.
+**Por que a casa saiu do meio do caminho:** a entrega antiga da fase 2 — "acender/apagar **por comando**" — exigia interpretar linguagem natural sem `ResolvedorDeIntencao`, o que só é possível com `if`s no adapter. É o retrabalho que a §2 deste documento condena, chegando por _seguir_ a ordem. Reduzida a "conectividade verificada", a integração vira folha do grafo: nada depende dela, e ela pode ir para onde for mais útil.
+
+**Por que o painel vem antes da memória agora:** a autorização de nuvem exige mostrar o payload à vista, e isso precisa de tela. Com o painel antes, o diálogo de autorização existe quando a nuvem for ligada. A **tela** de memória continua nascendo junto com a memória, na fase 6 — o argumento original está preservado.
+
+**Por que a fase 3 fecha o loop de voz:** latência é o requisito dominante. Voz → Ollama → voz mede o orçamento de 2,9s inteiro antes de existir uma linha de domínio.
+
+**Por que satélites ficam por último:** resolver captura multi-cômodo antes do pipeline funcionar é otimização prematura. O microfone do fone basta até a fase 9 — e fone fechado ainda elimina o eco acústico, que com caixa de som faria o agente disparar o próprio wake word.
 
 ---
 
 ## 7. Riscos
 
-| Risco                                          | Impacto            | Mitigação                                                                |
-| ---------------------------------------------- | ------------------ | ------------------------------------------------------------------------ |
-| Dado pessoal indo para nuvem sem consentimento | **Alto**           | Portão único; autorização pontual; registro no histórico                 |
-| Voz privada vazar em material público          | **Alto**           | Adapter plugável, voz pública como padrão, `.gitignore` desde o commit 1 |
-| Falsos positivos do wake word                  | Alto no uso diário | Ajuste de sensibilidade; palavra menos comum se necessário               |
-| Fadiga de consentimento (aceitar sem ler)      | Médio              | Perguntar só quando há fato pessoal envolvido                            |
-| Comando executado no alvo errado               | Médio-alto         | Desambiguação no domínio; nomeação distinta dos dispositivos             |
-| Latência acima de 3s                           | Alto               | Modelos residentes, VAD, streaming, modelo menor                         |
-| Dependência da nuvem Tuya                      | Médio              | LocalTuya com fallback                                                   |
-| Qualidade do microfone                         | Médio              | Investir em mic com array antes de trocar modelo de STT                  |
+| Risco                                           | Impacto            | Mitigação                                                                       |
+| ----------------------------------------------- | ------------------ | ------------------------------------------------------------------------------- |
+| Dado pessoal indo para nuvem sem consentimento  | **Alto**           | Portão único; autorização pontual; registro no histórico                        |
+| Voz privada vazar em material público           | **Alto**           | Adapter plugável, voz pública como padrão, `.gitignore` desde o commit 1        |
+| Falsos positivos do wake word                   | Alto no uso diário | Ajuste de sensibilidade; palavra menos comum se necessário                      |
+| Fadiga de consentimento (aceitar sem ler)       | Médio              | Perguntar só quando há fato pessoal envolvido                                   |
+| Comando executado no alvo errado                | Médio-alto         | Desambiguação no domínio; nomeação distinta dos dispositivos                    |
+| Latência acima de 2,9s                          | Alto               | Modelos residentes, VAD, streaming, modelo menor; TTS com alvo próprio          |
+| **Painel acessível na rede**                    | **Alto**           | Bind em `127.0.0.1`; expor sem `API_TOKEN` aborta o boot (D5)                   |
+| **Histórico virar 2º depósito de dado pessoal** | **Alto**           | Log guarda evento e hash; payload só se autorizado, e expira em 30 dias (D4)    |
+| Dependência da nuvem Tuya                       | Médio              | LocalTuya com fallback                                                          |
+| Qualidade do microfone                          | Médio              | Mic de proximidade (fone) já reduz falso positivo; medir antes de trocar modelo |
 
 ---
 

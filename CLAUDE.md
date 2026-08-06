@@ -36,10 +36,14 @@ Roda **na máquina local** (RTX 5070). Nuvem é exceção, não padrão.
 | Estilo/UI    | Tailwind CSS + shadcn/ui                                    |
 | Orquestrador | Node + Fastify + TypeScript (DDD)                           |
 | Validação    | zod                                                         |
-| Voz          | Python — openWakeWord/Porcupine, faster-whisper, Piper/XTTS |
+| Tempo real   | `@fastify/websocket`                                        |
+| Voz          | Python — openWakeWord (`hey_jarvis`), faster-whisper, Piper |
 | LLM          | **Ollama local** (padrão); nuvem sob autorização            |
 | Casa         | Home Assistant + LocalTuya                                  |
-| Persistência | SQLite (local) ou PostgreSQL                                |
+| Persistência | **SQLite com WAL** (D11)                                    |
+| Formatação   | Prettier no estilo Rocketseat + ESLint 10 flat              |
+
+O agente **responde em português** com a voz Piper `pt_BR-faber-medium`. A personalidade britânica do Jarvis — tratamento formal, respostas curtas, ironia seca — vive no **prompt**, não no timbre.
 
 ---
 
@@ -94,7 +98,9 @@ Isso não é preciosismo — é o mecanismo que impede a voz privada de vazar nu
 
 - **pnpm** como gerenciador. Não usar npm ou yarn.
 - TypeScript estrito. `any` só com justificativa em comentário.
-- **Domínio escrito em português** (`Comando`, `Intencao`, `Dispositivo`, `Rotina`, `Sessao`, `Enunciado`, `FatoPessoal`). Infraestrutura e libs em inglês.
+- **Domínio escrito em português** (`Comando`, `Intencao`, `Dispositivo`, `Rotina`, `Sessao`, `Enunciado`, `FatoPessoal`, `Interacao`). Infraestrutura e libs em inglês.
+- Formatação por **Prettier** (`.prettierrc.json`), no estilo do `@rocketseat/eslint-config`: 80 colunas, aspas simples, sem ponto e vírgula, trailing comma em tudo. O pacote da Rocketseat em si não entra — é `.eslintrc` com peer `eslint@^8` e empacota `@typescript-eslint@6`, que suporta TypeScript `<5.4`.
+- `pnpm verificar` roda formato, lint, typecheck, teste e arquitetura. É o que o CI roda.
 - Erros de domínio são classes em `domain/errors/`, nunca strings soltas.
 - Commits em português, imperativo ("adiciona detector de palavra de ativação").
 
@@ -102,19 +108,27 @@ Isso não é preciosismo — é o mecanismo que impede a voz privada de vazar nu
 
 ## Roadmap
 
-| Fase | Entrega                                                    | Depende de |
-| ---- | ---------------------------------------------------------- | ---------- |
-| 0    | Scaffold do monorepo, CI, lint, teste de arquitetura       | —          |
-| 1    | Pipeline de voz mínimo: wake word → STT → texto no console | —          |
-| 2    | Home Assistant + Tuya; acender/apagar luz por comando      | 1          |
-| 3    | Domínio e orquestrador: intenções, dispositivos, rotinas   | 2          |
-| 4    | TTS com voz genérica + personalidade Jarvis via prompt     | 3          |
-| 5    | Memória pessoal + roteamento local/nuvem com autorização   | 3          |
-| 6    | Painel web: histórico, dispositivos, memória, configuração | 5          |
-| 7    | Voz privada como adapter alternativo                       | 4          |
-| 8    | Satélites de áudio em outros cômodos                       | 4          |
+Revisado em `docs/decisoes.md`. A ordem prioriza **ver o agente conversando antes de integrar a casa**.
 
-**Sequenciamento:** a fase 7 vem depois da 4 de propósito. Ter a voz genérica funcionando primeiro garante que o sistema nunca dependa da voz privada para operar.
+| Fase | Entrega                                                                 | Depende de |
+| ---- | ----------------------------------------------------------------------- | ---------- |
+| 0    | Scaffold, CI, lint, teste de arquitetura, bind local, tokens de design  | —          |
+| 1    | **Ouvido** — wake word `hey_jarvis` → faster-whisper → texto no console | 0          |
+| 2    | **Cérebro** — Ollama + persona Jarvis, texto→texto, streaming           | 1          |
+| 3    | **Voz** — Piper, streaming LLM→TTS. _O agente conversa._                | 2          |
+| 4    | **Domínio** — `Interacao`, intenções, `ControladorDeDispositivos` falso | 3          |
+| 5    | **Painel** — timeline, escuta, badge de voz, diagnóstico                | 4          |
+| 6    | **Memória** — `FatoPessoal`, `SeletorDeModelo`, autorização + telas     | 5          |
+| 7    | **Casa** — Home Assistant + LocalTuya; troca o falso pelo real. Rotinas | 4          |
+| 8    | Voz privada como adapter alternativo                                    | 3          |
+| 9    | Satélites de áudio em outros cômodos                                    | 3          |
+
+**Sequenciamento:**
+
+- A fase 8 vem depois da 3 de propósito. Ter a voz genérica funcionando primeiro garante que o sistema nunca dependa da voz privada para operar.
+- A fase 7 é **folha**: nada depende dela. A fase 2 antiga interpretava linguagem natural sem `ResolvedorDeIntencao`, o que forçava `if`s no adapter — exatamente o que `docs/planejamento.md` §2 condena. Sem essa interpretação, a integração da casa se move livremente.
+- O painel (5) vem antes da memória (6) para que o diálogo de autorização exista quando a nuvem for ligada. A **tela** de memória continua nascendo junto com a memória.
+- Fase 3 fecha o orçamento de latência de ponta a ponta antes de existir uma linha de domínio — latência é o requisito não-funcional dominante.
 
 ---
 
@@ -130,3 +144,5 @@ Isso não é preciosismo — é o mecanismo que impede a voz privada de vazar nu
 - Versionar pesos de modelo de voz ou áudio de treino (ver `voice/CLAUDE.md`)
 - Hardcodar qualquer referência à voz privada fora do adapter
 - Criar rota que envie dado pessoal sem passar pelo `AutorizadorDeCompartilhamento`
+- Tirar a API de `127.0.0.1` (D5). O painel é operado só nesta máquina; expor sem `API_TOKEN` aborta o boot de propósito
+- Oferecer troca de voz pela interface. A tela **exibe** qual voz está ativa e de onde veio a decisão; trocar continua exigindo variável de ambiente

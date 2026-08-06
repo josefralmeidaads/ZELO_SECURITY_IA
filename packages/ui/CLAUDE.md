@@ -42,7 +42,10 @@ Acento âmbar/dourado sobre superfícies escuras dá a identidade Iron Man sem v
 
 - Nada depende só de cor: estado sempre tem ícone ou texto
 - Contraste mínimo AA em texto e indicadores de estado
-- Alvos de toque adequados — o painel será aberto no celular também
+- Foco de teclado sempre visível (anel âmbar, 2px, offset 2px)
+- `prefers-reduced-motion` respeitado — o indicador de escuta permanece visível, porque é feedback funcional
+
+O painel é operado **só no PC** (decisão de escopo). Alvo de toque de 44px e o trabalho responsivo para celular saíram do escopo — os breakpoints continuam valendo apenas para leitura em janela estreita.
 
 ---
 

@@ -117,9 +117,11 @@ A **execução no dispositivo sai do caminho crítico**: o agente começa a fala
 
 ---
 
-## D7 — `RoteadorDeModelo` com lista, não heurística (resolve V7)
+## D7 — `SeletorDeModelo` com lista, não heurística (corrige V7)
 
-**Decisão.** Criar `RoteadorDeModelo` no domínio (fase 5). Critério explícito e conservador — vai para a nuvem **apenas** quando:
+> **Correção.** V7 dizia que o roteamento local/nuvem não tinha dono nomeado. Isso estava errado: `apps/api/CLAUDE.md` já define um `SeletorDeModelo` no domínio, com cinco regras. Aquele arquivo não estava presente quando a verificação foi feita. O nome canônico é **`SeletorDeModelo`** — não `RoteadorDeModelo`. O que segue abaixo complementa as regras existentes; não as substitui.
+
+**Decisão.** Manter `SeletorDeModelo` no domínio e tornar o critério da regra 3 ("tarefa que excede a capacidade local") explícito. Vai para a nuvem **apenas** quando:
 
 - o usuário pediu explicitamente ("pergunta pro modelo grande"); **ou**
 - o modelo local já tentou e falhou ou recusou; **ou**
