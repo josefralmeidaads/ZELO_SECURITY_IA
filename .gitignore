@@ -1,0 +1,69 @@
+# === Dado pessoal e voz — bloqueado desde o commit 1 ===
+# planejamento.md §3 e §7: histórico do Git não esquece.
+
+# Pesos de modelo de voz (Piper .onnx, XTTS, embeddings de locutor)
+voice/modelos/
+voice/models/
+*.onnx
+*.onnx.json
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+
+# Áudio de treino, amostras de voz e qualquer captura
+voice/dados/
+voice/treino/
+voice/amostras/
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.webm
+
+# Banco local — contém FatoPessoal e o histórico de Interacao
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+dados/
+historico/
+
+# Segredos: device_id / local_key da Tuya, token da API, chaves de nuvem
+.env
+.env.*
+!.env.example
+segredos/
+*.pem
+*.key
+
+# === Node / Turborepo ===
+node_modules/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+.eslintcache
+coverage/
+
+# === Python (voice/) ===
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# === Ferramentas ===
+# Reinstalável: npx ui-ux-pro-max-cli init --ai claude
+.claude/skills/
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Resíduo de export
+mnt/

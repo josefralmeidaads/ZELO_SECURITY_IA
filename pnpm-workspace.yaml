@@ -1,0 +1,4 @@
+# voice/ fica FORA do workspace de propósito — é Python (CLAUDE.md).
+packages:
+  - 'apps/*'
+  - 'packages/*'

@@ -1,0 +1,221 @@
+# Decisões — resposta à verificação
+
+Resolução dos 19 pontos de `docs/verificacao.md`. Cada item é uma decisão tomada, não uma opção.
+Formato: **decisão → por quê → o que muda no código.**
+
+2026-08-06. Nada aqui foi aplicado ao `CLAUDE.md` ainda — ver §Fechamento.
+
+---
+
+## D1 — A nuvem nasce desligada (resolve V1)
+
+**Decisão.** A fase 5 entrega memória pessoal, `RoteadorDeModelo` e `AutorizadorDeCompartilhamento` **completos e testados**, com a rota de nuvem desligada por padrão. O portão ganha uma port de apresentação com duas implementações:
+
+| Implementação                 | Fase | Comportamento                                                              |
+| ----------------------------- | ---- | -------------------------------------------------------------------------- |
+| `AutorizacaoNegadaPorOmissao` | 5    | Nega toda solicitação, registra o motivo `sem_superficie_de_consentimento` |
+| `AutorizacaoPeloPainel`       | 6    | Abre o diálogo com o payload à vista                                       |
+
+A escolha vem de variável de ambiente, e o **padrão é a que nega**.
+
+**Por quê.** Não inverte o roadmap, não antecipa o painel, e o portão já nasce coberto por teste. A propriedade que importa é a de falha: se alguém ligar a flag da nuvem antes de a UI existir, o sistema **recusa** em vez de vazar. É o mesmo mecanismo do adapter de voz — o default seguro é o que sobrevive à distração.
+
+**Muda.** Port `ApresentadorDeAutorizacao` em `apps/api/domain/ports/`. Teste que falha se o default do container resolver para qualquer coisa que não seja `AutorizacaoNegadaPorOmissao`.
+
+---
+
+## D2 — `Interacao` é o agregado que faltava (resolve V2)
+
+**Decisão.** Criar `Interacao` como agregado raiz **na fase 3**.
+
+```
+Interacao (raiz)
+├── id, sessaoId, iniciadaEm
+├── Enunciado           (transcrição + confiança do STT)
+├── Intencao?           (resolvida ou não — ausência é dado)
+├── Comando[]           (emitidos)
+├── Resultado           (sucesso | falha | ambigua | abandonada)
+├── EtapaDaInteracao[]  (nome, inicio, fim) — VO
+└── Compartilhamento[]  (destino, veredito, referência ao payload)
+```
+
+`EtapaDaInteracao.nome` ∈ `captura | transcricao | resolucao | roteamento | execucao | sintese`.
+
+**O domínio registra as etapas.** A infraestrutura fornece apenas um `Relogio` (port). Nenhum `Date.now()` fora dela.
+
+**Por quê.** `Interacao` e não `Traco`: o vocabulário do domínio é o do usuário, não o da observabilidade — e a tela já se chama "linha do tempo de interação". Sem esse agregado, a latência por etapa vira instrumentação solta na infraestrutura, exatamente onde `CLAUDE.md:81` proíbe que decisão de domínio caia. Marcar tempo _é_ decisão de domínio aqui, porque latência é o requisito não-funcional principal.
+
+**Muda.** `packages/domain-core/`: `Interacao`, `EtapaDaInteracao`, `Compartilhamento`. Port `Relogio`. Teste de arquitetura reprova `Date.now()` dentro de `domain/`.
+
+---
+
+## D3 — A fase 2 não interpreta nada (resolve V3)
+
+**Decisão.** Renomear a entrega da fase 2 para **"Home Assistant + LocalTuya: conectividade verificada"**. Ligar e desligar por chamada direta (CLI ou rota HTTP com `dispositivoId` explícito). Zero linguagem natural, zero parsing. Toda interpretação nasce na fase 3, dentro do `ResolvedorDeIntencao`.
+
+**Por quê.** A fase 2 tem valor real e independente: obter `device_id`/`local_key`, provar que LocalTuya responde, medir a latência de ida e volta. Nada disso precisa entender português. Manter "acender/apagar **por comando**" obrigaria a `if`s no adapter — o retrabalho que `planejamento.md:39` condena, chegando por _seguir_ a ordem em vez de pular.
+
+**Muda.** Uma linha no roadmap. E a fase 2 passa a produzir um número que a tabela de latência precisa: quanto custa o salto até a lâmpada.
+
+---
+
+## D4 — O histórico guarda o evento, não o conteúdo (resolve V4)
+
+**Decisão.** Três regras:
+
+1. **Padrão:** o registro guarda destino, veredito, timestamp, os _nomes_ dos fatos envolvidos e um hash do payload. **Não** o payload.
+2. **Payload integral:** só quando a autorização foi **concedida**, com expiração de **30 dias**.
+3. **Negado:** nunca guarda conteúdo. Guardar o texto de algo que o usuário recusou enviar é o pior resultado possível.
+
+Esquecer um `FatoPessoal` propaga em cascata: apaga os payloads integrais que o contenham, e **preserva o registro do evento** sem o conteúdo. A trilha de auditoria sobrevive; o dado, não.
+
+Retenção do histórico de `Interacao`: **90 dias**, configurável.
+
+**Por quê.** O log existe para responder "o quê saiu, para onde, autorizado?". Nenhuma dessas três perguntas exige o texto integral guardado para sempre. Sem essa separação, o histórico vira um segundo banco de dado pessoal — e um que a tela de "esquecer sem fricção" não alcança.
+
+**Ressalva honesta:** hash de texto curto não é anonimização — para um fato como "meu aniversário é 3 de maio", o espaço de busca é pequeno. O hash serve para correlação e integridade ("foi este conteúdo"), não como proteção. Por isso ele acompanha o registro, mas o registro continua sendo dado sensível e fica fora do Git.
+
+**Muda.** Tabela `compartilhamento` com `payload` anulável + `expiraEm`. Job de expiração. `EsquecerFatoPessoal` recebe a cascata como parte do caso de uso, não como faxina posterior.
+
+---
+
+## D5 — Bind local por padrão, token quando sair (resolve V5)
+
+**Decisão.**
+
+- A API faz bind em `127.0.0.1` por padrão.
+- Expor na rede é **opt-in explícito** (`API_HOST=0.0.0.0`), e ligar isso **sem** `API_TOKEN` definido faz o processo abortar no boot com mensagem clara.
+- O token é gerado no primeiro boot e mostrado uma vez.
+- Para o celular, o caminho recomendado é **Tailscale**, não abrir a LAN.
+
+**Por quê.** "Sem autenticação complexa" é atendido: um token, sem usuários, sem sessão, sem OAuth. O que importa é o default — bind local é o que impede o vazamento por esquecimento, e abortar no boot é o que impede a combinação exposto-e-aberto de existir. Tailscale mantém a premissa de `planejamento.md:13` (privacidade por padrão) sem abrir porta nenhuma: o celular entra na rede, a casa não.
+
+**Muda.** Validação de configuração na fase 0, antes de existir qualquer rota. Entra na tabela de riscos como item de gravidade alta.
+
+---
+
+## D6 — O TTS entra no orçamento, e a voz privada tem gate (resolve V6)
+
+**Decisão.** Tabela de latência revisada:
+
+| Etapa                      | Alvo        | Nota                  |
+| -------------------------- | ----------- | --------------------- |
+| Wake word → captura        | < 200ms     |                       |
+| Fim da fala → transcrição  | < 800ms     |                       |
+| Resolução de intenção      | < 100ms     | lógica local, sem I/O |
+| LLM → primeira palavra     | < 1,5s      |                       |
+| **TTS → primeira amostra** | **< 300ms** | **novo**              |
+| **Total percebido**        | **< 2,9s**  |                       |
+
+A **execução no dispositivo sai do caminho crítico**: o agente começa a falar antes de a luz responder. Se falhar, ele corrige em seguida.
+
+**Gate para a fase 7:** medir XTTS-v2 na RTX 5070 **antes** de começar. Se não entregar a primeira amostra em <300ms, a voz privada não entra no caminho crítico — fica para respostas longas e assíncronas, com Piper respondendo o resto. O adapter plugável já torna isso configuração, não refatoração.
+
+**Por quê.** A tabela original somava 2,5s de um alvo de 3s sem incluir a síntese — o orçamento estava estourado no papel. E o mesmo documento que manda "preferir modelo menor e rápido" escolhia XTTS na fase 7. Ou o alvo muda, ou o engine tem gate. Escolhi o gate: o alvo é o requisito, o engine é meio.
+
+**Muda.** Duas linhas na tabela de `planejamento.md:97`. Um script de medição em `voice/` como pré-requisito da fase 7.
+
+---
+
+## D7 — `RoteadorDeModelo` com lista, não heurística (resolve V7)
+
+**Decisão.** Criar `RoteadorDeModelo` no domínio (fase 5). Critério explícito e conservador — vai para a nuvem **apenas** quando:
+
+- o usuário pediu explicitamente ("pergunta pro modelo grande"); **ou**
+- o modelo local já tentou e falhou ou recusou; **ou**
+- a tarefa está numa lista curta e nomeada (código, raciocínio de várias etapas, texto longo).
+
+Fora disso, **local**. O roteador devolve `DecisaoDeRoteamento { destino, motivo }`, e o **motivo aparece na timeline**. Se o roteador não sabe justificar em uma frase, o destino é local.
+
+**Por quê.** Um critério auditável vale mais que uma heurística boa: esta decisão tem consequência de privacidade, e privacidade que depende de heurística não é verificável. O motivo na tela é o que permite calibrar a lista depois com dado real em vez de intuição.
+
+**Muda.** `RoteadorDeModelo` em `domain/`, com a lista de gatilhos como dado testável. A timeline ganha a linha "roteamento" com o motivo.
+
+---
+
+## D8 — A fase 6 entrega as 5 telas, e configuração não troca a voz (resolve V8)
+
+**Decisão.** A entrega da fase 6 passa a ser: **linha do tempo, dispositivos, memória, rotinas, diagnóstico**.
+
+A tela de configuração vira uma aba dentro de diagnóstico e é **somente leitura** para o que é decisão de ambiente. Ela **exibe** a voz ativa, o nome da variável e o valor lido — e não oferece troca.
+
+**Por quê.** Um seletor de voz na UI destruiria a salvaguarda de `CLAUDE.md:87`. O ponto do adapter plugável é que trocar a voz exija um ato deliberado fora da aplicação. Um dropdown é o oposto disso. Mas _exibir_ de onde veio a decisão é o que torna o badge confiável em vez de mágico.
+
+---
+
+## D9 — `Rotina` sai da fase 3 e vai para a 6 (resolve V9)
+
+**Decisão.** `Rotina` migra para a fase 6, junto da tela que a cria. A fase 3 entrega `Interacao` (D2) no lugar.
+
+**Por quê.** `Rotina` na fase 3 ficaria três fases sem consumidor — logo, sem validação. `Interacao` tem consumidor imediato: é o que a timeline lê, e é o que instrumenta a tabela de latência de D6. Troca de um agregado ocioso por um agregado que trabalha desde o primeiro dia.
+
+---
+
+## D10 — Recuperação de memória com teto e métrica (resolve V10)
+
+**Decisão.** No máximo **5 fatos por enunciado**, por relevância. A tela de diagnóstico mede a **taxa de enunciados que carregam ≥1 fato pessoal**. Se passar de **40%**, o critério de recuperação apertou errado e precisa ser revisto — não o portão.
+
+**Por quê.** A mitigação de `planejamento.md:87` ("chamada sem fato pessoal passa direto") só funciona se existirem muitas chamadas assim. Isso não é garantido por decisão de arquitetura — é consequência de quão generosa é a recuperação. Sem número, ninguém percebe quando a mitigação parou de funcionar; percebe só a fadiga.
+
+---
+
+## D11 — SQLite (resolve V11)
+
+**Decisão.** **SQLite com WAL.** Postgres fica fora até existir um motivo que hoje não existe.
+
+**Por quê.** Um usuário, uma máquina, escrita sem concorrência real, leitura por período. SQLite atende com folga e remove um serviço do boot — o que importa num sistema cujo requisito principal é latência e que precisa subir junto com a máquina. Os satélites da fase 8 falam com a API, não com o banco, então não trazem multi-escritor.
+
+---
+
+## D12 — `@fastify/websocket` (resolve V12)
+
+**Decisão.** Adicionar à stack. Não é troca de stack nem framework novo — é plugin do Fastify que já foi escolhido, atendendo um requisito que `ui-referencia.md:49` já exigia.
+
+---
+
+## D13 — Repositório privado (resolve V13)
+
+**Decisão.** Privado. O que for público sai dele deliberadamente: vídeo, capturas com dados falsos, trechos de código.
+
+**Isso não relaxa o `.gitignore`.** Pesos de voz e áudio de treino continuam bloqueados desde o commit 1, porque "privado hoje" não é "privado sempre" e histórico de Git não esquece — o argumento de `planejamento.md:71` vale igual.
+
+---
+
+## D14 a D19 — Os menores
+
+| #             | Decisão                                                                                                                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **D14** (V14) | Âmbar `#FBBF24` = atenção do agente; aviso = laranja `#FB923C`. Já aplicado em `design-system/iron_man_ia-painel/MASTER.md`.                                                                       |
+| **D15** (V15) | `Sessao` não carrega consentimento. Garantido por **teste**, não por comentário: falha se qualquer campo de autorização aparecer nela. Comentário se ignora; teste vermelho, não.                  |
+| **D16** (V16) | Copiar o `packages/config` do PANC Vision como ponto de partida e **desacoplar na hora**. Sem dependência viva entre os dois repositórios.                                                         |
+| **D17** (V17) | Toda `Interacao` que executou comando guarda a **ação inversa** quando ela existe. Botão desfazer na timeline por 60s. Barato agora com luzes; indispensável quando entrar fechadura ou tomada.    |
+| **D18** (V18) | Gate na fase 1: medir a taxa de falso positivo do wake word com o microfone atual **antes** de mexer em modelo ou sensibilidade. Sem número, não dá para saber se o problema é modelo ou hardware. |
+| **D19** (V19) | `git init` como primeira ação, com `.gitignore` completo. Mover `planejamento.md` e `ui-referencia.md` para `docs/`. Os 6 `CLAUDE.md` de subpasta nascem junto com suas pastas, não antes.         |
+
+---
+
+## Roadmap revisado
+
+Mudanças em **negrito**.
+
+| Fase | Entrega                                                                                                              | Depende de |
+| ---- | -------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 0    | Scaffold, CI, lint, teste de arquitetura, **bind local + token (D5)**, **tokens de design (MASTER.md)**              | —          |
+| 1    | Wake word → STT → texto no console, **+ medição de falso positivo (D18)**                                            | —          |
+| 2    | Home Assistant + LocalTuya: **conectividade verificada, sem linguagem natural (D3)**                                 | 1          |
+| 3    | Domínio e orquestrador: intenções, dispositivos, **`Interacao` (D2)** — **`Rotina` sai**                             | 2          |
+| 4    | TTS com voz genérica + persona Jarvis, **+ TTS no orçamento de latência (D6)**                                       | 3          |
+| 5    | Memória pessoal + `RoteadorDeModelo` **(D7)** + `AutorizadorDeCompartilhamento`, **nuvem desligada por padrão (D1)** | 3          |
+| 6    | Painel: **timeline, dispositivos, memória, rotinas, diagnóstico (D8, D9)** — liga a nuvem                            | 5          |
+| 7    | Voz privada, **com gate de latência (D6)**                                                                           | 4          |
+| 8    | Satélites de áudio                                                                                                   | 4          |
+
+Os "porquês" de sequenciamento de `planejamento.md:126-130` continuam valendo. Nenhuma fase mudou de lugar; três mudaram de conteúdo.
+
+---
+
+## Fechamento
+
+Estas decisões ainda **não** foram aplicadas ao `CLAUDE.md` nem ao `planejamento.md`. Elas mudam a tabela de latência, a de roadmap, a de riscos, a lista de stack e o vocabulário de domínio — reescrita dos seus documentos canônicos, que é sua chamada, não minha.
+
+Discorde do que quiser: cada decisão está isolada e nenhuma depende das outras, exceto D9, que precisa de D2.

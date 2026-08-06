@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "//": "Só para ferramentas que precisam enxergar o monorepo inteiro (dependency-cruiser). Cada pacote tem o seu tsconfig.",
+  "extends": "./packages/config/tsconfig/base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node"]
+  },
+  "include": ["apps/*/src/**/*", "packages/*/src/**/*"]
+}

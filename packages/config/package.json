@@ -1,0 +1,26 @@
+{
+  "name": "@iron/config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "tsconfig, eslint e tokens de design compartilhados",
+  "type": "module",
+  "exports": {
+    "./tsconfig/base.json": "./tsconfig/base.json",
+    "./tsconfig/node.json": "./tsconfig/node.json",
+    "./tsconfig/react.json": "./tsconfig/react.json",
+    "./eslint/base": "./eslint/base.js",
+    "./eslint/react": "./eslint/react.js",
+    "./tailwind/tokens.css": "./tailwind/tokens.css"
+  },
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript-eslint": "^8.66.0"
+  },
+  "devDependencies": {
+    "eslint": "^10.8.0",
+    "typescript": "~6.0.3"
+  }
+}

@@ -1,0 +1,106 @@
+/* Tokens de design do painel do IRON_MAN_IA.
+ * Fonte de verdade: design-system/iron_man_ia-painel/MASTER.md
+ * Tailwind v4 é CSS-first: os tokens vivem aqui, não em tailwind.config.js.
+ *
+ * Contrastes medidos (WCAG 2.1) contra --color-background #020617.
+ * Não altere um valor sem recalcular — ver MASTER.md §3.
+ */
+
+@theme {
+  /* ---- Superfícies e texto ---- */
+  --color-background: #020617;
+  --color-surface: #0e1223;
+  --color-surface-muted: #1a1e2f;
+  --color-foreground: #f8fafc; /* 19.28:1  AAA */
+  --color-muted-foreground: #94a3b8; /*  7.87:1  AAA */
+
+  /* Separador decorativo (1.38:1) vs. limite de controle (3.73:1 — WCAG 1.4.11).
+   * #334155 rende 1.95:1 e reprova como limite de controle. Por isso o par. */
+  --color-border: #1e293b;
+  --color-border-strong: #5b6b85;
+
+  /* ---- Acento: atenção do agente ----
+   * Âmbar NÃO é aviso aqui. Ver MASTER.md §3.2. */
+  --color-accent: #fbbf24; /* 12.08:1  AAA */
+  --color-accent-dim: #ca8a04; /*  6.87:1  AA  */
+
+  /* ---- Estado ----
+   * Nada depende só de cor: todo estado carrega ícone E rótulo. */
+  --color-state-ok: #22c55e; /*  8.85:1  AAA */
+  --color-state-warn: #fb923c; /*  8.91:1  AAA */
+  --color-state-error: #f87171; /*  7.29:1  AAA — #EF4444 cai a 4.39 sobre surface-muted */
+  --color-state-info: #60a5fa; /*  7.93:1  AAA — reservado a saída de dado para a nuvem */
+
+  --color-ring: #fbbf24;
+
+  /* ---- Tipografia ---- */
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Teto de 20px. Não existe display type neste produto. */
+  --text-2xs: 10px;
+  --text-2xs--line-height: 14px;
+  --text-xs: 11px;
+  --text-xs--line-height: 16px;
+  --text-sm: 12px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+
+  /* ---- Espaçamento (densidade 8/10) ---- */
+  --spacing: 4px;
+
+  /* ---- Forma ---- */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Sem sombra: em #020617 ela não aparece. Profundidade vem de surface + border. */
+}
+
+/* Painel só no PC — decisão de escopo. Mantemos os breakpoints de leitura
+ * em telas menores, mas alvo de toque de 44px saiu do escopo. */
+
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  /* Número que muda ao vivo em fonte proporcional causa salto de largura.
+   * Latência, timestamp e id são sempre mono. */
+  code,
+  kbd,
+  samp,
+  pre,
+  [data-numerico] {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "iron-man-ia",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agente pessoal de voz local com personalidade estilo Jarvis",
+  "packageManager": "pnpm@9.0.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "formatar": "prettier --write .",
+    "formato": "prettier --check .",
+    "arquitetura": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "verificar": "pnpm run formato && turbo run lint typecheck test && pnpm run arquitetura"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "dependency-cruiser": "^18.1.1",
+    "eslint": "^10.8.0",
+    "prettier": "^3.9.6",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "turbo": "^2.10.8",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.66.0"
+  }
+}
