@@ -14,6 +14,7 @@ precisa estar residente para não pagar carregamento a cada ativação.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
@@ -36,6 +37,10 @@ class Detector:
         limiar: float = 0.5,
         verificador: str | None = None,
     ) -> None:
+        # O openWakeWord avisa que não achou o runtime do TensorFlow Lite e cai
+        # para onnxruntime — que é o que queremos. O aviso só polui o boot.
+        logging.getLogger().setLevel(logging.ERROR)
+
         try:
             from openwakeword.model import Model
         except ImportError as erro:  # pragma: no cover - ambiente sem dependência
@@ -59,6 +64,15 @@ class Detector:
                 f"Falha ao carregar o modelo '{modelo}'. "
                 "Rode `python -m voice.wake.baixar_modelos` primeiro."
             ) from erro
+
+    def pontuar(self, quadro: np.ndarray) -> float:
+        """Pontuação crua, sem limiar e sem reset.
+
+        Serve para calibrar: saber se uma pronúncia chega perto do limiar ou
+        nem registra muda completamente o que fazer a respeito.
+        """
+        pontuacoes = self._modelo.predict(quadro)
+        return float(pontuacoes.get(self._modelo_nome, 0.0))
 
     def alimentar(self, quadro: np.ndarray) -> Ativacao | None:
         """Consome um quadro de áudio (int16, 16kHz, mono) e diz se ativou.

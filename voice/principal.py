@@ -96,7 +96,9 @@ def escutar(config: Config, dispositivo: int | None) -> int:
                     print(f"{CINZA}  nada foi dito — provável falso positivo{FIM}\n")
                     continue
 
-                audio = np.concatenate(capturado)
+                # Silêncio das pontas fora: mais rápido e melhor confiança.
+                bruto_s = len(capturado) * 0.08
+                audio = fim_da_fala.recortar(capturado)
                 cronometro.iniciar("transcricao")
                 transcricao = transcritor.transcrever(audio)
                 cronometro.encerrar("transcricao")
@@ -108,7 +110,9 @@ def escutar(config: Config, dispositivo: int | None) -> int:
                 print(f'  "{NEGRITO}{transcricao.texto}{FIM}"')
                 print(
                     f"{CINZA}  confiança {transcricao.confianca:.2f}"
-                    f" · {duracao_segundos(audio):.1f}s de áudio{FIM}"
+                    f" · {duracao_segundos(audio):.1f}s de fala"
+                    f" (recortado de {bruto_s:.1f}s)"
+                    f" · esperou {fim_da_fala.espera_ate_falar_s:.1f}s para falar{FIM}"
                 )
                 print(cronometro.relatorio())
                 print()
@@ -119,6 +123,114 @@ def escutar(config: Config, dispositivo: int | None) -> int:
     except KeyboardInterrupt:
         print(f"\n{CINZA}{ativacoes} ativações nesta sessão.{FIM}\n")
 
+    return 0
+
+
+def calibrar(config: Config, dispositivo: int | None) -> int:
+    """Mostra a pontuação do wake word ao vivo, sem limiar.
+
+    O modelo `hey_jarvis` foi treinado com TTS em inglês. Pronúncia brasileira
+    fica fora da distribuição, e o sintoma é ter que "puxar para o inglês".
+
+    Este modo diz o tamanho do problema: se a sua pronúncia natural bate perto
+    do limiar, baixar `WAKE_LIMIAR` resolve. Se nem registra, o caminho é
+    treinar um modelo em pt-BR — e aí o limiar não salva nada.
+    """
+    try:
+        detector = Detector(
+            modelo=config.wake_modelo, limiar=config.wake_limiar, verificador=None
+        )
+    except ModeloDeWakeIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+
+    print(f"\n{AMBAR}Calibração. Diga a palavra de várias formas. Ctrl+C encerra.{FIM}")
+    print(f"{CINZA}Tente: pronúncia brasileira natural, depois puxada para o inglês.{FIM}")
+    print(f"{CINZA}Limiar atual: {config.wake_limiar}{FIM}\n")
+
+    picos: list[float] = []
+    pico_atual = 0.0
+    quadros_desde_pico = 0
+
+    try:
+        with Microfone(dispositivo) as microfone:
+            for quadro in microfone.quadros():
+                pontuacao = detector.pontuar(quadro)
+
+                if pontuacao > pico_atual:
+                    pico_atual = pontuacao
+                    quadros_desde_pico = 0
+                else:
+                    quadros_desde_pico += 1
+
+                # Fecha o pico depois de ~1s sem melhora.
+                if pico_atual > 0.05 and quadros_desde_pico > 12:
+                    picos.append(pico_atual)
+                    passou = pico_atual >= config.wake_limiar
+                    cor = "\033[32m" if passou else VERMELHO
+                    marca = "ATIVA" if passou else "não ativa"
+                    barra = "█" * int(pico_atual * 40)
+                    print(f"  {cor}{pico_atual:.3f} {marca:>9}{FIM} {CINZA}{barra}{FIM}")
+                    pico_atual = 0.0
+                    quadros_desde_pico = 0
+    except MicrofoneIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+    except KeyboardInterrupt:
+        pass
+
+    if not picos:
+        print(f"\n{CINZA}Nenhuma tentativa registrada.{FIM}\n")
+        return 0
+
+    return _veredito(picos, config.wake_limiar)
+
+
+def _veredito(picos: list[float], limiar: float) -> int:
+    """Lê a distribuição, não o máximo.
+
+    O máximo engana: basta uma pronúncia forçada pontuar alto para parecer que
+    está tudo bem, enquanto as tentativas naturais empilham logo abaixo do
+    limiar. O sinal útil é o **vão** — se existe uma faixa vazia entre o que
+    não era tentativa e o que era, o limiar cabe ali dentro.
+    """
+    ordenados = sorted(picos)
+    abaixo = [p for p in ordenados if p < limiar]
+    print(f"\n{NEGRITO}{len(picos)} tentativas · melhor {ordenados[-1]:.3f}"
+          f" · {len(abaixo)} abaixo do limiar {limiar}{FIM}")
+
+    if not abaixo:
+        print(f"{CINZA}Tudo ativou. Nada a mudar.{FIM}\n")
+        return 0
+
+    # Maior faixa vazia na metade de baixo: é onde um limiar novo cabe sem
+    # varrer junto o que não era tentativa.
+    mediana = ordenados[len(ordenados) // 2]
+    maior_vao, corte = 0.0, None
+    for anterior, seguinte in zip(ordenados, ordenados[1:]):
+        if anterior >= mediana:
+            break
+        vao = seguinte - anterior
+        if vao > maior_vao:
+            maior_vao, corte = vao, (anterior + seguinte) / 2
+
+    quase = [p for p in abaixo if corte is not None and p >= corte]
+
+    if corte is not None and maior_vao >= 0.08 and quase:
+        sugerido = round(corte, 2)
+        print(f"{AMBAR}{len(quase)} tentativas ficaram entre {min(quase):.3f} e"
+              f" {max(quase):.3f} — perto, sem passar.{FIM}")
+        print(f"{AMBAR}Há um vão limpo de {maior_vao:.3f} abaixo delas.{FIM}")
+        print(f"\n{NEGRITO}Use WAKE_LIMIAR={sugerido}{FIM}")
+        print(f"{CINZA}Depois meça o preço disso:{FIM}")
+        print(f"{CINZA}  $env:WAKE_LIMIAR='{sugerido}'; "
+              f"python -m voice.principal --falsos-positivos 10{FIM}\n")
+    elif max(abaixo) >= limiar * 0.5:
+        print(f"{VERMELHO}As tentativas fracas se misturam com o ruído — não há{FIM}")
+        print(f"{VERMELHO}vão para baixar o limiar sem pagar em falso positivo.{FIM}")
+        print(f"{VERMELHO}O caminho é treinar a palavra em pt-BR.{FIM}\n")
+    else:
+        print(f"{CINZA}As tentativas fracas parecem ruído, não pronúncia.{FIM}\n")
     return 0
 
 
@@ -180,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="índice do microfone (veja: python -m voice.audio.listar)")
     parser.add_argument("--falsos-positivos", type=float, nargs="?", const=10.0,
                         metavar="MINUTOS", help="mede falsos positivos do wake word")
+    parser.add_argument("--calibrar", action="store_true",
+                        help="mostra a pontuação do wake word ao vivo, sem limiar")
     args = parser.parse_args(argv)
 
     try:
@@ -190,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
 
     _banner(config)
 
+    if args.calibrar:
+        return calibrar(config, args.dispositivo)
     if args.falsos_positivos is not None:
         return medir_falsos_positivos(config, args.dispositivo, args.falsos_positivos)
     return escutar(config, args.dispositivo)

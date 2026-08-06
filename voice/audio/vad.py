@@ -33,11 +33,13 @@ class DetectorDeFim:
     _quadros_em_silencio: int = 0
     _quadros_totais: int = 0
     _houve_fala: bool = False
+    _primeiro_quadro_de_fala: int | None = None
 
     def reiniciar(self) -> None:
         self._quadros_em_silencio = 0
         self._quadros_totais = 0
         self._houve_fala = False
+        self._primeiro_quadro_de_fala = None
 
     def alimentar(self, quadro: np.ndarray) -> bool:
         """Devolve True quando a fala terminou."""
@@ -45,6 +47,8 @@ class DetectorDeFim:
 
         rms = float(np.sqrt(np.mean(quadro.astype(np.float32) ** 2)))
         if rms >= self.limiar_rms:
+            if self._primeiro_quadro_de_fala is None:
+                self._primeiro_quadro_de_fala = self._quadros_totais - 1
             self._houve_fala = True
             self._quadros_em_silencio = 0
         else:
@@ -63,3 +67,28 @@ class DetectorDeFim:
     @property
     def houve_fala(self) -> bool:
         return self._houve_fala
+
+    @property
+    def espera_ate_falar_s(self) -> float:
+        """Silêncio entre o wake word e o começo da fala."""
+        if self._primeiro_quadro_de_fala is None:
+            return 0.0
+        return self._primeiro_quadro_de_fala / _QUADROS_POR_SEGUNDO
+
+    def recortar(self, quadros: list[np.ndarray], preroll: int = 2) -> np.ndarray:
+        """Descarta o silêncio das pontas, guardando uma folga.
+
+        Sem isso o Whisper recebe o intervalo entre "hey jarvis" e a frase,
+        mais os 800ms de silêncio que encerraram a captura. Áudio mais curto
+        transcreve mais rápido e com confiança melhor — silêncio longo empurra
+        o modelo para alucinar pontuação e repetição.
+
+        `preroll` de 2 quadros = 160ms, o bastante para não cortar a consoante
+        inicial, que é o erro clássico de corte agressivo.
+        """
+        if self._primeiro_quadro_de_fala is None:
+            return np.concatenate(quadros)
+
+        comeco = max(0, self._primeiro_quadro_de_fala - preroll)
+        fim = max(comeco + 1, len(quadros) - self._quadros_em_silencio + preroll)
+        return np.concatenate(quadros[comeco:fim])
