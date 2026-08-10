@@ -1,3 +1,4 @@
+import websocket from '@fastify/websocket'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { ZodError } from 'zod'
 
@@ -9,16 +10,47 @@ import {
   registrarRotaDeConversa,
   type DependenciasDeConversa,
 } from './rotas/conversar.js'
+import {
+  registrarRotasDoPainel,
+  type DependenciasDoPainel,
+} from './rotas/painel.js'
 
 /** Fase atual do roadmap — ver docs/decisoes.md §Roadmap revisado. */
-const FASE_ATUAL = 3
+const FASE_ATUAL = 5
 
-export function criarServidor(
+export type DependenciasDoServidor = DependenciasDeConversa &
+  Omit<DependenciasDoPainel, 'ambiente'>
+
+export async function criarServidor(
   ambiente: Ambiente,
-  dependencias: DependenciasDeConversa,
-): FastifyInstance {
+  dependencias: DependenciasDoServidor,
+): Promise<FastifyInstance> {
   const servidor = Fastify({
     logger: { level: ambiente.NODE_ENV === 'production' ? 'info' : 'debug' },
+  })
+
+  await servidor.register(websocket)
+
+  // O painel roda no Vite, em outra porta. Sem isto o navegador recusa a
+  // chamada — e a API continua presa a 127.0.0.1 (D5), então liberar a origem
+  // local não abre nada para a rede.
+  //
+  // Devolve a origem que veio, em vez de uma fixa: `localhost:5173` e
+  // `127.0.0.1:5173` são origens distintas para o navegador, e responder com
+  // uma quando a outra pediu é o mesmo que não responder.
+  servidor.addHook('onRequest', (requisicao, resposta, seguir) => {
+    const origem = requisicao.headers.origin
+    if (origem !== undefined && ambiente.origensDoPainel.has(origem)) {
+      void resposta.header('access-control-allow-origin', origem)
+      void resposta.header('vary', 'origin')
+    }
+    void resposta.header('access-control-allow-headers', 'content-type')
+    void resposta.header('access-control-allow-methods', 'GET,POST,OPTIONS')
+    if (requisicao.method === 'OPTIONS') {
+      void resposta.status(204).send()
+      return
+    }
+    seguir()
   })
 
   // Pedido malformado e regra de domínio violada são erro de quem chamou —
@@ -46,6 +78,7 @@ export function criarServidor(
   })
 
   registrarRotaDeConversa(servidor, dependencias)
+  registrarRotasDoPainel(servidor, { ...dependencias, ambiente })
 
   return servidor
 }

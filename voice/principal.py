@@ -441,6 +441,10 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     sessao_id: str | None = None
     ativacoes = 0
 
+    # O painel exibe a voz *realmente* carregada ao lado da declarada em
+    # VOICE_PROFILE (D8). Quem sabe qual foi é este processo, não a API.
+    cerebro.reportar(tipo="pronto", voz=sintetizador.identificador)
+
     print(f"{CINZA}orquestrador em {config.api_url}{FIM}")
     print(f'\n{AMBAR}Diga "hey jarvis". Ctrl+C encerra.{FIM}\n')
 
@@ -460,6 +464,11 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 cronometro = Cronometro()
                 cronometro.iniciar("captura")
                 print(f"{AMBAR}● ESCUTANDO{FIM}  {CINZA}({ativacao.confianca:.2f}){FIM}")
+                # Antes da captura, não depois: o valor deste evento é acender
+                # o indicador no momento em que ele te ouviu.
+                cerebro.reportar(
+                    tipo="ouvindo", confianca=round(float(ativacao.confianca), 3)
+                )
 
                 fim_da_fala.reiniciar()
                 capturado: list[np.ndarray] = []
@@ -471,16 +480,19 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
                 if not fim_da_fala.houve_fala:
                     print(f"{CINZA}  nada foi dito — provável falso positivo{FIM}\n")
+                    cerebro.reportar(tipo="silencio")
                     microfone.descartar_acumulado()
                     continue
 
                 audio = fim_da_fala.recortar(capturado)
                 cronometro.iniciar("transcricao")
+                cerebro.reportar(tipo="transcrevendo")
                 transcricao = transcritor.transcrever(audio)
                 cronometro.encerrar("transcricao")
 
                 if transcricao.vazia:
                     print(f"{CINZA}  transcrição vazia{FIM}\n")
+                    cerebro.reportar(tipo="silencio")
                     microfone.descartar_acumulado()
                     continue
 

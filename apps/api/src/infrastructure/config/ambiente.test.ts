@@ -52,6 +52,24 @@ test('o LLM local tem padrão e não exige configuração', () => {
   assert.equal(ambiente.OLLAMA_MODELO, 'llama3.1:8b')
 })
 
+test('o painel é liberado em localhost e em 127.0.0.1', () => {
+  // São origens diferentes para o navegador. Liberar só uma faz o painel
+  // funcionar ou falhar conforme o que a pessoa digitou na barra de endereço.
+  const { origensDoPainel } = carregarAmbiente({})
+  assert.ok(origensDoPainel.has('http://127.0.0.1:5173'))
+  assert.ok(origensDoPainel.has('http://localhost:5173'))
+})
+
+test('origens do painel aceitam lista separada por vírgula', () => {
+  const { origensDoPainel } = carregarAmbiente({
+    PAINEL_ORIGEM: 'http://a.local:1 , http://b.local:2',
+  })
+  assert.deepEqual(
+    [...origensDoPainel],
+    ['http://a.local:1', 'http://b.local:2'],
+  )
+})
+
 test('a janela de contexto é explícita e tem piso', () => {
   assert.equal(carregarAmbiente({ SESSAO_JANELA: '6' }).SESSAO_JANELA, 6)
   assert.throws(() => carregarAmbiente({ SESSAO_JANELA: '1' }))

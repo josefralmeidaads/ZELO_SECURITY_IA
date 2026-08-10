@@ -38,6 +38,7 @@ export class Interacao {
   private readonly _comandos: Comando[] = []
   private _intencao: Intencao | undefined
   private _resultado: ResultadoDaInteracao | undefined
+  private _resposta = ''
 
   private constructor(
     readonly id: string,
@@ -102,6 +103,22 @@ export class Interacao {
   registrarComando(comando: Comando): void {
     this.exigirAberta()
     this._comandos.push(comando)
+  }
+
+  /**
+   * O que o agente devolveu, em texto, antes de virar fala.
+   *
+   * Fecha a cadeia que a timeline mostra — sem isto, o histórico registra o
+   * que foi ouvido e o que foi executado, mas não o que o usuário escutou de
+   * volta, que é metade da depuração.
+   */
+  registrarResposta(texto: string): void {
+    this.exigirAberta()
+    this._resposta = texto
+  }
+
+  get resposta(): string {
+    return this._resposta
   }
 
   /**

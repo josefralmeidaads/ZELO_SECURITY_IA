@@ -63,10 +63,12 @@ export class ProcessarEnunciado {
     }
 
     if (intencao.tipo !== 'comando') {
+      const texto = frasear(intencao)
+      interacao.registrarResposta(texto)
       interacao.concluir(
         intencao.tipo === 'pedir_desambiguacao' ? 'ambigua' : 'falha',
       )
-      return { tipo: 'responder', texto: frasear(intencao), interacao }
+      return { tipo: 'responder', texto, interacao }
     }
 
     interacao.iniciarEtapa('execucao')
@@ -75,20 +77,16 @@ export class ProcessarEnunciado {
     interacao.registrarComando(intencao.comando)
 
     if (!estado.alcancavel) {
+      const texto = `${intencao.alvo.nome} não respondeu, senhor.`
+      interacao.registrarResposta(texto)
       interacao.concluir('falha')
-      return {
-        tipo: 'responder',
-        texto: `${intencao.alvo.nome} não respondeu, senhor.`,
-        interacao,
-      }
+      return { tipo: 'responder', texto, interacao }
     }
 
+    const texto = `Pronto, senhor. ${maiuscula(intencao.alvo.nome)} ${estado.ligado ? 'acesa' : 'apagada'}.`
+    interacao.registrarResposta(texto)
     interacao.concluir('sucesso')
-    return {
-      tipo: 'responder',
-      texto: `Pronto, senhor. ${maiuscula(intencao.alvo.nome)} ${estado.ligado ? 'acesa' : 'apagada'}.`,
-      interacao,
-    }
+    return { tipo: 'responder', texto, interacao }
   }
 }
 

@@ -72,12 +72,18 @@ importers:
       '@iron/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@iron/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       react:
         specifier: ^19.2.8
         version: 19.2.8
       react-dom:
         specifier: ^19.2.8
         version: 19.2.8(react@19.2.8)
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
     devDependencies:
       '@iron/config':
         specifier: workspace:*
@@ -162,6 +168,9 @@ importers:
 
   packages/ui:
     dependencies:
+      '@iron/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       clsx:
         specifier: ^2.1.1
         version: 2.1.1

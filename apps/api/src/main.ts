@@ -4,13 +4,16 @@
  */
 import { Conversar } from './application/use-cases/conversar.js'
 import { ProcessarEnunciado } from './application/use-cases/processar-enunciado.js'
+import { RegistrarInteracao } from './application/use-cases/registrar-interacao.js'
 import { ResolvedorDeIntencao } from './domain/services/resolvedor-de-intencao.js'
 import { ControladorFalso } from './infrastructure/casa/controlador-falso.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
 } from './infrastructure/config/ambiente.js'
+import { RepositorioDeInteracoesEmMemoria } from './infrastructure/interacoes/repositorio-em-memoria.js'
 import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
+import { HubDeEventos } from './infrastructure/painel/hub-de-eventos.js'
 import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
@@ -36,7 +39,10 @@ async function principal(): Promise<void> {
   // Home Assistant + LocalTuya — é o que a port existe para permitir.
   const controlador = new ControladorFalso()
 
-  const servidor = criarServidor(ambiente, {
+  const interacoes = new RepositorioDeInteracoesEmMemoria()
+  const hub = new HubDeEventos()
+
+  const servidor = await criarServidor(ambiente, {
     conversar: new Conversar(conversador),
     processar: new ProcessarEnunciado({
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
@@ -44,7 +50,11 @@ async function principal(): Promise<void> {
       relogio,
       novoId: () => crypto.randomUUID(),
     }),
+    registrar: new RegistrarInteracao(interacoes, hub),
     sessoes,
+    interacoes,
+    hub,
+    modeloLocal: conversador.identificador,
   })
 
   await servidor.listen({ host: ambiente.API_HOST, port: ambiente.API_PORT })

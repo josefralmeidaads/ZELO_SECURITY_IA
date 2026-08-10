@@ -9,8 +9,11 @@ import type { Conversador } from '../../../domain/ports/conversador.js'
 import type { Relogio } from '../../../domain/ports/relogio.js'
 import { ResolvedorDeIntencao } from '../../../domain/services/resolvedor-de-intencao.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
+import { RegistrarInteracao } from '../../../application/use-cases/registrar-interacao.js'
 import { ControladorFalso } from '../../../infrastructure/casa/controlador-falso.js'
 import { carregarAmbiente } from '../../../infrastructure/config/ambiente.js'
+import { RepositorioDeInteracoesEmMemoria } from '../../../infrastructure/interacoes/repositorio-em-memoria.js'
+import { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 import { RepositorioDeSessoesEmMemoria } from '../../../infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from '../servidor.js'
 
@@ -42,7 +45,10 @@ function servidorCom(
 ): ReturnType<typeof criarServidor> {
   const ambiente = carregarAmbiente({ NODE_ENV: 'test' })
   const relogio = new RelogioFalso()
+  const interacoes = new RepositorioDeInteracoesEmMemoria()
+  const hub = new HubDeEventos()
   let contador = 0
+
   return criarServidor(ambiente, {
     conversar: new Conversar(conversador),
     processar: new ProcessarEnunciado({
@@ -51,10 +57,14 @@ function servidorCom(
       relogio,
       novoId: () => `interacao-${String(++contador)}`,
     }),
+    registrar: new RegistrarInteracao(interacoes, hub),
     sessoes: new RepositorioDeSessoesEmMemoria(
       { janela: 20, inatividadeMs: 15 * 60_000 },
       relogio,
     ),
+    interacoes,
+    hub,
+    modeloLocal: conversador.identificador,
   })
 }
 
@@ -66,7 +76,7 @@ function eventos(corpo: string): EventoDeConversa[] {
 }
 
 test('responde NDJSON com os pedaços e um fim', async () => {
-  const servidor = servidorCom(
+  const servidor = await servidorCom(
     new ConversadorFalso(['Meio', '-dia, ', 'senhor.']),
   )
 
@@ -94,7 +104,7 @@ test('responde NDJSON com os pedaços e um fim', async () => {
 })
 
 test('o sessaoId devolvido retoma o contexto na chamada seguinte', async () => {
-  const servidor = servidorCom(new ConversadorFalso(['ok']))
+  const servidor = await servidorCom(new ConversadorFalso(['ok']))
 
   const primeira = await servidor.inject({
     method: 'POST',
@@ -119,7 +129,7 @@ test('o sessaoId devolvido retoma o contexto na chamada seguinte', async () => {
 test('falha no meio do stream vira evento de erro, não status HTTP', async () => {
   // Depois do primeiro pedaço o cabeçalho já foi enviado: 200 com um evento
   // de erro no fim é o único canal que sobra.
-  const servidor = servidorCom(
+  const servidor = await servidorCom(
     new ConversadorFalso(['Meio-dia'], new Error('conexão caiu')),
   )
 
@@ -140,7 +150,9 @@ test('falha no meio do stream vira evento de erro, não status HTTP', async () =
 test('comando de dispositivo não chega ao LLM', async () => {
   // O ConversadorFalso responderia isto se fosse consultado; a ausência da
   // frase no corpo é a prova de que o domínio resolveu sozinho.
-  const servidor = servidorCom(new ConversadorFalso(['O LLM NAO DEVIA FALAR']))
+  const servidor = await servidorCom(
+    new ConversadorFalso(['O LLM NAO DEVIA FALAR']),
+  )
 
   const resposta = await servidor.inject({
     method: 'POST',
@@ -160,7 +172,9 @@ test('comando de dispositivo não chega ao LLM', async () => {
 })
 
 test('conversa continua indo para o LLM', async () => {
-  const servidor = servidorCom(new ConversadorFalso(['Meio-dia, senhor.']))
+  const servidor = await servidorCom(
+    new ConversadorFalso(['Meio-dia, senhor.']),
+  )
 
   const resposta = await servidor.inject({
     method: 'POST',
@@ -177,7 +191,7 @@ test('conversa continua indo para o LLM', async () => {
 })
 
 test('confiança baixa do STT pede repetição sem tocar na casa', async () => {
-  const servidor = servidorCom(new ConversadorFalso(['nunca']))
+  const servidor = await servidorCom(new ConversadorFalso(['nunca']))
 
   const resposta = await servidor.inject({
     method: 'POST',
@@ -192,8 +206,32 @@ test('confiança baixa do STT pede repetição sem tocar na casa', async () => {
   await servidor.close()
 })
 
+test('devolve a origem que pediu, não uma fixa', async () => {
+  const servidor = await servidorCom(new ConversadorFalso(['ok']))
+
+  for (const origem of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
+    const resposta = await servidor.inject({
+      method: 'GET',
+      url: '/saude',
+      headers: { origin: origem },
+    })
+    assert.equal(resposta.headers['access-control-allow-origin'], origem)
+  }
+
+  // Origem desconhecida não ganha o cabeçalho — o navegador é quem bloqueia,
+  // mas não faz sentido convidar.
+  const estranha = await servidor.inject({
+    method: 'GET',
+    url: '/saude',
+    headers: { origin: 'http://exemplo.invalido' },
+  })
+  assert.equal(estranha.headers['access-control-allow-origin'], undefined)
+
+  await servidor.close()
+})
+
 test('texto vazio é recusado antes de chegar ao LLM', async () => {
-  const servidor = servidorCom(new ConversadorFalso(['nunca']))
+  const servidor = await servidorCom(new ConversadorFalso(['nunca']))
 
   const resposta = await servidor.inject({
     method: 'POST',

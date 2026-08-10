@@ -6,6 +6,7 @@ import { PedidoDeConversaSchema, type EventoDeConversa } from '@iron/contracts'
 
 import type { Conversar } from '../../../application/use-cases/conversar.js'
 import type { ProcessarEnunciado } from '../../../application/use-cases/processar-enunciado.js'
+import type { RegistrarInteracao } from '../../../application/use-cases/registrar-interacao.js'
 import type { Interacao } from '../../../domain/entities/interacao.js'
 import type { RepositorioDeSessoes } from '../../../domain/ports/repositorio-de-sessoes.js'
 import type { NomeDeEtapa } from '../../../domain/value-objects/etapa-da-interacao.js'
@@ -14,6 +15,7 @@ import { Enunciado } from '../../../domain/value-objects/enunciado.js'
 export interface DependenciasDeConversa {
   readonly conversar: Conversar
   readonly processar: ProcessarEnunciado
+  readonly registrar: RegistrarInteracao
   readonly sessoes: RepositorioDeSessoes
 }
 
@@ -52,7 +54,7 @@ function etapasMs(interacao: Interacao): Record<string, number> {
  */
 export function registrarRotaDeConversa(
   servidor: FastifyInstance,
-  { conversar, processar, sessoes }: DependenciasDeConversa,
+  { conversar, processar, registrar, sessoes }: DependenciasDeConversa,
 ): void {
   servidor.post('/conversar', (requisicao, resposta) => {
     // Validação antes de qualquer cabeçalho: enquanto o stream não começou,
@@ -84,18 +86,30 @@ export function registrarRotaDeConversa(
           sessao.responder(desfecho.texto)
           yield linha({ tipo: 'pedaco', texto: desfecho.texto })
         } else {
+          desfecho.interacao.iniciarEtapa('roteamento')
           for await (const pedaco of conversar.executar(sessao, enunciado)) {
-            primeira ??= performance.now() - inicio
+            if (primeira === undefined) {
+              primeira = performance.now() - inicio
+              // Fecha no primeiro token: o alvo de D6 é a primeira palavra,
+              // não a resposta inteira.
+              desfecho.interacao.encerrarEtapa('roteamento')
+            }
             pedacos.push(pedaco)
             yield linha({ tipo: 'pedaco', texto: pedaco })
           }
+          desfecho.interacao.registrarResposta(pedacos.join(''))
           desfecho.interacao.concluir('sucesso')
         }
+
+        // Guardar antes de publicar: um painel que recarregue ao receber o
+        // evento precisa encontrar a interação já no histórico.
+        registrar.executar(desfecho.interacao)
 
         const total = performance.now() - inicio
         yield linha({
           tipo: 'fim',
           sessaoId: sessao.id,
+          interacaoId: desfecho.interacao.id,
           resposta: pedacos.join(''),
           primeiraPalavraMs: Math.round(primeira ?? total),
           totalMs: Math.round(total),

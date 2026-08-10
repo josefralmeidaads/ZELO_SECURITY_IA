@@ -1,2 +1,8 @@
 @import 'tailwindcss';
 @import '@iron/config/tailwind/tokens.css';
+
+/* O Tailwind v4 detecta as fontes a partir da raiz do app. `packages/ui` fica
+ * fora dela, então as classes usadas *só* lá nunca entram no CSS gerado — e o
+ * sintoma é silencioso: o componente renderiza sem o espaçamento, sem erro
+ * nenhum no console. Foi assim que `gap-2` sumiu da linha do tempo. */
+@source '../../../packages/ui/src';

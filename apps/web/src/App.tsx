@@ -1,187 +1,153 @@
 /**
- * Folha de prova dos tokens — entrega da fase 0.
+ * Painel do IRON_MAN_IA — fase 5.
  *
- * Não é o painel. Serve para confirmar, no navegador, que os tokens de
- * design-system/iron_man_ia-painel/MASTER.md estão aplicados e legíveis
- * antes de qualquer componente real existir.
+ * apps/web/CLAUDE.md: "O agente é operado por voz. O painel existe para o que
+ * voz faz mal." Daí a escolha do que existe aqui: linha do tempo (depuração),
+ * escuta (feedback), badge de voz (salvaguarda) e diagnóstico (latência).
+ *
+ * Não há campo de comando: o painel não é uma segunda interface de comando.
  */
+import {
+  BadgeDeVoz,
+  BarraDeEtapas,
+  IndicadorDeEscuta,
+  LinhaDoTempo,
+} from '@iron/ui'
 
-type Estado = {
-  readonly rotulo: string
-  readonly classe: string
-  readonly contraste: string
-  readonly significado: string
-}
-
-const ESTADOS: readonly Estado[] = [
-  {
-    rotulo: 'EXECUTADO',
-    classe: 'text-state-ok',
-    contraste: '8.85:1',
-    significado: 'comando concluído, dispositivo online',
-  },
-  {
-    rotulo: 'HÁ 4 min',
-    classe: 'text-state-warn',
-    contraste: '8.91:1',
-    significado: 'estado possivelmente desatualizado',
-  },
-  {
-    rotulo: 'SEM RESPOSTA',
-    classe: 'text-state-error',
-    contraste: '7.29:1',
-    significado: 'falha, comando não executado',
-  },
-  {
-    rotulo: 'ENVIADO À NUVEM',
-    classe: 'text-state-info',
-    contraste: '7.93:1',
-    significado: 'reservado: dado pessoal saiu da máquina',
-  },
-]
-
-const ETAPAS: readonly (readonly [string, number, number])[] = [
-  ['captura', 180, 200],
-  ['transcricao', 640, 800],
-  ['resolucao', 40, 100],
-  ['llm', 1820, 1500],
-  ['sintese', 260, 300],
-]
-
-function corDaLatencia(gasto: number, alvo: number): string {
-  if (gasto <= alvo) return 'text-state-ok'
-  return gasto > alvo * 2 ? 'text-state-error' : 'text-state-warn'
-}
+import { usePainel } from './use-painel.js'
 
 export function App(): React.JSX.Element {
-  const total = ETAPAS.reduce((soma, [, gasto]) => soma + gasto, 0)
+  const painel = usePainel()
+  const diagnostico = painel.diagnostico
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="flex items-center justify-between border-b border-border px-4 py-2">
+      <header className="flex items-center gap-4 border-b border-border px-4 py-2">
         <span className="font-semibold text-lg">IRON_MAN_IA</span>
 
-        {/* Badge de voz ativa — nunca colapsa em ícone. MASTER.md §7.1 */}
-        <span className="font-medium tracking-wide flex items-center gap-2 rounded-md bg-surface-muted px-2 py-1 text-2xs text-muted-foreground">
-          <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 3v18M7 8v8M17 8v8M3 11v2M21 11v2"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              fill="none"
+        <IndicadorDeEscuta
+          estado={painel.escuta}
+          {...(painel.confianca === undefined
+            ? {}
+            : { confianca: painel.confianca })}
+        />
+
+        <div className="ml-auto flex items-center gap-3">
+          <span
+            className="flex items-center gap-1.5 text-2xs text-muted-foreground"
+            title={painel.conectado ? 'WebSocket ligado' : 'sem conexão'}
+          >
+            <span
+              className={`inline-block h-1.5 w-1.5 rounded-full ${
+                painel.conectado ? 'bg-state-ok' : 'bg-state-error'
+              }`}
             />
-          </svg>
-          VOZ PÚBLICA
-        </span>
+            {painel.conectado ? 'ao vivo' : 'desconectado'}
+          </span>
+
+          {/* Sempre visível, nunca colapsa. voice/CLAUDE.md §4. */}
+          <BadgeDeVoz voz={painel.voz} />
+        </div>
       </header>
 
-      <main className="max-w-4xl mx-auto flex flex-col gap-6 p-4">
+      {painel.erro !== undefined && (
+        <p className="border-b border-state-error/40 bg-state-error/10 px-4 py-2 text-xs text-state-error">
+          {painel.erro} — a API está no ar?{' '}
+          <code>pnpm --filter @iron/api dev</code>
+        </p>
+      )}
+
+      <main className="max-w-6xl lg:grid-cols-[1fr_300px] mx-auto grid gap-6 p-4">
         <section>
-          <h2 className="font-semibold mb-2 text-lg">Estado</h2>
+          <h2 className="font-semibold mb-1 text-lg">Linha do tempo</h2>
           <p className="mb-3 text-xs text-muted-foreground">
-            Nada depende só de cor — cada estado carrega rótulo além do tom.
+            A cadeia de cada volta: o que ouviu, como entendeu, o que executou e
+            o que respondeu. Quando ele errar, é aqui que se vê onde.
           </p>
-          <ul className="flex flex-col gap-2">
-            {ESTADOS.map((estado) => (
-              <li
-                key={estado.rotulo}
-                className="flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2"
-              >
-                <span
-                  className={`${estado.classe} font-semibold tracking-wide text-2xs`}
-                >
-                  {estado.rotulo}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {estado.significado}
-                </span>
-                <span
-                  className="ml-auto text-2xs text-muted-foreground"
-                  data-numerico
-                >
-                  {estado.contraste}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <LinhaDoTempo interacoes={painel.interacoes} />
         </section>
 
-        <section>
-          <h2 className="font-semibold mb-2 text-lg">Latência por etapa</h2>
-          <p className="mb-3 text-xs text-muted-foreground">
-            Orçamento da D6: 2,9s percebidos. Quem estoura o alvo fica colorido
-            — o gargalo tem que ser visível sem abrir nada.
-          </p>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="tracking-wide bg-surface-muted text-left text-2xs text-muted-foreground">
-                <th className="font-medium px-3 py-2">ETAPA</th>
-                <th className="font-medium px-3 py-2 text-right">GASTO</th>
-                <th className="font-medium px-3 py-2 text-right">ALVO</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ETAPAS.map(([nome, gasto, alvo]) => (
-                <tr key={nome} className="border-b border-border">
-                  <td className="px-3 py-2">{nome}</td>
-                  <td
-                    className={`px-3 py-2 text-right ${corDaLatencia(gasto, alvo)}`}
-                    data-numerico
-                  >
-                    {gasto} ms
-                  </td>
-                  <td
-                    className="px-3 py-2 text-right text-muted-foreground"
-                    data-numerico
-                  >
-                    {alvo} ms
-                  </td>
-                </tr>
-              ))}
-              <tr>
-                <td className="font-semibold px-3 py-2">total</td>
-                <td
-                  className={`font-semibold px-3 py-2 text-right ${corDaLatencia(total, 2900)}`}
-                  data-numerico
-                >
-                  {total} ms
-                </td>
-                <td
-                  className="px-3 py-2 text-right text-muted-foreground"
-                  data-numerico
-                >
-                  2900 ms
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+        <aside className="flex flex-col gap-6">
+          <section>
+            <h2 className="font-semibold mb-1 text-lg">Diagnóstico</h2>
+            {diagnostico === undefined ? (
+              <p className="text-xs text-muted-foreground">carregando…</p>
+            ) : (
+              <dl className="flex flex-col gap-1.5 rounded-md border border-border bg-surface p-3 text-xs">
+                <Linha rotulo="fase" valor={String(diagnostico.fase)} />
+                <Linha rotulo="modelo local" valor={diagnostico.modeloLocal} />
+                <Linha
+                  rotulo="nuvem"
+                  valor={diagnostico.nuvemHabilitada ? 'ligada' : 'desligada'}
+                  destaque={
+                    diagnostico.nuvemHabilitada ? 'text-state-warn' : undefined
+                  }
+                />
+                <Linha
+                  rotulo="interações"
+                  valor={String(diagnostico.interacoes)}
+                />
+                {/* D8: exibe de onde veio a decisão de voz — e não oferece troca. */}
+                <Linha
+                  rotulo={diagnostico.voz.variavel}
+                  valor={diagnostico.voz.valorLido}
+                />
+                <Linha
+                  rotulo="voz ativa"
+                  valor={diagnostico.voz.ativa ?? 'pipeline offline'}
+                />
+              </dl>
+            )}
+          </section>
 
-        <section>
-          <h2 className="font-semibold mb-2 text-lg">Acento</h2>
-          <p className="mb-3 text-xs text-muted-foreground">
-            Âmbar é a atenção do agente — não é aviso. Aviso é laranja.
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="cursor-pointer rounded-md border border-accent px-3 py-1.5 text-sm text-accent transition-colors duration-150 hover:bg-accent hover:text-background"
-            >
-              Permitir
-            </button>
-            <button
-              type="button"
-              className="cursor-pointer rounded-md border border-border-strong px-3 py-1.5 text-sm transition-colors duration-150 hover:bg-surface-muted"
-            >
-              Negar
-            </button>
-            <span className="text-xs text-muted-foreground">
-              mesmo peso visual — MASTER.md §7.2
-            </span>
-          </div>
-        </section>
+          <section>
+            <h2 className="font-semibold mb-1 text-lg">Latência</h2>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Mediana por etapa. Média esconderia a carga a frio do modelo, que
+              acontece uma vez e desloca tudo.
+            </p>
+            {diagnostico === undefined ||
+            diagnostico.medianasMs.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                sem medições ainda
+              </p>
+            ) : (
+              <div className="rounded-md border border-border bg-surface p-3">
+                <BarraDeEtapas
+                  etapas={diagnostico.medianasMs}
+                  className="flex-col items-start gap-1"
+                />
+                <p className="mt-2 border-t border-border pt-2 text-2xs text-muted-foreground">
+                  orçamento total{' '}
+                  <span data-numerico>{diagnostico.orcamentoTotalMs}ms</span>
+                </p>
+              </div>
+            )}
+          </section>
+        </aside>
       </main>
+    </div>
+  )
+}
+
+function Linha({
+  rotulo,
+  valor,
+  destaque,
+}: {
+  rotulo: string
+  valor: string
+  // `| undefined` explícito: com exactOptionalPropertyTypes, "ausente" e
+  // "presente valendo undefined" são coisas diferentes, e aqui passamos a
+  // segunda.
+  destaque?: string | undefined
+}): React.JSX.Element {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted-foreground">{rotulo}</dt>
+      <dd className={destaque ?? ''} data-numerico>
+        {valor}
+      </dd>
     </div>
   )
 }

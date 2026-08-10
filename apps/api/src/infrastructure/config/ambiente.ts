@@ -40,10 +40,38 @@ const EsquemaAmbiente = z.object({
    * perde a confiança no sistema inteiro.
    */
   INTENCAO_LIMIAR_CONFIANCA: z.coerce.number().min(0).max(1).default(0.5),
+
+  // --- Voz (a API não sintetiza; ela declara e exibe) ---
+  /**
+   * D8: o painel **exibe** a voz ativa, o nome da variável e o valor lido — e
+   * não oferece troca. A API lê isto para poder mostrar de onde veio a
+   * decisão; quem carrega o modelo é o pipeline Python.
+   *
+   * voice/CLAUDE.md, inegociável 2: `publica` é o padrão. Nunca o contrário.
+   */
+  VOICE_PROFILE: z.enum(['publica', 'privada']).default('publica'),
+
+  // --- Painel (fase 5) ---
+  /**
+   * Origens do painel no Vite, separadas por vírgula.
+   *
+   * São duas porque `localhost` e `127.0.0.1` são **origens diferentes** para
+   * o navegador, ainda que resolvam para a mesma máquina. Liberar só uma faz o
+   * painel funcionar ou falhar conforme o que a pessoa digitou na barra de
+   * endereço — e o sintoma é um `Failed to fetch` que não aponta para o CORS.
+   *
+   * Continua tudo local: a API não sai de 127.0.0.1 (D5), então nada aqui
+   * expõe a rede.
+   */
+  PAINEL_ORIGEM: z
+    .string()
+    .default('http://127.0.0.1:5173,http://localhost:5173'),
 })
 
 export type Ambiente = z.infer<typeof EsquemaAmbiente> & {
   readonly exposto: boolean
+  /** `PAINEL_ORIGEM` já separado — o servidor compara, não faz parsing. */
+  readonly origensDoPainel: ReadonlySet<string>
 }
 
 const ENDERECOS_LOCAIS = new Set(['127.0.0.1', 'localhost', '::1'])
@@ -89,5 +117,11 @@ export function carregarAmbiente(
     )
   }
 
-  return { ...env, exposto }
+  const origensDoPainel = new Set(
+    env.PAINEL_ORIGEM.split(',')
+      .map((origem) => origem.trim())
+      .filter((origem) => origem !== ''),
+  )
+
+  return { ...env, exposto, origensDoPainel }
 }

@@ -59,6 +59,20 @@ class Cerebro:
         self._url = url.rstrip("/")
         self._timeout = timeout
 
+    def reportar(self, **evento: object) -> None:
+        """Avisa o painel do que está acontecendo agora.
+
+        Melhor esforço, de propósito: painel fechado, API caindo ou rede lenta
+        não podem atrasar a escuta. O indicador ao vivo é conveniência; o
+        pipeline de voz é a função.
+        """
+        try:
+            self._httpx.post(
+                f"{self._url}/pipeline", json=evento, timeout=1.0
+            )
+        except Exception:  # noqa: BLE001 — ver docstring
+            pass
+
     def conversar(self, texto: str, sessao_id: str | None = None) -> Iterator[Evento]:
         corpo: dict[str, str] = {"texto": texto}
         if sessao_id:
