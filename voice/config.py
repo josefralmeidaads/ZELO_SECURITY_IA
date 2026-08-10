@@ -34,6 +34,8 @@ class Config:
     stt_idioma: str
     stt_device: str
     voz_modelo_publico: str
+    voz_saida: str | None
+    voz_entrada: str | None
     api_url: str
 
     @property
@@ -70,6 +72,11 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         voz_modelo_publico=env.get(
             "VOICE_MODELO_PUBLICO", "pt_BR-faber-medium"
         ).strip(),
+        # Pedaço do nome do dispositivo de saída, ou índice. Vazio = padrão do
+        # sistema. Por nome porque o índice muda quando algo conecta, e caixa
+        # Bluetooth desconecta o tempo todo.
+        voz_saida=(env.get("VOICE_SAIDA", "").strip() or None),
+        voz_entrada=(env.get("VOICE_ENTRADA", "").strip() or None),
         # D5: a API vive em 127.0.0.1. O pipeline de voz roda na mesma máquina.
         api_url=env.get("API_URL", "http://127.0.0.1:3333").strip(),
     )

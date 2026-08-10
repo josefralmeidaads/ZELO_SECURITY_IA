@@ -49,6 +49,48 @@ class AltoFalanteIndisponivel(RuntimeError):
     """Nenhum dispositivo de saída utilizável."""
 
 
+def achar_dispositivo(procurado: str | None, entrada: bool) -> int | None:
+    """Resolve um pedaço do nome do dispositivo no índice dele.
+
+    Por nome e não por índice porque o índice do sounddevice muda quando
+    qualquer dispositivo conecta ou desconecta — e caixa Bluetooth desconecta
+    o tempo todo. `AL-007 Stereo` continua valendo amanhã; `[5]` não.
+
+    **Prefira o perfil Stereo (A2DP) ao Hands-Free (HFP)** na saída. O
+    Hands-Free tem 1 canal a 16kHz e, pior, assume também o microfone — o mic
+    USB deixa de ser usado e a captura piora sem aviso nenhum.
+    """
+    if not procurado:
+        return None
+
+    import sounddevice
+
+    alvo = procurado.strip().lower()
+    if alvo.isdigit():
+        return int(alvo)
+
+    campo = "max_input_channels" if entrada else "max_output_channels"
+    for indice, dispositivo in enumerate(sounddevice.query_devices()):
+        if dispositivo[campo] <= 0:
+            continue
+        if alvo in str(dispositivo["name"]).lower():
+            return indice
+
+    lado = "entrada" if entrada else "saída"
+    raise AltoFalanteIndisponivel(
+        f'Nenhum dispositivo de {lado} com "{procurado}" no nome.\n'
+        "Veja os disponíveis: python -m voice.audio.listar"
+    )
+
+
+def achar_entrada(procurado: str | None) -> int | None:
+    return achar_dispositivo(procurado, entrada=True)
+
+
+def achar_saida(procurado: str | None) -> int | None:
+    return achar_dispositivo(procurado, entrada=False)
+
+
 class Falante:
     """Fila de reprodução. Use como context manager."""
 

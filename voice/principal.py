@@ -18,6 +18,7 @@ Precisa da API no ar:  pnpm --filter @iron/api dev
 from __future__ import annotations
 
 import argparse
+import socket
 import sys
 import time
 
@@ -36,7 +37,13 @@ for _fluxo in (sys.stdout, sys.stderr):
 import numpy as np
 
 from .audio import DetectorDeFim, Microfone, MicrofoneIndisponivel
-from .audio.reproducao import AltoFalanteIndisponivel, Falante, tom
+from .audio.reproducao import (
+    AltoFalanteIndisponivel,
+    Falante,
+    achar_entrada,
+    achar_saida,
+    tom,
+)
 from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
 from .config import Config, PerfilDeVozInvalido, carregar
 from .metricas import CINZA, FIM, VERMELHO, Cronometro
@@ -46,6 +53,46 @@ from .wake import Detector, ModeloDeWakeIndisponivel
 
 AMBAR = "\033[33m"
 NEGRITO = "\033[1m"
+
+# Porta usada só como tranca de instância única. Ver `travar_instancia`.
+PORTA_DA_TRANCA = 8788
+
+# A referência viva da tranca.
+#
+# **Precisa ser global.** Guardar o socket numa variável local faz o Python
+# coletá-lo ao sair da função e fechar a porta junto — a tranca desapareceria
+# no mesmo instante em que foi criada, e o segundo pipeline subiria feliz.
+# Foi exatamente isso na primeira tentativa.
+_TRANCA: socket.socket | None = None
+
+
+def travar_instancia() -> bool:
+    """Impede um segundo pipeline de voz de subir.
+
+    Dois pipelines ouvem o mesmo wake word e **os dois respondem** — o agente
+    fala em dobro. Aconteceu aqui: quatro cópias órfãs sobreviveram a testes, e
+    o sintoma pareceu defeito de áudio, não processo duplicado.
+
+    A ponte da casa nunca teve esse problema porque prende uma porta; o
+    pipeline não prendia nada. Prender uma serve de tranca: o sistema
+    operacional garante exclusão mútua de graça, e a tranca morre junto com o
+    processo — arquivo de lock sobreviveria a um encerramento forçado e
+    travaria o próximo boot.
+    """
+    global _TRANCA
+
+    tranca = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        tranca.bind(("127.0.0.1", PORTA_DA_TRANCA))
+        tranca.listen(1)
+    except OSError:
+        tranca.close()
+        return False
+
+    # Guardar em módulo, não devolver: quem chama descartaria a referência e o
+    # coletor fecharia a porta.
+    _TRANCA = tranca
+    return True
 
 
 def _banner(config: Config) -> None:
@@ -416,7 +463,9 @@ def dizer(config: Config, texto: str) -> int:
 
     cronometro = Cronometro()
     try:
-        with Falante(sintetizador.taxa_de_amostragem) as falante:
+        with Falante(
+        sintetizador.taxa_de_amostragem, achar_saida(config.voz_saida)
+    ) as falante:
             desfecho = _responder(Cerebro(config.api_url), sintetizador,
                                   falante, cronometro, texto, None)
             falante.aguardar_silencio()
@@ -457,11 +506,28 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             f"{CINZA}voz carregada: {sintetizador.identificador}"
             f" ({carga_tts:.0f}ms).{FIM}"
         )
+        if config.voz_entrada:
+            print(f"{CINZA}entrada: {config.voz_entrada}{FIM}")
+        if config.voz_saida:
+            print(f"{CINZA}saída:   {config.voz_saida}{FIM}")
     except (
         ModeloDeWakeIndisponivel,
         ModeloDeSttIndisponivel,
         VozIndisponivel,
     ) as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+
+    try:
+        saida = achar_saida(config.voz_saida)
+        # `--dispositivo` ganha do `.env`: é a forma de testar outro microfone
+        # sem editar configuração, igual a variável de shell vencer o arquivo.
+        entrada = (
+            dispositivo
+            if dispositivo is not None
+            else achar_entrada(config.voz_entrada)
+        )
+    except AltoFalanteIndisponivel as erro:
         print(f"\n{VERMELHO}{erro}{FIM}\n")
         return 1
 
@@ -479,8 +545,8 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
     try:
         with (
-            Microfone(dispositivo) as microfone,
-            Falante(sintetizador.taxa_de_amostragem) as falante,
+            Microfone(entrada) as microfone,
+            Falante(sintetizador.taxa_de_amostragem, saida) as falante,
         ):
             bipe = tom(sintetizador.taxa_de_amostragem)
             quadros = microfone.quadros()
@@ -604,6 +670,15 @@ def main(argv: list[str] | None = None) -> int:
         return medir_falsos_positivos(config, args.dispositivo, args.falsos_positivos)
     if args.dizer is not None:
         return dizer(config, args.dizer)
+
+    # Daqui para baixo o processo escuta o microfone, e dois ouvintes fazem o
+    # agente responder em dobro. Os modos acima não escutam e podem conviver.
+    if not travar_instancia():
+        print(f"\n{VERMELHO}Já existe um pipeline de voz rodando.{FIM}")
+        print(f"{CINZA}Dois pipelines ouvem o mesmo wake word e os dois{FIM}")
+        print(f"{CINZA}respondem — o agente fala em dobro. Encerre o outro.{FIM}\n")
+        return 1
+
     if args.so_ouvir:
         return escutar(config, args.dispositivo)
     return conversar_por_voz(config, args.dispositivo)
