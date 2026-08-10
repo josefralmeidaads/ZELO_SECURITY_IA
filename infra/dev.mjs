@@ -124,7 +124,12 @@ function subir(servico, comando, argumentos) {
     shell: ehWindows,
     // Sem FORCE_COLOR: o Node avisa que ele anula NO_COLOR, e o aviso aparece
     // duas vezes por processo filho. Cor de sobra já vem do prefixo daqui.
-    env: process.env,
+    //
+    // PYTHONUTF8: com a saída redirecionada para cá, o Python usa a codepage
+    // do sistema (cp1252 no Windows pt-BR) em vez de UTF-8, e morre no
+    // primeiro acento ou símbolo. `voice/principal.py` já se protege sozinho;
+    // isto cobre o que for impresso antes de ele carregar.
+    env: { ...process.env, PYTHONUTF8: '1' },
   })
 
   filho.stdout.on('data', (dados) => {

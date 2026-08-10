@@ -21,6 +21,18 @@ import argparse
 import sys
 import time
 
+# Escrevendo num terminal, o Python usa UTF-8. Escrevendo num *pipe* — o caso
+# quando `infra/dev.mjs` captura a saída — ele cai para a codepage do sistema,
+# `cp1252` em Windows pt-BR, que não tem "●" nem as caixas do relatório. O
+# processo morria com UnicodeEncodeError no primeiro wake word, e só quando
+# rodado pelo orquestrador.
+#
+# `errors="replace"` em vez de "strict": um caractere que não couber vira "?"
+# em vez de derrubar o pipeline de voz. Enfeite de console não vale uma queda.
+for _fluxo in (sys.stdout, sys.stderr):
+    if hasattr(_fluxo, "reconfigure"):
+        _fluxo.reconfigure(encoding="utf-8", errors="replace")
+
 import numpy as np
 
 from .audio import DetectorDeFim, Microfone, MicrofoneIndisponivel
