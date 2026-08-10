@@ -24,7 +24,7 @@ import time
 import numpy as np
 
 from .audio import DetectorDeFim, Microfone, MicrofoneIndisponivel
-from .audio.reproducao import AltoFalanteIndisponivel, Falante
+from .audio.reproducao import AltoFalanteIndisponivel, Falante, tom
 from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
 from .config import Config, PerfilDeVozInvalido, carregar
 from .metricas import CINZA, FIM, VERMELHO, Cronometro
@@ -453,6 +453,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             Microfone(dispositivo) as microfone,
             Falante(sintetizador.taxa_de_amostragem) as falante,
         ):
+            bipe = tom(sintetizador.taxa_de_amostragem)
             quadros = microfone.quadros()
             while True:
                 quadro = next(quadros)
@@ -463,7 +464,14 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 ativacoes += 1
                 cronometro = Cronometro()
                 cronometro.iniciar("captura")
+
+                # O bipe primeiro, antes de qualquer I/O: é a única coisa aqui
+                # que o usuário percebe, e é ela que evita ele repetir "hey
+                # jarvis" achando que não pegou.
+                falante.enfileirar(bipe)
                 print(f"{AMBAR}● ESCUTANDO{FIM}  {CINZA}({ativacao.confianca:.2f}){FIM}")
+                cronometro.encerrar("captura")
+
                 # Antes da captura, não depois: o valor deste evento é acender
                 # o indicador no momento em que ele te ouviu.
                 cerebro.reportar(
@@ -476,7 +484,6 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     capturado.append(quadro_de_fala)
                     if fim_da_fala.alimentar(quadro_de_fala):
                         break
-                cronometro.encerrar("captura")
 
                 if not fim_da_fala.houve_fala:
                     print(f"{CINZA}  nada foi dito — provável falso positivo{FIM}\n")
@@ -497,6 +504,15 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     continue
 
                 print(f'  "{NEGRITO}{transcricao.texto}{FIM}"')
+                # A espera até falar não entra em `captura`: o alvo de 200ms de
+                # D6 é "wake word → início da captura", e somar o tempo em que
+                # o agente aguarda o usuário deixaria a etapa sempre vermelha
+                # por um motivo que não é lentidão do sistema.
+                print(
+                    f"{CINZA}  confiança {transcricao.confianca:.2f}"
+                    f" · {duracao_segundos(audio):.1f}s de fala"
+                    f" · esperou {fim_da_fala.espera_ate_falar_s:.1f}s para falar{FIM}"
+                )
 
                 desfecho = _responder(
                     cerebro,

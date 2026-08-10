@@ -15,6 +15,36 @@ from types import TracebackType
 import numpy as np
 
 
+def tom(
+    taxa_de_amostragem: int,
+    frequencia_hz: float = 880.0,
+    duracao_s: float = 0.09,
+    volume: float = 0.18,
+) -> np.ndarray:
+    """Um bipe curto.
+
+    Existe porque um agente de voz precisa responder por voz — inclusive
+    quando a resposta é só "estou ouvindo". Sem retorno sonoro, o usuário fica
+    sem saber se o wake word pegou e repete a palavra de ativação; a segunda
+    repetição entra como se fosse o comando, e a interação inteira se perde.
+    Foi exatamente o que aconteceu no primeiro teste com voz humana.
+
+    Curto e discreto de propósito: 90ms não atropela o começo da fala, e
+    volume baixo não assusta em casa silenciosa. As bordas têm rampa para não
+    estalar — onda quadrada de ataque produz clique audível.
+    """
+    amostras = int(taxa_de_amostragem * duracao_s)
+    tempo = np.arange(amostras, dtype=np.float32) / taxa_de_amostragem
+    onda = np.sin(2 * np.pi * frequencia_hz * tempo)
+
+    rampa = max(1, int(taxa_de_amostragem * 0.008))
+    envelope = np.ones(amostras, dtype=np.float32)
+    envelope[:rampa] = np.linspace(0, 1, rampa, dtype=np.float32)
+    envelope[-rampa:] = np.linspace(1, 0, rampa, dtype=np.float32)
+
+    return (onda * envelope * volume * 32767).astype(np.int16)
+
+
 class AltoFalanteIndisponivel(RuntimeError):
     """Nenhum dispositivo de saída utilizável."""
 
