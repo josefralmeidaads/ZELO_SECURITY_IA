@@ -32,6 +32,14 @@ const EsquemaAmbiente = z.object({
   /** Turnos guardados. "Janela limitada e **explícita**" — por isso é config. */
   SESSAO_JANELA: z.coerce.number().int().min(2).max(200).default(20),
   SESSAO_INATIVIDADE_MIN: z.coerce.number().min(1).max(1440).default(15),
+
+  // --- Resolução de intenção (fase 4) ---
+  /**
+   * Abaixo disto o agente pede para repetir em vez de agir. Executar comando
+   * sobre transcrição ruim é o erro caro: acende a luz errada e o usuário
+   * perde a confiança no sistema inteiro.
+   */
+  INTENCAO_LIMIAR_CONFIANCA: z.coerce.number().min(0).max(1).default(0.5),
 })
 
 export type Ambiente = z.infer<typeof EsquemaAmbiente> & {

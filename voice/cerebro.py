@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class CerebroIndisponivel(RuntimeError):
@@ -29,6 +29,12 @@ class Fim:
     resposta: str
     primeira_palavra_ms: float
     total_ms: float
+    # Como o orquestrador entendeu o enunciado: `comando`, `conversa`,
+    # `pedir_desambiguacao`... É o que diz se a resposta veio da casa ou do
+    # LLM — sem isso o cronômetro daqui rotula tudo como "llm" e mente.
+    intencao: str = "desconhecida"
+    # Duração por etapa, medida pelo domínio (D2).
+    etapas_ms: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,11 +99,18 @@ def _interpretar(linha: str) -> Evento | None:
     if tipo == "pedaco":
         return Pedaco(texto=dado["texto"])
     if tipo == "fim":
+        # `.get` nos campos novos: versão antiga da API não os manda, e isso
+        # não é motivo para derrubar a conversa.
         return Fim(
             sessao_id=dado["sessaoId"],
             resposta=dado["resposta"],
             primeira_palavra_ms=float(dado["primeiraPalavraMs"]),
             total_ms=float(dado["totalMs"]),
+            intencao=dado.get("intencao", "desconhecida"),
+            etapas_ms={
+                nome: float(valor)
+                for nome, valor in dado.get("etapasMs", {}).items()
+            },
         )
     if tipo == "erro":
         return Erro(codigo=dado.get("codigo", "desconhecido"), mensagem=dado["mensagem"])

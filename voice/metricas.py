@@ -15,8 +15,14 @@ ALVOS_MS: dict[str, int] = {
     "captura": 200,
     "transcricao": 800,
     "resolucao": 100,
-    "llm": 1_500,
+    # "resposta" e não "llm": desde a fase 4 nem toda volta passa pelo modelo —
+    # comando de dispositivo é resolvido no domínio. O alvo é o mesmo porque o
+    # que o usuário sente é o tempo até o agente começar a falar.
+    "resposta": 1_500,
     "sintese": 300,
+    # `execucao` fica sem alvo de propósito: D6 tirou o dispositivo do caminho
+    # crítico ("o agente fala antes de a luz responder"). Medir continua útil;
+    # cobrar, não.
 }
 
 VERDE = "\033[32m"
@@ -52,6 +58,19 @@ class Cronometro:
 
     def iniciar(self, nome: str) -> None:
         self.etapas.append(Etapa(nome=nome, inicio=time.perf_counter()))
+
+    def registrar(self, nome: str, duracao_ms: float) -> None:
+        """Anota uma etapa que outro processo mediu.
+
+        Desde a fase 4, `resolucao` e `execucao` são cronometradas pelo
+        agregado `Interacao`, do lado da API (D2). Remedi-las aqui daria
+        números diferentes para a mesma coisa — e dois relógios discordando é
+        pior que um relógio só.
+        """
+        inicio = time.perf_counter()
+        self.etapas.append(
+            Etapa(nome=nome, inicio=inicio, fim=inicio + duracao_ms / 1_000)
+        )
 
     def encerrar(self, nome: str) -> float:
         for etapa in reversed(self.etapas):

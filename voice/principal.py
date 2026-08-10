@@ -301,16 +301,20 @@ def _responder(
     cronometro: Cronometro,
     texto: str,
     sessao_id: str | None,
-) -> str | None:
+) -> Fim | None:
     """Transmite a resposta e vai sintetizando frase a frase.
 
-    As duas medições que faltavam ao orçamento nascem aqui: `llm` fecha no
+    As duas medições que faltavam ao orçamento nascem aqui: `resposta` fecha no
     primeiro token, `sintese` fecha na primeira frase enfileirada. Depois
     disso, a síntese acontece enquanto a frase anterior toca e some do caminho
     crítico.
+
+    A etapa se chama `resposta`, e não `llm`, porque desde a fase 4 nem toda
+    volta passa pelo modelo: comando de dispositivo é resolvido no domínio. O
+    evento de fim diz qual foi o caso, e é ele que vai para o relatório.
     """
     frases = AcumuladorDeFrases()
-    cronometro.iniciar("llm")
+    cronometro.iniciar("resposta")
     ouviu_token = False
     enfileirou_audio = False
 
@@ -323,11 +327,13 @@ def _responder(
             cronometro.encerrar("sintese")
             enfileirou_audio = True
 
+    desfecho: Fim | None = None
+
     try:
         for evento in cerebro.conversar(texto, sessao_id):
             if isinstance(evento, Pedaco):
                 if not ouviu_token:
-                    cronometro.encerrar("llm")
+                    cronometro.encerrar("resposta")
                     cronometro.iniciar("sintese")
                     ouviu_token = True
                 print(evento.texto, end="", flush=True)
@@ -337,7 +343,7 @@ def _responder(
                 print(f"\n{VERMELHO}  {evento.mensagem}{FIM}")
                 break
             elif isinstance(evento, Fim):
-                sessao_id = evento.sessao_id
+                desfecho = evento
 
         resto = frases.esvaziar()
         if resto:
@@ -349,11 +355,16 @@ def _responder(
     # Etapa que nunca fechou não pode ficar aberta: o relatório mostraria 0ms
     # e passaria a impressão de que foi instantânea.
     if not ouviu_token:
-        cronometro.encerrar("llm")
+        cronometro.encerrar("resposta")
     elif not enfileirou_audio:
         cronometro.encerrar("sintese")
 
-    return sessao_id
+    if desfecho is not None:
+        # A resolução e a execução são medidas pelo domínio, do outro lado.
+        for nome, duracao in desfecho.etapas_ms.items():
+            cronometro.registrar(nome, duracao)
+
+    return desfecho
 
 
 def dizer(config: Config, texto: str) -> int:
@@ -377,13 +388,15 @@ def dizer(config: Config, texto: str) -> int:
     cronometro = Cronometro()
     try:
         with Falante(sintetizador.taxa_de_amostragem) as falante:
-            _responder(Cerebro(config.api_url), sintetizador, falante,
-                       cronometro, texto, None)
+            desfecho = _responder(Cerebro(config.api_url), sintetizador,
+                                  falante, cronometro, texto, None)
             falante.aguardar_silencio()
     except AltoFalanteIndisponivel as erro:
         print(f"\n{VERMELHO}{erro}{FIM}\n")
         return 1
 
+    if desfecho is not None:
+        print(f"{CINZA}  entendido como: {desfecho.intencao}{FIM}")
     print(cronometro.relatorio())
     print()
     return 0
@@ -473,7 +486,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
                 print(f'  "{NEGRITO}{transcricao.texto}{FIM}"')
 
-                sessao_id = _responder(
+                desfecho = _responder(
                     cerebro,
                     sintetizador,
                     falante,
@@ -481,12 +494,16 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     transcricao.texto,
                     sessao_id,
                 )
+                if desfecho is not None:
+                    sessao_id = desfecho.sessao_id
 
                 # Só volta a escutar depois de calar: o wake word não deve
                 # concorrer com a própria resposta ainda tocando.
                 falante.aguardar_silencio()
                 microfone.descartar_acumulado()
 
+                if desfecho is not None:
+                    print(f"{CINZA}  entendido como: {desfecho.intencao}{FIM}")
                 print(cronometro.relatorio())
                 print()
 

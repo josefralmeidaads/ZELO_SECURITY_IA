@@ -4,9 +4,12 @@ import { test } from 'node:test'
 import { EventoDeConversaSchema, type EventoDeConversa } from '@iron/contracts'
 
 import { Conversar } from '../../../application/use-cases/conversar.js'
+import { ProcessarEnunciado } from '../../../application/use-cases/processar-enunciado.js'
 import type { Conversador } from '../../../domain/ports/conversador.js'
 import type { Relogio } from '../../../domain/ports/relogio.js'
+import { ResolvedorDeIntencao } from '../../../domain/services/resolvedor-de-intencao.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
+import { ControladorFalso } from '../../../infrastructure/casa/controlador-falso.js'
 import { carregarAmbiente } from '../../../infrastructure/config/ambiente.js'
 import { RepositorioDeSessoesEmMemoria } from '../../../infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from '../servidor.js'
@@ -38,11 +41,19 @@ function servidorCom(
   conversador: Conversador,
 ): ReturnType<typeof criarServidor> {
   const ambiente = carregarAmbiente({ NODE_ENV: 'test' })
+  const relogio = new RelogioFalso()
+  let contador = 0
   return criarServidor(ambiente, {
     conversar: new Conversar(conversador),
+    processar: new ProcessarEnunciado({
+      resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
+      controlador: new ControladorFalso(),
+      relogio,
+      novoId: () => `interacao-${String(++contador)}`,
+    }),
     sessoes: new RepositorioDeSessoesEmMemoria(
       { janela: 20, inatividadeMs: 15 * 60_000 },
-      new RelogioFalso(),
+      relogio,
     ),
   })
 }
@@ -122,6 +133,61 @@ test('falha no meio do stream vira evento de erro, não status HTTP', async () =
   const ultimo = eventos(resposta.body).at(-1)
   assert.equal(ultimo?.tipo, 'erro')
   assert.match(ultimo.mensagem, /conexão caiu/)
+
+  await servidor.close()
+})
+
+test('comando de dispositivo não chega ao LLM', async () => {
+  // O ConversadorFalso responderia isto se fosse consultado; a ausência da
+  // frase no corpo é a prova de que o domínio resolveu sozinho.
+  const servidor = servidorCom(new ConversadorFalso(['O LLM NAO DEVIA FALAR']))
+
+  const resposta = await servidor.inject({
+    method: 'POST',
+    url: '/conversar',
+    payload: { texto: 'acenda a luz da cozinha' },
+  })
+
+  const linhas = eventos(resposta.body)
+  const fim = linhas.at(-1)
+  assert.equal(fim?.tipo, 'fim')
+  assert.equal(fim.intencao, 'comando')
+  assert.doesNotMatch(fim.resposta, /LLM NAO DEVIA FALAR/)
+  assert.match(fim.resposta, /Pronto, senhor/)
+  assert.ok(fim.etapasMs.execucao !== undefined)
+
+  await servidor.close()
+})
+
+test('conversa continua indo para o LLM', async () => {
+  const servidor = servidorCom(new ConversadorFalso(['Meio-dia, senhor.']))
+
+  const resposta = await servidor.inject({
+    method: 'POST',
+    url: '/conversar',
+    payload: { texto: 'que horas são?' },
+  })
+
+  const fim = eventos(resposta.body).at(-1)
+  assert.equal(fim?.tipo, 'fim')
+  assert.equal(fim.intencao, 'conversa')
+  assert.equal(fim.resposta, 'Meio-dia, senhor.')
+
+  await servidor.close()
+})
+
+test('confiança baixa do STT pede repetição sem tocar na casa', async () => {
+  const servidor = servidorCom(new ConversadorFalso(['nunca']))
+
+  const resposta = await servidor.inject({
+    method: 'POST',
+    url: '/conversar',
+    payload: { texto: 'acenda a luz da cozinha', confianca: 0.1 },
+  })
+
+  const fim = eventos(resposta.body).at(-1)
+  assert.equal(fim?.tipo, 'fim')
+  assert.equal(fim.intencao, 'pedir_repeticao')
 
   await servidor.close()
 })

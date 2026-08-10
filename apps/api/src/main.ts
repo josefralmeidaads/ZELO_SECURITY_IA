@@ -3,6 +3,9 @@
  * escolhidas e injetadas — apps/api/CLAUDE.md, "Inegociáveis".
  */
 import { Conversar } from './application/use-cases/conversar.js'
+import { ProcessarEnunciado } from './application/use-cases/processar-enunciado.js'
+import { ResolvedorDeIntencao } from './domain/services/resolvedor-de-intencao.js'
+import { ControladorFalso } from './infrastructure/casa/controlador-falso.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
@@ -29,8 +32,18 @@ async function principal(): Promise<void> {
     relogio,
   )
 
+  // Fase 4: a casa ainda é de mentira. A fase 7 troca só esta linha por
+  // Home Assistant + LocalTuya — é o que a port existe para permitir.
+  const controlador = new ControladorFalso()
+
   const servidor = criarServidor(ambiente, {
     conversar: new Conversar(conversador),
+    processar: new ProcessarEnunciado({
+      resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
+      controlador,
+      relogio,
+      novoId: () => crypto.randomUUID(),
+    }),
     sessoes,
   })
 

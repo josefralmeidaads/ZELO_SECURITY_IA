@@ -12,9 +12,12 @@ import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 
 import { Conversar } from '../../application/use-cases/conversar.js'
+import { ProcessarEnunciado } from '../../application/use-cases/processar-enunciado.js'
 import { Sessao } from '../../domain/entities/sessao.js'
 import { SessaoExpirada } from '../../domain/errors/sessao-expirada.js'
+import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
+import { ControladorFalso } from '../../infrastructure/casa/controlador-falso.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
@@ -72,6 +75,12 @@ async function principal(): Promise<void> {
     modelo: ambiente.OLLAMA_MODELO,
   })
   const conversar = new Conversar(conversador)
+  const processar = new ProcessarEnunciado({
+    resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
+    controlador: new ControladorFalso(),
+    relogio,
+    novoId: () => crypto.randomUUID(),
+  })
 
   let sessao = abrirSessao(ambiente)
   banner(ambiente, conversador.identificador)
@@ -107,15 +116,25 @@ async function principal(): Promise<void> {
 
     const inicio = performance.now()
     let primeira: number | undefined
+    let origem = 'llm'
 
     try {
+      const enunciado = Enunciado.de(entrada)
+      const desfecho = await processar.executar(sessao.id, enunciado)
       stdout.write(`${AMBAR}jarvis> ${FIM}`)
-      for await (const pedaco of conversar.executar(
-        sessao,
-        Enunciado.de(entrada),
-      )) {
-        primeira ??= performance.now() - inicio
-        stdout.write(pedaco)
+
+      if (desfecho.tipo === 'responder') {
+        // Comando de dispositivo: resolvido no domínio, sem passar pelo LLM.
+        origem = desfecho.interacao.intencao?.tipo ?? 'dominio'
+        primeira = performance.now() - inicio
+        sessao.ouvir(enunciado)
+        sessao.responder(desfecho.texto)
+        stdout.write(desfecho.texto)
+      } else {
+        for await (const pedaco of conversar.executar(sessao, enunciado)) {
+          primeira ??= performance.now() - inicio
+          stdout.write(pedaco)
+        }
       }
     } catch (erro) {
       if (erro instanceof SessaoExpirada) {
@@ -138,7 +157,7 @@ async function principal(): Promise<void> {
         ? AMBAR
         : CINZA
     stdout.write(
-      `\n${cor}  primeira palavra em ${(primeira ?? total).toFixed(0)}ms` +
+      `\n${cor}  ${origem} · primeira palavra em ${(primeira ?? total).toFixed(0)}ms` +
         ` (alvo ${String(ALVO_PRIMEIRA_PALAVRA_MS)}ms) · resposta inteira em ${total.toFixed(0)}ms${FIM}\n\n`,
     )
     stdout.write(`${NEGRITO}senhor> ${FIM}`)

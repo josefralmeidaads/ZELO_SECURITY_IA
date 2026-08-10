@@ -5,16 +5,38 @@ import type { FastifyInstance } from 'fastify'
 import { PedidoDeConversaSchema, type EventoDeConversa } from '@iron/contracts'
 
 import type { Conversar } from '../../../application/use-cases/conversar.js'
+import type { ProcessarEnunciado } from '../../../application/use-cases/processar-enunciado.js'
+import type { Interacao } from '../../../domain/entities/interacao.js'
 import type { RepositorioDeSessoes } from '../../../domain/ports/repositorio-de-sessoes.js'
+import type { NomeDeEtapa } from '../../../domain/value-objects/etapa-da-interacao.js'
 import { Enunciado } from '../../../domain/value-objects/enunciado.js'
 
 export interface DependenciasDeConversa {
   readonly conversar: Conversar
+  readonly processar: ProcessarEnunciado
   readonly sessoes: RepositorioDeSessoes
 }
 
+const ETAPAS: readonly NomeDeEtapa[] = [
+  'captura',
+  'transcricao',
+  'resolucao',
+  'roteamento',
+  'execucao',
+  'sintese',
+]
+
 function linha(evento: EventoDeConversa): string {
   return `${JSON.stringify(evento)}\n`
+}
+
+function etapasMs(interacao: Interacao): Record<string, number> {
+  const medidas: Record<string, number> = {}
+  for (const nome of ETAPAS) {
+    const duracao = interacao.duracaoDaEtapa(nome)
+    if (duracao !== undefined) medidas[nome] = duracao
+  }
+  return medidas
 }
 
 /**
@@ -24,16 +46,19 @@ function linha(evento: EventoDeConversa): string {
  * LLM ainda escreve. Devolver a resposta pronta seria mais simples e estouraria
  * o orçamento de D6 sozinho: 300ms para a primeira amostra de áudio não cabem
  * depois de esperar o último token.
+ *
+ * Desde a fase 4, o enunciado passa antes pelo `ProcessarEnunciado`: comando de
+ * dispositivo é resolvido e executado aqui, e **não chega ao LLM**.
  */
 export function registrarRotaDeConversa(
   servidor: FastifyInstance,
-  { conversar, sessoes }: DependenciasDeConversa,
+  { conversar, processar, sessoes }: DependenciasDeConversa,
 ): void {
   servidor.post('/conversar', (requisicao, resposta) => {
     // Validação antes de qualquer cabeçalho: enquanto o stream não começou,
     // um 400 ainda é possível.
     const pedido = PedidoDeConversaSchema.parse(requisicao.body)
-    const enunciado = Enunciado.de(pedido.texto)
+    const enunciado = Enunciado.de(pedido.texto, pedido.confianca)
     const sessao = sessoes.obterOuAbrir(pedido.sessaoId)
 
     void resposta.header('content-type', 'application/x-ndjson; charset=utf-8')
@@ -48,11 +73,35 @@ export function registrarRotaDeConversa(
       const pedacos: string[] = []
 
       try {
-        for await (const pedaco of conversar.executar(sessao, enunciado)) {
-          primeira ??= performance.now() - inicio
-          pedacos.push(pedaco)
-          yield linha({ tipo: 'pedaco', texto: pedaco })
+        const desfecho = await processar.executar(sessao.id, enunciado)
+
+        if (desfecho.tipo === 'responder') {
+          // Resposta determinística: sai inteira, num pedaço só. O corte em
+          // frases do lado da voz continua funcionando igual.
+          primeira = performance.now() - inicio
+          pedacos.push(desfecho.texto)
+          sessao.ouvir(enunciado)
+          sessao.responder(desfecho.texto)
+          yield linha({ tipo: 'pedaco', texto: desfecho.texto })
+        } else {
+          for await (const pedaco of conversar.executar(sessao, enunciado)) {
+            primeira ??= performance.now() - inicio
+            pedacos.push(pedaco)
+            yield linha({ tipo: 'pedaco', texto: pedaco })
+          }
+          desfecho.interacao.concluir('sucesso')
         }
+
+        const total = performance.now() - inicio
+        yield linha({
+          tipo: 'fim',
+          sessaoId: sessao.id,
+          resposta: pedacos.join(''),
+          primeiraPalavraMs: Math.round(primeira ?? total),
+          totalMs: Math.round(total),
+          intencao: desfecho.interacao.intencao?.tipo ?? 'desconhecida',
+          etapasMs: etapasMs(desfecho.interacao),
+        })
       } catch (erro) {
         // O cabeçalho já foi enviado — o status HTTP não serve mais para nada.
         servidor.log.error({ erro }, 'conversa interrompida')
@@ -64,17 +113,7 @@ export function registrarRotaDeConversa(
               : 'desconhecido',
           mensagem: erro instanceof Error ? erro.message : String(erro),
         })
-        return
       }
-
-      const total = performance.now() - inicio
-      yield linha({
-        tipo: 'fim',
-        sessaoId: sessao.id,
-        resposta: pedacos.join(''),
-        primeiraPalavraMs: Math.round(primeira ?? total),
-        totalMs: Math.round(total),
-      })
     }
   })
 }

@@ -16,6 +16,12 @@ export const PedidoDeConversaSchema = z.object({
   // passar, e isso tem que morrer na borda, não virar prompt.
   texto: z.string().trim().min(1),
   sessaoId: z.string().optional(),
+  /**
+   * Confiança do STT, quando existe. Alimenta a regra 1 do
+   * `ResolvedorDeIntencao`: transcrição fraca vira pedido de repetição em vez
+   * de comando executado no escuro. Ausente quando o texto veio do teclado.
+   */
+  confianca: z.number().min(0).max(1).optional(),
 })
 
 export type PedidoDeConversa = z.infer<typeof PedidoDeConversaSchema>
@@ -38,6 +44,14 @@ export const EventoDeConversaSchema = z.discriminatedUnion('tipo', [
     resposta: z.string(),
     primeiraPalavraMs: z.number(),
     totalMs: z.number(),
+    /**
+     * Como o enunciado foi entendido — `comando`, `conversa`,
+     * `pedir_desambiguacao`... É o que a timeline da fase 5 mostra, e o que
+     * permite saber que uma resposta veio da casa e não do LLM.
+     */
+    intencao: z.string(),
+    /** Duração por etapa (D2). Alimenta a tabela de latência de D6. */
+    etapasMs: z.record(z.string(), z.number()),
   }),
   z.object({
     tipo: z.literal('erro'),
