@@ -196,7 +196,36 @@ A tela de configuração vira uma aba dentro de diagnóstico e é **somente leit
 
 ---
 
+## D20 — Controlar o computador entra por lista de permissão, ou não entra
+
+_Decidido em 2026-08-10, durante o primeiro teste com voz humana. Não resolve um ponto de `verificacao.md`; nasce de uma pergunta do uso real: "ele consegue abrir o bloco de notas?"_
+
+> **Sobre numeração de fases neste documento.** A tabela em §Roadmap revisado, abaixo, ficou **desatualizada**: ela reflete a ordem de agosto de 2026 antes do reordenamento que colocou o cérebro e a voz antes do domínio. O roadmap canônico é o do `CLAUDE.md` da raiz. Por isso as fases aqui em D20 são citadas **pelo nome**, não pelo número.
+
+**Decisão.** Sim, mas como **fase candidata** — não entra antes da fase da **casa** (Home Assistant + LocalTuya) — e sob três restrições:
+
+1. **Lista de permissão declarada, nunca execução arbitrária.** Os aplicativos que o agente pode abrir são nomeados em configuração. Nada fora da lista roda: nem com o nome certo, nem com o LLM insistindo, nem com o usuário mandando.
+2. **A lista é dado, não código.** Mora em variável de ambiente ou arquivo de configuração, no mesmo lugar conceitual de `VOICE_PROFILE` — um ato deliberado fora da aplicação.
+3. **O `ResolvedorDeIntencao` recusa o que não está na lista** com resposta clara ("não sei fazer isso, senhor"), em vez de deixar cair em `Conversa` e o LLM inventar que abriu.
+
+Forma: um alvo novo (`Aplicativo`) ao lado de `Dispositivo`, verbos novos (`abra`, `abre`, `feche`), port `ControladorDoComputador` e um adapter que executa. É o mesmo formato do `ControladorDeDispositivos` — e é justamente por isso que espera a fase 7: a troca do controlador falso pelo Home Assistant é o que prova que o padrão de port aguenta hardware de verdade.
+
+**Por quê.** A capacidade é tecnicamente trivial — a API roda na máquina, e abrir programa é um `spawn`. O que não é trivial é a mudança de natureza do risco: acender a luz errada é irritante; executar o programa errado é **execução de código disparada por voz**, num sistema onde o wake word tem falso positivo medido e o STT confunde palavras. No mesmo teste que originou esta decisão, transcrições reais saíram como "E já..." e "Ei, Javis!", e uma resposta de confiança 0.02 chegou ao modelo.
+
+A lista de permissão é o mesmo mecanismo do `AutorizadorDeCompartilhamento`: o sistema não precisa acertar sempre, precisa **falhar do lado seguro**. Sem ela, a única barreira entre um ruído e um processo novo seria a acurácia do reconhecimento de fala — que este projeto já mediu e sabe que não é suficiente.
+
+**Muda.** Nada agora. Quando a fase existir: `Aplicativo` e `ControladorDoComputador` em `apps/api`, entrada nova no vocabulário do resolvedor, e um teste que reprove qualquer caminho capaz de executar algo fora da lista — no mesmo espírito do teste que garante que nenhum fato pessoal sai sem passar pelo portão.
+
+---
+
 ## Roadmap revisado
+
+> ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de
+> 2026-08-06 e foi superada pelo reordenamento que levou o cérebro (Ollama) e
+> a voz (Piper) para antes do domínio, com a casa passando para o fim por ser
+> folha. **O roadmap canônico é o do `CLAUDE.md` da raiz.** A tabela fica aqui
+> porque as decisões D1–D19 citam estes números e reescrevê-los apagaria o
+> contexto em que foram tomadas.
 
 Mudanças em **negrito**.
 
