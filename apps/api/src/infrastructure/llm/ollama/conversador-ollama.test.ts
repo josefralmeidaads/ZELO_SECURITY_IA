@@ -181,9 +181,15 @@ test('o modelo recebe a data e a hora — ele não tem relógio', async () => {
   const sistemas = (corpo?.messages ?? []).filter((m) => m.role === 'system')
   const relogio = sistemas.find((m) => m.content.includes('Agora é'))
   assert.ok(relogio, 'nenhuma mensagem de sistema com a data e hora')
+
   // 13:45 UTC = 10:45 em São Paulo. O fuso é da casa, não do servidor.
-  assert.match(relogio.content, /10:45/)
-  assert.match(relogio.content, /America\/Sao_Paulo/)
+  assert.match(relogio.content, /dez horas e quarenta e cinco minutos/)
+  assert.match(relogio.content, /10 de agosto de 2026/)
+
+  // Formato de relógio não pode aparecer: a resposta vai para o Piper, e
+  // "10:45" sintetizado sai robótico. Se o modelo receber o número cru, ele
+  // repete o número cru.
+  assert.doesNotMatch(relogio.content, /\d{1,2}[:h]\d{2}/)
 })
 
 test('aquecer carrega o modelo sem gerar texto', async () => {

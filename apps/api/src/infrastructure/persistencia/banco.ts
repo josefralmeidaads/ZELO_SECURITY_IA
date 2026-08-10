@@ -33,6 +33,16 @@ export function abrirBanco(caminho: string): DatabaseSync {
   // aqui é perder a última interação — não corromper o banco.
   banco.exec('PRAGMA synchronous = NORMAL')
 
+  // Espera pelo cadeado em vez de falhar na hora.
+  //
+  // Sem isto, o `tsx watch` derruba a API: ao salvar um arquivo ele sobe o
+  // processo novo antes de o antigo soltar o banco, os dois disputam o
+  // cadeado de escrita da migração e o novo morre com "database is locked".
+  // Aconteceu de verdade aqui. Cinco segundos cobrem a janela de troca com
+  // folga, e o mesmo pragma protege a rotina de retenção que roda no boot
+  // enquanto o painel já está lendo.
+  banco.exec('PRAGMA busy_timeout = 5000')
+
   migrar(banco)
   return banco
 }

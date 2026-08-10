@@ -6,6 +6,7 @@ import type {
 } from '../../../domain/ports/conversador.js'
 import type { Relogio } from '../../../domain/ports/relogio.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
+import { dataPorExtenso, horaPorExtenso } from '../persona/hora-por-extenso.js'
 import { PERSONA_JARVIS } from '../persona/jarvis.js'
 import { OllamaIndisponivel, OllamaRecusou } from './erros.js'
 
@@ -45,13 +46,17 @@ export interface OpcoesDoOllama {
 /** O fuso da casa. O agente é doméstico e a casa não viaja. */
 const FUSO = 'America/Sao_Paulo'
 
+/**
+ * A hora chega ao modelo **já por extenso**.
+ *
+ * Não é preciosismo: a resposta vai para o Piper, e "15:09" sintetizado sai
+ * robótico. Pedir ao modelo que formate seria pior — um modelo de 8B que
+ * recebe "15:09" e a instrução "fale por extenso" às vezes obedece e às vezes
+ * inventa outro horário no caminho. Recebendo a frase pronta, ele só repete.
+ */
 function agoraPorExtenso(relogio: Relogio | undefined): string {
   const agora = relogio?.agora() ?? new Date()
-  return agora.toLocaleString('pt-BR', {
-    timeZone: FUSO,
-    dateStyle: 'full',
-    timeStyle: 'short',
-  })
+  return `${dataPorExtenso(agora, FUSO)}, ${horaPorExtenso(agora, FUSO)}`
 }
 
 /**
@@ -135,7 +140,7 @@ export class ConversadorOllama implements Conversador {
         { role: 'system', content: PERSONA_JARVIS },
         {
           role: 'system',
-          content: `Agora é ${agoraPorExtenso(this.opcoes.relogio)} (${FUSO}). Use esta data e hora quando o senhor perguntar; não estime.`,
+          content: `Agora é ${agoraPorExtenso(this.opcoes.relogio)}. Use esta data e hora quando o senhor perguntar, repetindo por extenso como está escrito aqui — nunca em formato de relógio. Não estime.`,
         },
         ...memoria,
         ...turnos.map((turno) => ({
