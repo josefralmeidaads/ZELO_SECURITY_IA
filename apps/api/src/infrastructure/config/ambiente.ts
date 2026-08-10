@@ -73,8 +73,23 @@ const EsquemaAmbiente = z.object({
    * Abaixo disto o agente pede para repetir em vez de agir. Executar comando
    * sobre transcrição ruim é o erro caro: acende a luz errada e o usuário
    * perde a confiança no sistema inteiro.
+   *
+   * **0.2 é calibrado, não escolhido.** A confiança que o `voice/stt` produz é
+   * `1.0 + avg_logprob` do Whisper, e a convenção do próprio Whisper trata
+   * `avg_logprob < -1.0` como falha — o que nesta escala é 0.0, não 0.5. Fala
+   * curta e correta fica tipicamente entre 0.4 e 0.7.
+   *
+   * Medido com voz real em 2026-08-10:
+   *
+   * | confiança      | o que era                                   |
+   * | -------------- | ------------------------------------------- |
+   * | 0.02, 0.18     | lixo ("E já...", resposta inventada pelo LLM) |
+   * | 0.23 a 0.72    | fala real, incluindo "Acenda a luz." em 0.50 |
+   *
+   * O primeiro valor tentado foi 0.5, por intuição, e recusava transcrições
+   * perfeitas. Amostra pequena — vale revisar quando houver mais dado.
    */
-  INTENCAO_LIMIAR_CONFIANCA: z.coerce.number().min(0).max(1).default(0.5),
+  INTENCAO_LIMIAR_CONFIANCA: z.coerce.number().min(0).max(1).default(0.2),
 
   // --- Voz (a API não sintetiza; ela declara e exibe) ---
   /**
