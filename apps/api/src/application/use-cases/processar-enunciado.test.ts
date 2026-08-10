@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { Dispositivo } from '../../domain/entities/dispositivo.js'
+import { Rotina } from '../../domain/entities/rotina.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
 import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
@@ -80,11 +81,28 @@ const CASA: readonly Dispositivo[] = [
   }),
 ]
 
+/** "boa noite" e "cheguei" não têm verbo — sem rotina virariam conversa. */
+const ROTINAS = [
+  Rotina.de({
+    id: 'cheguei',
+    nome: 'chegada',
+    frases: ['cheguei', 'cheguei em casa'],
+    acoes: [{ dispositivoId: 'luz-cozinha', acao: 'ligar' }],
+  }),
+  Rotina.de({
+    id: 'boa-noite',
+    nome: 'boa noite',
+    frases: ['boa noite', 'vou dormir'],
+    acoes: [{ dispositivoId: 'luz-cozinha', acao: 'desligar' }],
+  }),
+]
+
 function processador(): ProcessarEnunciado {
   let contador = 0
   return new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(0.5),
     controlador: new CasaDeTeste(CASA),
+    rotinas: { listar: () => Promise.resolve(ROTINAS) },
     relogio: new RelogioFalso(),
     novoId: () => `interacao-${String(++contador)}`,
   })
@@ -100,17 +118,17 @@ test('comando de dispositivo é executado e NÃO vai para o LLM', async () => {
   const desfecho = await processar('acenda a luz da cozinha')
 
   assert.equal(desfecho.tipo, 'responder')
-  assert.match(desfecho.texto, /Pronto, senhor/)
+  assert.match(desfecho.texto, /Luz ligada, senhor/)
   assert.equal(desfecho.interacao.intencao?.tipo, 'comando')
   assert.equal(desfecho.interacao.resultado, 'sucesso')
 })
 
 test('a resposta diz o estado que a casa devolveu, não o que se pediu', async () => {
   const acender = await processar('acenda a luz da cozinha')
-  assert.match(acender.tipo === 'responder' ? acender.texto : '', /acesa/)
+  assert.match(acender.tipo === 'responder' ? acender.texto : '', /ligada/)
 
   const apagar = await processar('apague a luz da cozinha')
-  assert.match(apagar.tipo === 'responder' ? apagar.texto : '', /apagada/)
+  assert.match(apagar.tipo === 'responder' ? apagar.texto : '', /desligada/)
 })
 
 test('conversa não executa nada e segue para o LLM', async () => {
@@ -176,5 +194,56 @@ test('o estado persiste entre comandos no mesmo controlador', async () => {
   )
 
   assert.equal(segundo.tipo, 'responder')
-  assert.match(segundo.texto, /apagada/)
+  assert.match(segundo.texto, /desligada/)
+})
+
+// --- rotinas por frase (fase 7) ---
+
+test('"cheguei" acende, sem verbo de controle no enunciado', async () => {
+  const desfecho = await processar('cheguei')
+
+  assert.equal(desfecho.tipo, 'responder')
+  assert.equal(desfecho.interacao.intencao?.tipo, 'rotina')
+  assert.equal(desfecho.texto, 'Luz ligada, senhor.')
+  assert.equal(desfecho.interacao.resultado, 'sucesso')
+})
+
+test('"boa noite" apaga', async () => {
+  const usado = processador()
+  await usado.executar('s', Enunciado.de('cheguei'))
+  const desfecho = await usado.executar('s', Enunciado.de('boa noite'))
+
+  assert.equal(desfecho.tipo, 'responder')
+  assert.equal(desfecho.texto, 'Luz desligada, senhor.')
+})
+
+test('a rotina registra o comando executado, para o desfazer de D17', async () => {
+  const desfecho = await processar('cheguei em casa')
+
+  assert.deepEqual(
+    desfecho.interacao.comoDesfazer.map((c) => [c.acao, c.dispositivoId]),
+    [['desligar', 'luz-cozinha']],
+  )
+})
+
+test('frase parecida sem ser o gatilho continua conversa', async () => {
+  // "que noite bonita" não é "boa noite". Casar por palavra solta acenderia
+  // a casa toda numa conversa qualquer.
+  const desfecho = await processar('que noite bonita hoje')
+  assert.equal(desfecho.tipo, 'conversar')
+})
+
+test('rotina cujo dispositivo não responde não diz que deu certo', async () => {
+  const morta = new ProcessarEnunciado({
+    resolvedor: new ResolvedorDeIntencao(0.2),
+    controlador: new CasaDeTeste([]),
+    rotinas: { listar: () => Promise.resolve(ROTINAS) },
+    relogio: new RelogioFalso(),
+    novoId: () => 'i-1',
+  })
+
+  const desfecho = await morta.executar('s', Enunciado.de('boa noite'))
+  assert.equal(desfecho.tipo, 'responder')
+  assert.match(desfecho.texto, /Não consegui/)
+  assert.equal(desfecho.interacao.resultado, 'falha')
 })

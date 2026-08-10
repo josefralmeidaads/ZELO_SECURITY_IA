@@ -101,6 +101,13 @@ const EsquemaAmbiente = z.object({
    */
   VOICE_PROFILE: z.enum(['publica', 'privada']).default('publica'),
 
+  // --- Casa (fase 7) ---
+  /**
+   * A ponte Tuya (D21). Local por definição: ela controla a casa e não tem
+   * autenticação nenhuma — expor seria pior que expor a própria API.
+   */
+  PONTE_CASA_URL: z.url().default('http://127.0.0.1:8787'),
+
   // --- Painel (fase 5) ---
   /**
    * Origens do painel no Vite, separadas por vírgula.

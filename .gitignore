@@ -70,3 +70,6 @@ Thumbs.db
 
 # Resíduo de export
 mnt/
+
+# Configuração da casa: contém local_key de cada dispositivo.
+integrations/tuya/casa.json

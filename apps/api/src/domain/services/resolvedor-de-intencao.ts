@@ -5,8 +5,9 @@ import {
 import type { Acao } from '../value-objects/acao.js'
 import { Comando } from '../value-objects/comando.js'
 import { Comodo } from '../value-objects/comodo.js'
+import type { Rotina } from '../entities/rotina.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
-import type { Intencao } from '../value-objects/intencao.js'
+import type { Intencao, RotinaResolvida } from '../value-objects/intencao.js'
 import { contemExpressao } from '../value-objects/texto.js'
 
 /**
@@ -58,6 +59,7 @@ export class ResolvedorDeIntencao {
   resolver(
     enunciado: Enunciado,
     dispositivos: readonly Dispositivo[],
+    rotinas: readonly Rotina[] = [],
   ): Intencao {
     const texto = enunciado.texto
 
@@ -68,6 +70,12 @@ export class ResolvedorDeIntencao {
     ) {
       return { tipo: 'pedir_repeticao', confianca: enunciado.confianca }
     }
+
+    // Rotina antes de verbo: "boa noite" e "cheguei" não têm verbo de
+    // controle, e sem esta checagem cairiam em `Conversa` — o LLM responderia
+    // "boa noite, senhor" sem apagar luz nenhuma.
+    const rotina = this.rotinaPedida(texto, rotinas)
+    if (rotina !== undefined) return rotina
 
     const acao = this.acaoPedida(texto)
     // 5. Sem verbo de controle não há o que executar.
@@ -116,6 +124,36 @@ export class ResolvedorDeIntencao {
 
     // 4. Alvo único, ação suportada.
     return { tipo: 'comando', comando: Comando.de(acao, alvo.id), alvo }
+  }
+
+  /**
+   * A rotina cujo gatilho mais longo casa com o enunciado.
+   *
+   * Mais longo desempata: se "boa noite" e "boa noite a todos" forem gatilhos
+   * de rotinas diferentes, a específica ganha. Sem isso a ordem do arquivo de
+   * configuração decidiria, o que é acidente e não regra.
+   */
+  private rotinaPedida(
+    texto: string,
+    rotinas: readonly Rotina[],
+  ): RotinaResolvida | undefined {
+    let melhor: { rotina: Rotina; gatilho: string } | undefined
+
+    for (const rotina of rotinas) {
+      const gatilho = rotina.gatilhoEm(texto)
+      if (gatilho === undefined) continue
+      if (melhor === undefined || gatilho.length > melhor.gatilho.length) {
+        melhor = { rotina, gatilho }
+      }
+    }
+
+    if (melhor === undefined) return undefined
+    return {
+      tipo: 'rotina',
+      rotina: melhor.rotina,
+      gatilho: melhor.gatilho,
+      alvos: [],
+    }
   }
 
   private acaoPedida(texto: string): Acao | undefined {

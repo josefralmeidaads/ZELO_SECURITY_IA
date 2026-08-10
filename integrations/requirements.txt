@@ -1,0 +1,8 @@
+# Ponte local com dispositivos Tuya — D21 (docs/decisoes.md).
+#
+# Só o tinytuya: o servidor HTTP é `http.server` da stdlib, porque três rotas
+# não justificam um framework.
+#
+#   .venv\Scripts\pip install -r integrations/requirements.txt
+#   python -m integrations.tuya.ponte
+tinytuya>=1.20.0

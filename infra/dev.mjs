@@ -26,6 +26,7 @@ import process from 'node:process'
 const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)))
 
 const CORES = {
+  casa: '\x1b[32m',
   api: '\x1b[36m',
   web: '\x1b[35m',
   voz: '\x1b[33m',
@@ -39,6 +40,7 @@ const API_HOST = process.env['API_HOST'] ?? '127.0.0.1'
 const API_PORT = Number(process.env['API_PORT'] ?? 3333)
 const API_URL = `http://${API_HOST}:${API_PORT}`
 const WEB_URL = 'http://127.0.0.1:5173'
+const PONTE_CASA = process.env['PONTE_CASA_URL'] ?? 'http://127.0.0.1:8787'
 const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
 const OLLAMA_MODELO = process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b'
 const VOZ = process.env['VOICE_MODELO_PUBLICO'] ?? 'pt_BR-faber-medium'
@@ -84,6 +86,14 @@ async function conferirPreRequisitos() {
     morrer(
       `Ambiente Python não encontrado em ${PYTHON}`,
       'python -m venv voice/.venv && voice/.venv/Scripts/pip install -r voice/requirements.txt',
+    )
+  }
+
+  const casa = join(RAIZ, 'integrations', 'tuya', 'casa.json')
+  if (!existsSync(casa)) {
+    morrer(
+      'A casa não está configurada (integrations/tuya/casa.json).',
+      'Copie integrations/tuya/casa.exemplo.json para casa.json e preencha. Ele fica fora do Git: local_key é credencial.',
     )
   }
 
@@ -202,6 +212,14 @@ async function principal() {
   )
 
   await conferirPreRequisitos()
+
+  // A casa primeiro: a API lista os dispositivos no primeiro comando, e uma
+  // ponte que ainda não subiu faz o agente dizer "não encontrei esse
+  // dispositivo" — resposta plausível e errada, que é a pior espécie.
+  log('casa', 'subindo…')
+  subir('casa', PYTHON, ['-u', '-m', 'integrations.tuya.ponte'])
+  await esperarResponder(`${PONTE_CASA}/saude`, 'casa', 20)
+  log('ok', `Ponte da casa no ar em ${PONTE_CASA}`)
 
   log('api', 'subindo…')
   subir('api', 'pnpm', ['--filter', '@iron/api', 'dev'])

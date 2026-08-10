@@ -1,0 +1,42 @@
+{
+  "_leia": [
+    "Copie para casa.json e preencha. casa.json fica FORA do Git: `chave` é o",
+    "local_key do dispositivo, e credencial não entra no histórico.",
+    "",
+    "Como obter cada campo:",
+    "  id     — 'ID virtual' no app Tuya, ou platform.tuya.com > API Explorer",
+    "  ip     — o IP na SUA rede (192.168.x.x). O app mostra o IP público; não serve.",
+    "  chave  — local_key, via platform.tuya.com > API Explorer > Query Device Details",
+    "  versao — protocolo. 3.3, 3.4 ou 3.5 conforme o firmware. Teste se não souber.",
+    "",
+    "`nome` e `comodo` são o que você fala em voz alta. O ResolvedorDeIntencao",
+    "casa o enunciado contra eles, então use as palavras que você usaria."
+  ],
+  "dispositivos": [
+    {
+      "id": "eb00000000000000000000",
+      "nome": "luz da sala",
+      "comodo": "sala",
+      "tipo": "luz",
+      "ip": "192.168.0.100",
+      "chave": "coloque_o_local_key_aqui",
+      "versao": 3.5
+    }
+  ],
+  "rotinas": [
+    {
+      "id": "cheguei",
+      "nome": "chegada",
+      "frases": ["cheguei", "cheguei em casa", "estou em casa"],
+      "acoes": [{ "dispositivoId": "eb00000000000000000000", "acao": "ligar" }]
+    },
+    {
+      "id": "boa-noite",
+      "nome": "boa noite",
+      "frases": ["boa noite", "vou dormir", "hora de dormir"],
+      "acoes": [
+        { "dispositivoId": "eb00000000000000000000", "acao": "desligar" }
+      ]
+    }
+  ]
+}

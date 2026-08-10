@@ -1,6 +1,8 @@
+import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
+import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 import type { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import type { Enunciado } from '../../domain/value-objects/enunciado.js'
 import type { Intencao } from '../../domain/value-objects/intencao.js'
@@ -23,6 +25,7 @@ export type Desfecho =
 export interface DependenciasDeProcessamento {
   readonly resolvedor: ResolvedorDeIntencao
   readonly controlador: ControladorDeDispositivos
+  readonly rotinas: RepositorioDeRotinas
   readonly relogio: Relogio
   readonly novoId: () => string
 }
@@ -52,14 +55,25 @@ export class ProcessarEnunciado {
     )
 
     interacao.iniciarEtapa('resolucao')
-    const dispositivos = await this.deps.controlador.listar()
-    const intencao = this.deps.resolvedor.resolver(enunciado, dispositivos)
+    const [dispositivos, rotinas] = await Promise.all([
+      this.deps.controlador.listar(),
+      this.deps.rotinas.listar(),
+    ])
+    const intencao = this.deps.resolvedor.resolver(
+      enunciado,
+      dispositivos,
+      rotinas,
+    )
     interacao.encerrarEtapa('resolucao')
     interacao.registrarIntencao(intencao)
 
     if (intencao.tipo === 'conversa') {
       // Não conclui: quem fecha é quem terminar de transmitir a resposta.
       return { tipo: 'conversar', interacao }
+    }
+
+    if (intencao.tipo === 'rotina') {
+      return this.executarRotina(interacao, intencao, dispositivos)
     }
 
     if (intencao.tipo !== 'comando') {
@@ -83,9 +97,65 @@ export class ProcessarEnunciado {
       return { tipo: 'responder', texto, interacao }
     }
 
-    const texto = `Pronto, senhor. ${maiuscula(intencao.alvo.nome)} ${estado.ligado ? 'acesa' : 'apagada'}.`
+    const texto = estado.ligado
+      ? 'Luz ligada, senhor.'
+      : 'Luz desligada, senhor.'
     interacao.registrarResposta(texto)
     interacao.concluir('sucesso')
+    return { tipo: 'responder', texto, interacao }
+  }
+
+  /**
+   * Executa todos os comandos da rotina e conta o que deu certo.
+   *
+   * Uma rotina parcialmente executada precisa dizer isso: "boa noite" que
+   * apagou duas de três luzes não é sucesso, e responder "pronto" mandaria o
+   * usuário dormir achando que a casa está apagada.
+   */
+  private async executarRotina(
+    interacao: Interacao,
+    intencao: Extract<Intencao, { tipo: 'rotina' }>,
+    dispositivos: readonly Dispositivo[],
+  ): Promise<Desfecho> {
+    const comandos = intencao.rotina.comandos
+    const porId = new Map(dispositivos.map((d) => [d.id, d]))
+
+    interacao.iniciarEtapa('execucao')
+    const estados = await Promise.all(
+      comandos.map((comando) => this.deps.controlador.aplicar(comando)),
+    )
+    interacao.encerrarEtapa('execucao')
+
+    const falharam: string[] = []
+    for (const [posicao, comando] of comandos.entries()) {
+      const estado = estados[posicao]
+      if (estado?.alcancavel === true) {
+        interacao.registrarComando(comando)
+      } else {
+        falharam.push(
+          porId.get(comando.dispositivoId)?.nome ?? comando.dispositivoId,
+        )
+      }
+    }
+
+    if (falharam.length === comandos.length) {
+      const texto = 'Não consegui, senhor. Nada respondeu.'
+      interacao.registrarResposta(texto)
+      interacao.concluir('falha')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    // Uma ação só: a frase é a mesma de um comando direto, porque para o
+    // usuário o efeito é idêntico — ele só não nomeou o aparelho.
+    const ligou = comandos[0]?.acao === 'ligar'
+    let texto = ligou ? 'Luz ligada, senhor.' : 'Luz desligada, senhor.'
+
+    if (falharam.length > 0) {
+      texto = `${texto} Mas ${listar(falharam)} não respondeu.`
+    }
+
+    interacao.registrarResposta(texto)
+    interacao.concluir(falharam.length > 0 ? 'falha' : 'sucesso')
     return { tipo: 'responder', texto, interacao }
   }
 }
@@ -117,8 +187,4 @@ function frasear(intencao: Intencao): string {
 function listar(nomes: readonly string[]): string {
   if (nomes.length <= 1) return nomes[0] ?? ''
   return `${nomes.slice(0, -1).join(', ')} ou ${nomes.at(-1) ?? ''}`
-}
-
-function maiuscula(texto: string): string {
-  return texto.charAt(0).toUpperCase() + texto.slice(1)
 }

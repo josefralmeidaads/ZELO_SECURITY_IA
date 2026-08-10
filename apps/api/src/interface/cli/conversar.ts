@@ -17,7 +17,10 @@ import { Sessao } from '../../domain/entities/sessao.js'
 import { SessaoExpirada } from '../../domain/errors/sessao-expirada.js'
 import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
-import { ControladorFalso } from '../../infrastructure/casa/controlador-falso.js'
+import {
+  ControladorTuya,
+  RotinasDaPonte,
+} from '../../infrastructure/casa/controlador-tuya.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
@@ -77,7 +80,8 @@ async function principal(): Promise<void> {
   const conversar = new Conversar(conversador)
   const processar = new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
-    controlador: new ControladorFalso(),
+    controlador: new ControladorTuya(ambiente.PONTE_CASA_URL),
+    rotinas: new RotinasDaPonte(ambiente.PONTE_CASA_URL),
     relogio,
     novoId: () => crypto.randomUUID(),
   })

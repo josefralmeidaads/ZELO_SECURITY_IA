@@ -17,7 +17,10 @@ import { SeletorDeModelo } from './domain/services/seletor-de-modelo.js'
 import { AutorizacaoNegadaPorOmissao } from './infrastructure/autorizacao/negada-por-omissao.js'
 import { AutorizacaoPeloPainel } from './infrastructure/autorizacao/pelo-painel.js'
 import { ResumidorSha256 } from './infrastructure/autorizacao/resumidor-sha256.js'
-import { ControladorFalso } from './infrastructure/casa/controlador-falso.js'
+import {
+  ControladorTuya,
+  RotinasDaPonte,
+} from './infrastructure/casa/controlador-tuya.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
@@ -56,9 +59,11 @@ async function principal(): Promise<void> {
     relogio,
   )
 
-  // Fase 4: a casa ainda é de mentira. A fase 7 troca só esta linha por
-  // Home Assistant + LocalTuya — é o que a port existe para permitir.
-  const controlador = new ControladorFalso()
+  // Fase 7: a casa é real. D21 — a ponte Python em integrations/tuya fala o
+  // protocolo 3.5, que o TuyAPI do Node não alcança. Foram estas duas linhas;
+  // o resto do sistema não soube da troca.
+  const controlador = new ControladorTuya(ambiente.PONTE_CASA_URL)
+  const rotinas = new RotinasDaPonte(ambiente.PONTE_CASA_URL)
   const hub = new HubDeEventos()
 
   /**
@@ -85,6 +90,7 @@ async function principal(): Promise<void> {
     processar: new ProcessarEnunciado({
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
       controlador,
+      rotinas,
       relogio,
       novoId,
     }),

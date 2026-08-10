@@ -218,6 +218,36 @@ A lista de permissão é o mesmo mecanismo do `AutorizadorDeCompartilhamento`: o
 
 ---
 
+## D21 — Tuya direto na LAN, sem Home Assistant, com uma ponte Python mínima
+
+_Decidido em 2026-08-10, com a primeira lâmpada em mãos e medições reais._
+
+**Decisão.** O `planejamento.md` previa **Home Assistant + LocalTuya**. Fica só o LocalTuya — mais precisamente, o protocolo local da Tuya falado direto. Home Assistant **sai**.
+
+A conversa com a lâmpada acontece numa ponte Python em `integrations/tuya/`, e o adapter Node (`ControladorTuya`) fala com ela por HTTP em `127.0.0.1`.
+
+**Por quê tirar o Home Assistant.** Medido nesta casa, com a lâmpada `LED BULB W5K`:
+
+|                    |                                    |
+| ------------------ | ---------------------------------- |
+| leitura de estado  | funciona direto, protocolo **3.5** |
+| ligar, sessão nova | 1026ms                             |
+| ligar, sessão viva | **96ms**                           |
+
+O Home Assistant seria um serviço inteiro — com banco, interface e ciclo de atualização próprio — para intermediar algo que responde em 96ms sem ele. É o mesmo argumento de D11 contra o Postgres: remove um serviço do boot num sistema cujo requisito principal é latência e que precisa subir junto com a máquina.
+
+O que se perde é real e está registrado: quando entrar um dispositivo de outra marca, essa ponte precisa ser reescrita ou o Home Assistant volta. A aposta é que isso acontece tarde, e que até lá o custo de manter o HA teria sido maior.
+
+**Por quê a ponte existe, se a ideia era não ter serviço.** Porque o **TuyAPI do Node não fala o protocolo 3.5** — para na 3.3, e esta lâmpada é 3.5. As alternativas eram portar a negociação de sessão AES-GCM para TypeScript (criptografia escrita à mão, onde se erra caro) ou aceitar um processo Python. O processo ganhou.
+
+E ele precisa ser **persistente**, não um script por comando: a diferença entre 1026ms e 96ms é exatamente a sessão viva. É a mesma lição do `keep_alive` do Ollama e do STT residente.
+
+**O adapter confirma lendo, nunca supondo.** O `ControladorDeDispositivos` devolve o estado que a lâmpada reportou depois da ação, não o que se pediu. Um adapter que responde "ligado" porque enviou o comando é o defeito que o teste do `ControladorFalso` já cobre — e agora vale contra hardware de verdade, que às vezes não obedece.
+
+**Muda.** `integrations/tuya/` com a ponte; `ControladorTuya` em `apps/api/src/infrastructure/casa/`; a composition root troca `ControladorFalso` por ele; `pnpm dev` sobe a ponte junto. As chaves ficam em arquivo fora do Git — `local_key` é credencial, ainda que só valha dentro da LAN.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

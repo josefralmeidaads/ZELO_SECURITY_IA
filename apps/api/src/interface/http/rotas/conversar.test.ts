@@ -73,6 +73,7 @@ function servidorCom(
     processar: new ProcessarEnunciado({
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
       controlador: new ControladorFalso(),
+      rotinas: { listar: () => Promise.resolve([]) },
       relogio,
       novoId: () => `interacao-${String(++contador)}`,
     }),
@@ -202,7 +203,7 @@ test('comando de dispositivo não chega ao LLM', async () => {
   assert.equal(fim?.tipo, 'fim')
   assert.equal(fim.intencao, 'comando')
   assert.doesNotMatch(fim.resposta, /LLM NAO DEVIA FALAR/)
-  assert.match(fim.resposta, /Pronto, senhor/)
+  assert.match(fim.resposta, /Luz ligada, senhor/)
   assert.ok(fim.etapasMs.execucao !== undefined)
 
   await servidor.close()

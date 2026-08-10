@@ -1,4 +1,5 @@
 import type { Dispositivo } from '../entities/dispositivo.js'
+import type { Rotina } from '../entities/rotina.js'
 import type { Comando } from './comando.js'
 
 /**
@@ -11,7 +12,22 @@ export type Intencao =
   | PedirDesambiguacao
   | RespostaDeErro
   | ComandoResolvido
+  | RotinaResolvida
   | Conversa
+
+/**
+ * Uma frase que dispara vários comandos de uma vez — "cheguei", "boa noite".
+ *
+ * Fica ao lado de `ComandoResolvido` e não dentro dele porque a resposta é
+ * outra: "Pronto, senhor" serve para uma luz; para uma rotina o usuário quer
+ * saber **o que** aconteceu, já que ele não nomeou nenhum aparelho.
+ */
+export interface RotinaResolvida {
+  readonly tipo: 'rotina'
+  readonly rotina: Rotina
+  readonly gatilho: string
+  readonly alvos: readonly Dispositivo[]
+}
 
 /** 1. A transcrição veio fraca demais para agir sobre ela. */
 export interface PedirRepeticao {
