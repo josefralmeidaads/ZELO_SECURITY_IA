@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/main.ts",
-    "conversar": "tsx src/interface/cli/conversar.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "conversar": "tsx --env-file-if-exists=../../.env src/interface/cli/conversar.ts",
     "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/main.js",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\""

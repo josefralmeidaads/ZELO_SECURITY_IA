@@ -27,3 +27,13 @@ nvidia-cudnn-cu12
 # VAD do Silero via torch.hub. Opcional: sem ele o corte de silêncio cai
 # para energia RMS, que funciona mas é mais burro.
 # torch>=2.4.0
+
+# --- Fase 3: o agente conversa ---
+
+# TTS. Os pesos da voz NÃO vêm com o pacote e nunca entram no Git:
+#   python -m piper.download_voices pt_BR-faber-medium --download-dir voice/tts/voices
+piper-tts>=1.6.0
+
+# Cliente do orquestrador. Precisa de streaming de verdade (NDJSON chegando
+# aos poucos), que `iter_lines` entrega.
+httpx>=0.28.0

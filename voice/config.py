@@ -33,6 +33,8 @@ class Config:
     stt_modelo: str
     stt_idioma: str
     stt_device: str
+    voz_modelo_publico: str
+    api_url: str
 
     @property
     def voz_privada_ativa(self) -> bool:
@@ -40,6 +42,12 @@ class Config:
 
 
 def carregar(ambiente: dict[str, str] | None = None) -> Config:
+    if ambiente is None:
+        # O `.env` da raiz não chega ao processo sozinho. Ver voice/ambiente.py.
+        from .ambiente import carregar_dotenv
+
+        carregar_dotenv()
+
     env = os.environ if ambiente is None else ambiente
 
     perfil = env.get("VOICE_PROFILE", "publica").strip().lower()
@@ -59,4 +67,9 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         stt_modelo=env.get("STT_MODELO", "small").strip(),
         stt_idioma=env.get("STT_IDIOMA", "pt").strip(),
         stt_device=env.get("STT_DEVICE", "cuda").strip(),
+        voz_modelo_publico=env.get(
+            "VOICE_MODELO_PUBLICO", "pt_BR-faber-medium"
+        ).strip(),
+        # D5: a API vive em 127.0.0.1. O pipeline de voz roda na mesma máquina.
+        api_url=env.get("API_URL", "http://127.0.0.1:3333").strip(),
     )

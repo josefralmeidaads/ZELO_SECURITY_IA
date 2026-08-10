@@ -2,15 +2,37 @@
  * Composition root. É o único lugar onde implementações concretas são
  * escolhidas e injetadas — apps/api/CLAUDE.md, "Inegociáveis".
  */
+import { Conversar } from './application/use-cases/conversar.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
 } from './infrastructure/config/ambiente.js'
+import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
+import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
+import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
 
 async function principal(): Promise<void> {
   const ambiente = carregarAmbiente()
-  const servidor = criarServidor(ambiente)
+  const relogio = new RelogioDoSistema()
+
+  const conversador = new ConversadorOllama({
+    url: ambiente.OLLAMA_URL,
+    modelo: ambiente.OLLAMA_MODELO,
+  })
+
+  const sessoes = new RepositorioDeSessoesEmMemoria(
+    {
+      janela: ambiente.SESSAO_JANELA,
+      inatividadeMs: ambiente.SESSAO_INATIVIDADE_MIN * 60_000,
+    },
+    relogio,
+  )
+
+  const servidor = criarServidor(ambiente, {
+    conversar: new Conversar(conversador),
+    sessoes,
+  })
 
   await servidor.listen({ host: ambiente.API_HOST, port: ambiente.API_PORT })
 
@@ -19,6 +41,19 @@ async function principal(): Promise<void> {
       ? `API exposta na rede em ${ambiente.API_HOST} — token exigido em toda requisição.`
       : `API ouvindo só nesta máquina (${ambiente.API_HOST}).`,
   )
+
+  // Antes de a primeira pergunta chegar: a carga do modelo custa dezenas de
+  // segundos e não pode cair em cima do usuário. Falhar aqui não derruba a
+  // API — o erro reaparece, com a mesma mensagem, na primeira conversa.
+  const aquecimento = performance.now()
+  try {
+    await conversador.aquecer()
+    servidor.log.info(
+      `Modelo ${conversador.identificador} residente em ${(performance.now() - aquecimento).toFixed(0)}ms.`,
+    )
+  } catch (erro) {
+    servidor.log.warn({ erro }, 'Não consegui aquecer o modelo local.')
+  }
 }
 
 try {

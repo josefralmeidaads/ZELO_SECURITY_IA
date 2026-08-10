@@ -1,0 +1,104 @@
+"""Cliente do orquestrador — `POST /conversar`, em streaming.
+
+voice/CLAUDE.md: o pipeline de voz fica **fora do Turborepo** e conversa com a
+API por HTTP. Toda a decisão (persona, sessão, roteamento de modelo) vive lá;
+aqui só entra fala e sai fala.
+
+O corpo da resposta é NDJSON: uma linha JSON por evento, chegando aos poucos.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+
+class CerebroIndisponivel(RuntimeError):
+    """A API não respondeu."""
+
+
+@dataclass(frozen=True, slots=True)
+class Pedaco:
+    texto: str
+
+
+@dataclass(frozen=True, slots=True)
+class Fim:
+    sessao_id: str
+    resposta: str
+    primeira_palavra_ms: float
+    total_ms: float
+
+
+@dataclass(frozen=True, slots=True)
+class Erro:
+    codigo: str
+    mensagem: str
+
+
+Evento = Pedaco | Fim | Erro
+
+
+class Cerebro:
+    def __init__(self, url: str, timeout: float = 120.0) -> None:
+        try:
+            import httpx
+        except ImportError as erro:  # pragma: no cover
+            raise CerebroIndisponivel(
+                "httpx não instalado. Rode `pip install -r voice/requirements.txt`."
+            ) from erro
+
+        self._httpx = httpx
+        self._url = url.rstrip("/")
+        self._timeout = timeout
+
+    def conversar(self, texto: str, sessao_id: str | None = None) -> Iterator[Evento]:
+        corpo: dict[str, str] = {"texto": texto}
+        if sessao_id:
+            corpo["sessaoId"] = sessao_id
+
+        endereco = f"{self._url}/conversar"
+        try:
+            with self._httpx.stream(
+                "POST", endereco, json=corpo, timeout=self._timeout
+            ) as resposta:
+                if resposta.status_code != 200:
+                    resposta.read()
+                    raise CerebroIndisponivel(
+                        f"{endereco} respondeu {resposta.status_code}: {resposta.text.strip()}"
+                    )
+                for linha in resposta.iter_lines():
+                    evento = _interpretar(linha)
+                    if evento is not None:
+                        yield evento
+        except self._httpx.HTTPError as erro:
+            raise CerebroIndisponivel(
+                f"Não consegui falar com o orquestrador em {endereco}.\n"
+                "Suba a API com:  pnpm --filter @iron/api dev"
+            ) from erro
+
+
+def _interpretar(linha: str) -> Evento | None:
+    linha = linha.strip()
+    if not linha:
+        return None
+    try:
+        dado = json.loads(linha)
+    except json.JSONDecodeError:
+        # Ruído de versão nova não derruba a conversa.
+        return None
+
+    tipo = dado.get("tipo")
+    if tipo == "pedaco":
+        return Pedaco(texto=dado["texto"])
+    if tipo == "fim":
+        return Fim(
+            sessao_id=dado["sessaoId"],
+            resposta=dado["resposta"],
+            primeira_palavra_ms=float(dado["primeiraPalavraMs"]),
+            total_ms=float(dado["totalMs"]),
+        )
+    if tipo == "erro":
+        return Erro(codigo=dado.get("codigo", "desconhecido"), mensagem=dado["mensagem"])
+    return None

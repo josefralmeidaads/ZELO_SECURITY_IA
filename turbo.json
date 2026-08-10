@@ -8,8 +8,10 @@
     "API_TOKEN",
     "OLLAMA_URL",
     "OLLAMA_MODELO",
-    "VOZ_ADAPTER",
-    "LLM_NUVEM_HABILITADO"
+    "LLM_NUVEM_HABILITADO",
+    "SESSAO_JANELA",
+    "SESSAO_INATIVIDADE_MIN",
+    "VOICE_PROFILE"
   ],
   "tasks": {
     "build": {

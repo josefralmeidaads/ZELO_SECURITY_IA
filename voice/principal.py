@@ -1,13 +1,18 @@
-"""Fase 1 — o ouvido.
+"""Fase 3 — o agente conversa.
 
-    "hey jarvis" -> captura -> VAD corta o silêncio -> faster-whisper -> console
+    "hey jarvis" -> captura -> VAD -> faster-whisper -> orquestrador (Ollama)
+                 -> frase a frase -> Piper -> alto-falante
 
-Entrega do roadmap: wake word → STT → texto no console, com latência medida
-por etapa. Ainda não há LLM nem voz; isso é fase 2 e 3.
+O laço inteiro, com o orçamento de latência de D6 medido a cada volta. A
+síntese começa na primeira frase pronta, não no fim da resposta: é o que faz
+os 300ms da primeira amostra de áudio caberem.
+
+Precisa da API no ar:  pnpm --filter @iron/api dev
 
     python -m voice.principal
+    python -m voice.principal --so-ouvir          # comportamento da fase 1
     python -m voice.principal --dispositivo 3
-    python -m voice.principal --falsos-positivos    # medição da D18
+    python -m voice.principal --falsos-positivos  # medição da D18
 """
 
 from __future__ import annotations
@@ -19,9 +24,12 @@ import time
 import numpy as np
 
 from .audio import DetectorDeFim, Microfone, MicrofoneIndisponivel
+from .audio.reproducao import AltoFalanteIndisponivel, Falante
+from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
 from .config import Config, PerfilDeVozInvalido, carregar
 from .metricas import CINZA, FIM, VERMELHO, Cronometro
 from .stt import ModeloDeSttIndisponivel, Transcritor, duracao_segundos
+from .tts import AcumuladorDeFrases, VozIndisponivel, criar_sintetizador
 from .wake import Detector, ModeloDeWakeIndisponivel
 
 AMBAR = "\033[33m"
@@ -29,7 +37,7 @@ NEGRITO = "\033[1m"
 
 
 def _banner(config: Config) -> None:
-    print(f"\n{NEGRITO}IRON_MAN_IA — fase 1 (ouvido){FIM}")
+    print(f"\n{NEGRITO}IRON_MAN_IA — fase 3 (o agente conversa){FIM}")
     print(f"{CINZA}  wake      {FIM}{config.wake_modelo} (limiar {config.wake_limiar})")
     verificador = config.wake_verificador or "desligado"
     print(f"{CINZA}  locutor   {FIM}{verificador}")
@@ -286,10 +294,219 @@ def medir_falsos_positivos(config: Config, dispositivo: int | None, minutos: flo
     return 0
 
 
+def _responder(
+    cerebro: Cerebro,
+    sintetizador,  # noqa: ANN001  # SintetizadorPiper; evita import só para o tipo
+    falante: Falante,
+    cronometro: Cronometro,
+    texto: str,
+    sessao_id: str | None,
+) -> str | None:
+    """Transmite a resposta e vai sintetizando frase a frase.
+
+    As duas medições que faltavam ao orçamento nascem aqui: `llm` fecha no
+    primeiro token, `sintese` fecha na primeira frase enfileirada. Depois
+    disso, a síntese acontece enquanto a frase anterior toca e some do caminho
+    crítico.
+    """
+    frases = AcumuladorDeFrases()
+    cronometro.iniciar("llm")
+    ouviu_token = False
+    enfileirou_audio = False
+
+    print(f"{AMBAR}  jarvis> {FIM}", end="", flush=True)
+
+    def enfileirar(frase: str) -> None:
+        nonlocal enfileirou_audio
+        falante.enfileirar(sintetizador.sintetizar(frase))
+        if not enfileirou_audio:
+            cronometro.encerrar("sintese")
+            enfileirou_audio = True
+
+    try:
+        for evento in cerebro.conversar(texto, sessao_id):
+            if isinstance(evento, Pedaco):
+                if not ouviu_token:
+                    cronometro.encerrar("llm")
+                    cronometro.iniciar("sintese")
+                    ouviu_token = True
+                print(evento.texto, end="", flush=True)
+                for frase in frases.alimentar(evento.texto):
+                    enfileirar(frase)
+            elif isinstance(evento, Erro):
+                print(f"\n{VERMELHO}  {evento.mensagem}{FIM}")
+                break
+            elif isinstance(evento, Fim):
+                sessao_id = evento.sessao_id
+
+        resto = frases.esvaziar()
+        if resto:
+            enfileirar(resto)
+        print()
+    except CerebroIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}")
+
+    # Etapa que nunca fechou não pode ficar aberta: o relatório mostraria 0ms
+    # e passaria a impressão de que foi instantânea.
+    if not ouviu_token:
+        cronometro.encerrar("llm")
+    elif not enfileirou_audio:
+        cronometro.encerrar("sintese")
+
+    return sessao_id
+
+
+def dizer(config: Config, texto: str) -> int:
+    """Pula o microfone: manda o texto ao cérebro e fala a resposta.
+
+    Exercita a metade de baixo do pipeline — orquestrador, corte de frases,
+    Piper e reprodução — sem depender de wake word nem de STT. É o caminho
+    para depurar a voz sozinha, e para medir `llm` e `sintese` sem a variação
+    que a fala humana introduz.
+    """
+    try:
+        sintetizador = criar_sintetizador(config)
+    except VozIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+
+    print(f"{CINZA}voz: {sintetizador.identificador}{FIM}")
+    print(f"{CINZA}orquestrador em {config.api_url}{FIM}\n")
+    print(f'  "{NEGRITO}{texto}{FIM}"')
+
+    cronometro = Cronometro()
+    try:
+        with Falante(sintetizador.taxa_de_amostragem) as falante:
+            _responder(Cerebro(config.api_url), sintetizador, falante,
+                       cronometro, texto, None)
+            falante.aguardar_silencio()
+    except AltoFalanteIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+
+    print(cronometro.relatorio())
+    print()
+    return 0
+
+
+def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
+    """O laço completo da fase 3: escuta, pensa e responde falando."""
+    try:
+        detector = Detector(
+            modelo=config.wake_modelo,
+            limiar=config.wake_limiar,
+            verificador=config.wake_verificador,
+        )
+        print(f"{CINZA}wake word carregado.{FIM}")
+
+        inicio_stt = time.perf_counter()
+        transcritor = Transcritor(
+            modelo=config.stt_modelo,
+            idioma=config.stt_idioma,
+            device=config.stt_device,
+        )
+        carga_ms = (time.perf_counter() - inicio_stt) * 1_000
+        print(f"{CINZA}stt carregado e residente ({carga_ms:.0f}ms).{FIM}")
+
+        inicio_tts = time.perf_counter()
+        sintetizador = criar_sintetizador(config)
+        carga_tts = (time.perf_counter() - inicio_tts) * 1_000
+        print(
+            f"{CINZA}voz carregada: {sintetizador.identificador}"
+            f" ({carga_tts:.0f}ms).{FIM}"
+        )
+    except (
+        ModeloDeWakeIndisponivel,
+        ModeloDeSttIndisponivel,
+        VozIndisponivel,
+    ) as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+
+    cerebro = Cerebro(config.api_url)
+    fim_da_fala = DetectorDeFim()
+    sessao_id: str | None = None
+    ativacoes = 0
+
+    print(f"{CINZA}orquestrador em {config.api_url}{FIM}")
+    print(f'\n{AMBAR}Diga "hey jarvis". Ctrl+C encerra.{FIM}\n')
+
+    try:
+        with (
+            Microfone(dispositivo) as microfone,
+            Falante(sintetizador.taxa_de_amostragem) as falante,
+        ):
+            quadros = microfone.quadros()
+            while True:
+                quadro = next(quadros)
+                ativacao = detector.alimentar(quadro)
+                if ativacao is None:
+                    continue
+
+                ativacoes += 1
+                cronometro = Cronometro()
+                cronometro.iniciar("captura")
+                print(f"{AMBAR}● ESCUTANDO{FIM}  {CINZA}({ativacao.confianca:.2f}){FIM}")
+
+                fim_da_fala.reiniciar()
+                capturado: list[np.ndarray] = []
+                for quadro_de_fala in quadros:
+                    capturado.append(quadro_de_fala)
+                    if fim_da_fala.alimentar(quadro_de_fala):
+                        break
+                cronometro.encerrar("captura")
+
+                if not fim_da_fala.houve_fala:
+                    print(f"{CINZA}  nada foi dito — provável falso positivo{FIM}\n")
+                    microfone.descartar_acumulado()
+                    continue
+
+                audio = fim_da_fala.recortar(capturado)
+                cronometro.iniciar("transcricao")
+                transcricao = transcritor.transcrever(audio)
+                cronometro.encerrar("transcricao")
+
+                if transcricao.vazia:
+                    print(f"{CINZA}  transcrição vazia{FIM}\n")
+                    microfone.descartar_acumulado()
+                    continue
+
+                print(f'  "{NEGRITO}{transcricao.texto}{FIM}"')
+
+                sessao_id = _responder(
+                    cerebro,
+                    sintetizador,
+                    falante,
+                    cronometro,
+                    transcricao.texto,
+                    sessao_id,
+                )
+
+                # Só volta a escutar depois de calar: o wake word não deve
+                # concorrer com a própria resposta ainda tocando.
+                falante.aguardar_silencio()
+                microfone.descartar_acumulado()
+
+                print(cronometro.relatorio())
+                print()
+
+    except (MicrofoneIndisponivel, AltoFalanteIndisponivel) as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+    except KeyboardInterrupt:
+        print(f"\n{CINZA}{ativacoes} ativações nesta sessão.{FIM}\n")
+
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Pipeline de voz — fase 1")
+    parser = argparse.ArgumentParser(description="Pipeline de voz — fase 3")
     parser.add_argument("--dispositivo", type=int, default=None,
                         help="índice do microfone (veja: python -m voice.audio.listar)")
+    parser.add_argument("--so-ouvir", action="store_true",
+                        help="transcreve no console sem chamar o cérebro (fase 1)")
+    parser.add_argument("--dizer", metavar="TEXTO", default=None,
+                        help="pula o microfone: manda o texto e fala a resposta")
     parser.add_argument("--falsos-positivos", type=float, nargs="?", const=10.0,
                         metavar="MINUTOS", help="mede falsos positivos do wake word")
     parser.add_argument("--calibrar", action="store_true",
@@ -308,7 +525,11 @@ def main(argv: list[str] | None = None) -> int:
         return calibrar(config, args.dispositivo)
     if args.falsos_positivos is not None:
         return medir_falsos_positivos(config, args.dispositivo, args.falsos_positivos)
-    return escutar(config, args.dispositivo)
+    if args.dizer is not None:
+        return dizer(config, args.dizer)
+    if args.so_ouvir:
+        return escutar(config, args.dispositivo)
+    return conversar_por_voz(config, args.dispositivo)
 
 
 if __name__ == "__main__":

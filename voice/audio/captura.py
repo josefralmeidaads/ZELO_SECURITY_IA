@@ -74,3 +74,16 @@ class Microfone:
     def quadros(self) -> Iterator[np.ndarray]:
         while True:
             yield self._fila.get()
+
+    def descartar_acumulado(self) -> int:
+        """Joga fora o que entrou enquanto ninguém consumia.
+
+        A captura não para durante a fala do agente, então a fila acumula
+        segundos de áudio que, sem isso, seriam processados em rajada logo
+        depois — o wake word veria um passado que já não interessa.
+        """
+        descartados = 0
+        while not self._fila.empty():
+            self._fila.get_nowait()
+            descartados += 1
+        return descartados

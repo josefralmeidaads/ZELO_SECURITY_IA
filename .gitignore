@@ -2,6 +2,8 @@
 # planejamento.md §3 e §7: histórico do Git não esquece.
 
 # Pesos de modelo de voz (Piper .onnx, XTTS, embeddings de locutor)
+# voice/CLAUDE.md, inegociável 1: "voices/ está no .gitignore".
+voice/tts/voices/
 voice/modelos/
 voice/models/
 *.onnx
