@@ -72,6 +72,21 @@ export async function criarServidor(
         .status(400)
         .send({ codigo: erro.codigo, mensagem: erro.message })
     }
+    // Erro que já sabe seu próprio status mantém o status. O Fastify usa isso
+    // para coisas como corpo malformado, que são 400 — e devolver 500 mandaria
+    // procurar defeito no servidor quando o problema veio na requisição.
+    const status = (erro as { statusCode?: number }).statusCode
+    if (
+      erro instanceof Error &&
+      typeof status === 'number' &&
+      status >= 400 &&
+      status < 500
+    ) {
+      return resposta
+        .status(status)
+        .send({ codigo: erro.name, mensagem: erro.message })
+    }
+
     servidor.log.error({ erro }, 'falha não tratada')
     return resposta
       .status(500)

@@ -12,15 +12,13 @@ import { PrepararContexto } from './application/use-cases/preparar-contexto.js'
 import { ProcessarEnunciado } from './application/use-cases/processar-enunciado.js'
 import { RegistrarInteracao } from './application/use-cases/registrar-interacao.js'
 import type { ApresentadorDeAutorizacao } from './domain/ports/apresentador-de-autorizacao.js'
+import { Rotina } from './domain/entities/rotina.js'
 import { ResolvedorDeIntencao } from './domain/services/resolvedor-de-intencao.js'
 import { SeletorDeModelo } from './domain/services/seletor-de-modelo.js'
 import { AutorizacaoNegadaPorOmissao } from './infrastructure/autorizacao/negada-por-omissao.js'
 import { AutorizacaoPeloPainel } from './infrastructure/autorizacao/pelo-painel.js'
 import { ResumidorSha256 } from './infrastructure/autorizacao/resumidor-sha256.js'
-import {
-  ControladorTuya,
-  RotinasDaPonte,
-} from './infrastructure/casa/controlador-tuya.js'
+import { ControladorTuya } from './infrastructure/casa/controlador-tuya.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
@@ -31,9 +29,27 @@ import { abrirBanco } from './infrastructure/persistencia/banco.js'
 import { RepositorioDeCompartilhamentosSqlite } from './infrastructure/persistencia/repositorio-de-compartilhamentos-sqlite.js'
 import { RepositorioDeInteracoesSqlite } from './infrastructure/persistencia/repositorio-de-interacoes-sqlite.js'
 import { RepositorioDeMemoriaSqlite } from './infrastructure/persistencia/repositorio-de-memoria-sqlite.js'
+import { RepositorioDeRotinasSqlite } from './infrastructure/persistencia/repositorio-de-rotinas-sqlite.js'
 import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
+
+/**
+ * Rotinas que a casa já nasce sabendo.
+ *
+ * Semeadas **uma vez na vida do banco**, registrado por marca. Apagar uma
+ * pelo painel a remove de verdade: a primeira versão disto semeava "quando a
+ * tabela está vazia", e apagar todas as rotinas fazia a semente ressuscitar no
+ * boot seguinte — o oposto do que "esquecer" promete.
+ */
+const ROTINAS_DE_PARTIDA: readonly Rotina[] = [
+  Rotina.de({
+    id: 'acorda-crianca',
+    nome: 'acorda criança',
+    frases: ['acorda criança', 'acorda crianca'],
+    resposta: 'Vamos ao trabalho, senhor.',
+  }),
+]
 
 async function principal(): Promise<void> {
   const ambiente = carregarAmbiente()
@@ -63,7 +79,11 @@ async function principal(): Promise<void> {
   // protocolo 3.5, que o TuyAPI do Node não alcança. Foram estas duas linhas;
   // o resto do sistema não soube da troca.
   const controlador = new ControladorTuya(ambiente.PONTE_CASA_URL)
-  const rotinas = new RotinasDaPonte(ambiente.PONTE_CASA_URL)
+
+  // As rotinas vivem no banco desde que o painel passou a criá-las: elas são
+  // conteúdo do usuário, como os fatos pessoais, e não configuração da casa.
+  const rotinas = new RepositorioDeRotinasSqlite(banco)
+  const semeadas = rotinas.semear(ROTINAS_DE_PARTIDA, relogio.agora())
   const hub = new HubDeEventos()
 
   /**
@@ -116,6 +136,8 @@ async function principal(): Promise<void> {
     registrarFato: new RegistrarFatoPessoal(dependenciasDeMemoria),
     esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
     compartilhamentos,
+    rotinas,
+    novoId,
     autorizacaoPeloPainel,
   })
 
@@ -129,6 +151,9 @@ async function principal(): Promise<void> {
   servidor.log.info(
     `Autorização: ${apresentador.identificador} · nuvem ${ambiente.LLM_NUVEM_HABILITADO ? 'ligada' : 'desligada'}.`,
   )
+  if (semeadas > 0) {
+    servidor.log.info(`${String(semeadas)} rotinas de partida criadas.`)
+  }
 
   // D4: retenção. Roda no boot em vez de num job periódico — a máquina é
   // desligada todo dia, e um cron que só dispara depois de 24h no ar nunca

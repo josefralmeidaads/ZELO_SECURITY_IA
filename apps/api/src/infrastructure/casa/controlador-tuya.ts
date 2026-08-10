@@ -1,9 +1,7 @@
 import { z } from 'zod'
 
 import { Dispositivo } from '../../domain/entities/dispositivo.js'
-import { Rotina } from '../../domain/entities/rotina.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
-import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 import type { Comando } from '../../domain/value-objects/comando.js'
 import { EstadoDoDispositivo } from '../../domain/value-objects/estado-do-dispositivo.js'
 
@@ -24,20 +22,6 @@ const ResultadoSchema = z.object({
   ligado: z.boolean(),
   alcancavel: z.boolean(),
 })
-
-const RotinaSchema = z.object({
-  id: z.string(),
-  nome: z.string(),
-  frases: z.array(z.string()),
-  acoes: z.array(
-    z.object({
-      dispositivoId: z.string(),
-      acao: z.enum(['ligar', 'desligar']),
-    }),
-  ),
-})
-
-const RotinasSchema = z.object({ rotinas: z.array(RotinaSchema) })
 
 /**
  * A casa de verdade — D21 (docs/decisoes.md).
@@ -122,45 +106,6 @@ export class ControladorTuya implements ControladorDeDispositivos {
       // responde "não encontrei esse dispositivo" — que é verdade e é útil.
       // Derrubar a conversa inteira porque uma lâmpada sumiu, não.
       return undefined
-    }
-  }
-}
-
-/**
- * As rotinas, lidas da mesma ponte.
- *
- * Classe separada, e não um segundo método no `ControladorTuya`, porque as
- * duas ports têm um `listar()` que significa coisas diferentes — juntá-las
- * obrigaria a batizar um dos dois de `listarRotinas`, e método com nome
- * torcido para caber numa interface é sinal de que são duas
- * responsabilidades.
- */
-export class RotinasDaPonte implements RepositorioDeRotinas {
-  constructor(
-    private readonly ponte: string,
-    private readonly buscar: typeof fetch = fetch,
-    private readonly tempoLimiteMs = 6_000,
-  ) {}
-
-  async listar(): Promise<readonly Rotina[]> {
-    try {
-      const resposta = await this.buscar(`${this.ponte}/rotinas`, {
-        signal: AbortSignal.timeout(this.tempoLimiteMs),
-      })
-      if (!resposta.ok) return []
-
-      const dados = RotinasSchema.parse(await resposta.json())
-      return dados.rotinas.map((item) =>
-        Rotina.de({
-          id: item.id,
-          nome: item.nome,
-          frases: item.frases,
-          acoes: item.acoes,
-        }),
-      )
-    } catch {
-      // Sem rotinas, "boa noite" volta a ser conversa. Degrada, não quebra.
-      return []
     }
   }
 }

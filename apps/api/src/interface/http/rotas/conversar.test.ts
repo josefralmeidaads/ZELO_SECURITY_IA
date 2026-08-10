@@ -58,6 +58,11 @@ function servidorCom(
   const interacoes = new RepositorioDeInteracoesEmMemoria()
   const hub = new HubDeEventos()
   const memoria = new RepositorioDeMemoriaEmMemoria()
+  const rotinasDeTeste = {
+    listar: () => Promise.resolve([]),
+    guardar: () => Promise.resolve(),
+    esquecer: () => Promise.resolve(false),
+  }
   const compartilhamentos = new RepositorioDeCompartilhamentosEmMemoria()
   let contador = 0
 
@@ -73,7 +78,7 @@ function servidorCom(
     processar: new ProcessarEnunciado({
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
       controlador: new ControladorFalso(),
-      rotinas: { listar: () => Promise.resolve([]) },
+      rotinas: rotinasDeTeste,
       relogio,
       novoId: () => `interacao-${String(++contador)}`,
     }),
@@ -102,6 +107,8 @@ function servidorCom(
     registrarFato: new RegistrarFatoPessoal(dependenciasDeMemoria),
     esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
     compartilhamentos,
+    rotinas: rotinasDeTeste,
+    novoId: () => `rotina-${String(++contador)}`,
     autorizacaoPeloPainel: undefined,
   })
 }

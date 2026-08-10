@@ -75,6 +75,25 @@ function migrar(banco: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_interacao_em
       ON interacao (iniciada_em DESC);
 
+    -- Marcas de coisas que acontecem uma vez na vida do banco, como semear
+    -- as rotinas de partida. Sem isto, apagar todas as rotinas as faria
+    -- ressuscitar no boot seguinte -- o oposto do que "esquecer" promete.
+    CREATE TABLE IF NOT EXISTS marca (
+      nome      TEXT PRIMARY KEY,
+      criada_em TEXT NOT NULL
+    );
+
+    -- Frases que o usuário ensinou. A resposta é anulável: rotina que só
+    -- acende a luz não diz nada de especial, e a frase padrão do comando
+    -- serve. (Sem crase no comentário: isto vive num template literal.)
+    CREATE TABLE IF NOT EXISTS rotina (
+      id       TEXT PRIMARY KEY,
+      nome     TEXT NOT NULL,
+      frases   TEXT NOT NULL,
+      acoes    TEXT NOT NULL,
+      resposta TEXT
+    );
+
     -- D4: payload é anulável de propósito. Nulo é o estado normal; texto é a
     -- exceção autorizada, e ela expira.
     CREATE TABLE IF NOT EXISTS compartilhamento (

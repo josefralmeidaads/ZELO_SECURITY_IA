@@ -120,6 +120,14 @@ export class ProcessarEnunciado {
     const comandos = intencao.rotina.comandos
     const porId = new Map(dispositivos.map((d) => [d.id, d]))
 
+    // Rotina que só fala: nada a executar, nada que possa falhar.
+    if (comandos.length === 0) {
+      const texto = intencao.rotina.resposta ?? 'Pois não, senhor.'
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
     interacao.iniciarEtapa('execucao')
     const estados = await Promise.all(
       comandos.map((comando) => this.deps.controlador.aplicar(comando)),
@@ -145,10 +153,12 @@ export class ProcessarEnunciado {
       return { tipo: 'responder', texto, interacao }
     }
 
-    // Uma ação só: a frase é a mesma de um comando direto, porque para o
-    // usuário o efeito é idêntico — ele só não nomeou o aparelho.
+    // A resposta ensinada ganha da padrão: se o usuário escreveu o que ele
+    // deve dizer ao chegar em casa, é isso que ele diz.
     const ligou = comandos[0]?.acao === 'ligar'
-    let texto = ligou ? 'Luz ligada, senhor.' : 'Luz desligada, senhor.'
+    let texto =
+      intencao.rotina.resposta ??
+      (ligou ? 'Luz ligada, senhor.' : 'Luz desligada, senhor.')
 
     if (falharam.length > 0) {
       texto = `${texto} Mas ${listar(falharam)} não respondeu.`

@@ -3,10 +3,13 @@ import {
   EventoDoPainelSchema,
   FatoPessoalSchema,
   InteracaoSchema,
+  RotinaSchema,
   type Diagnostico,
   type EventoDoPainel,
   type FatoPessoal,
   type Interacao,
+  type NovaRotina,
+  type Rotina,
 } from '@iron/contracts'
 import { z } from 'zod'
 
@@ -122,4 +125,23 @@ export function assinarEventos(
     if (tentarDeNovo !== undefined) clearTimeout(tentarDeNovo)
     socket?.close()
   }
+}
+
+export function buscarRotinas(): Promise<Rotina[]> {
+  return buscar('/rotinas', z.array(RotinaSchema))
+}
+
+export async function criarRotina(nova: NovaRotina): Promise<void> {
+  const resposta = await fetch(`${API}/rotinas`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(nova),
+  })
+  if (!resposta.ok) {
+    throw new Error(`falha ao criar rotina (${String(resposta.status)})`)
+  }
+}
+
+export async function esquecerRotina(id: string): Promise<void> {
+  await fetch(`${API}/rotinas/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

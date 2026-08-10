@@ -102,7 +102,11 @@ function processador(): ProcessarEnunciado {
   return new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(0.5),
     controlador: new CasaDeTeste(CASA),
-    rotinas: { listar: () => Promise.resolve(ROTINAS) },
+    rotinas: {
+      listar: () => Promise.resolve(ROTINAS),
+      guardar: () => Promise.resolve(),
+      esquecer: () => Promise.resolve(false),
+    },
     relogio: new RelogioFalso(),
     novoId: () => `interacao-${String(++contador)}`,
   })
@@ -237,7 +241,11 @@ test('rotina cujo dispositivo não responde não diz que deu certo', async () =>
   const morta = new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(0.2),
     controlador: new CasaDeTeste([]),
-    rotinas: { listar: () => Promise.resolve(ROTINAS) },
+    rotinas: {
+      listar: () => Promise.resolve(ROTINAS),
+      guardar: () => Promise.resolve(),
+      esquecer: () => Promise.resolve(false),
+    },
     relogio: new RelogioFalso(),
     novoId: () => 'i-1',
   })

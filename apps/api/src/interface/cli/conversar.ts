@@ -17,10 +17,9 @@ import { Sessao } from '../../domain/entities/sessao.js'
 import { SessaoExpirada } from '../../domain/errors/sessao-expirada.js'
 import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
-import {
-  ControladorTuya,
-  RotinasDaPonte,
-} from '../../infrastructure/casa/controlador-tuya.js'
+import { ControladorTuya } from '../../infrastructure/casa/controlador-tuya.js'
+import { abrirBanco } from '../../infrastructure/persistencia/banco.js'
+import { RepositorioDeRotinasSqlite } from '../../infrastructure/persistencia/repositorio-de-rotinas-sqlite.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
@@ -81,7 +80,7 @@ async function principal(): Promise<void> {
   const processar = new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
     controlador: new ControladorTuya(ambiente.PONTE_CASA_URL),
-    rotinas: new RotinasDaPonte(ambiente.PONTE_CASA_URL),
+    rotinas: new RepositorioDeRotinasSqlite(abrirBanco(ambiente.BANCO_CAMINHO)),
     relogio,
     novoId: () => crypto.randomUUID(),
   })

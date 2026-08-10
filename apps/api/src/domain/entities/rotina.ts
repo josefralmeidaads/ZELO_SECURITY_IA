@@ -24,15 +24,35 @@ export class Rotina {
     readonly nome: string,
     readonly frases: readonly string[],
     readonly acoes: readonly AcaoDaRotina[],
+    /**
+     * O que ele responde, quando há algo a dizer.
+     *
+     * Unifica dois casos que pareciam diferentes: "cheguei" acende a luz e
+     * "acorda criança" só responde. Os dois são frase gatilho → efeito, e
+     * separá-los em dois conceitos dobraria a tela, a tabela e o resolvedor
+     * para uma distinção que o usuário não faz.
+     *
+     * Sem resposta, o efeito é só o dos dispositivos — e a frase padrão de
+     * comando vale. Com resposta e sem ações, é uma fala ensinada.
+     */
+    readonly resposta: string | undefined,
   ) {}
 
   static de(dados: {
     id: string
     nome: string
     frases: readonly string[]
-    acoes: readonly AcaoDaRotina[]
+    acoes?: readonly AcaoDaRotina[] | undefined
+    resposta?: string | undefined
   }): Rotina {
-    return new Rotina(dados.id, dados.nome, [...dados.frases], [...dados.acoes])
+    const resposta = dados.resposta?.trim()
+    return new Rotina(
+      dados.id,
+      dados.nome,
+      [...dados.frases],
+      [...(dados.acoes ?? [])],
+      resposta === '' ? undefined : resposta,
+    )
   }
 
   /**

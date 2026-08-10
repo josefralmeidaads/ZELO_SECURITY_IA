@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 
 import {
+  NovaRotinaSchema,
   NovoFatoSchema,
   VeredictoSchema,
   type Compartilhamento as CompartilhamentoDTO,
   type FatoPessoal as FatoPessoalDTO,
+  type Rotina as RotinaDTO,
 } from '@iron/contracts'
 
 import type {
@@ -12,8 +14,10 @@ import type {
   RegistrarFatoPessoal,
 } from '../../../application/use-cases/gerenciar-memoria.js'
 import type { FatoPessoal } from '../../../domain/entities/fato-pessoal.js'
+import { Rotina } from '../../../domain/entities/rotina.js'
 import type { RepositorioDeCompartilhamentos } from '../../../domain/ports/repositorio-de-compartilhamentos.js'
 import type { RepositorioDeMemoria } from '../../../domain/ports/repositorio-de-memoria.js'
+import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-rotinas.js'
 import type { AutorizacaoPeloPainel } from '../../../infrastructure/autorizacao/pelo-painel.js'
 
 export interface DependenciasDeMemoria {
@@ -21,6 +25,8 @@ export interface DependenciasDeMemoria {
   readonly registrarFato: RegistrarFatoPessoal
   readonly esquecerFato: EsquecerFatoPessoal
   readonly compartilhamentos: RepositorioDeCompartilhamentos
+  readonly rotinas: RepositorioDeRotinas
+  readonly novoId: () => string
   /** Só existe quando o apresentador escolhido é o do painel (D1). */
   readonly autorizacaoPeloPainel: AutorizacaoPeloPainel | undefined
 }
@@ -92,6 +98,38 @@ export function registrarRotasDeMemoria(
       }))
     },
   )
+
+  // --- Rotinas: as frases que o usuário ensina ---
+
+  servidor.get('/rotinas', async (): Promise<RotinaDTO[]> => {
+    const rotinas = await deps.rotinas.listar()
+    return rotinas.map((rotina) => ({
+      id: rotina.id,
+      nome: rotina.nome,
+      frases: [...rotina.frases],
+      acoes: rotina.acoes.map((acao) => ({ ...acao })),
+      ...(rotina.resposta === undefined ? {} : { resposta: rotina.resposta }),
+    }))
+  })
+
+  servidor.post('/rotinas', async (requisicao, resposta) => {
+    const nova = NovaRotinaSchema.parse(requisicao.body)
+    const rotina = Rotina.de({ id: deps.novoId(), ...nova })
+    await deps.rotinas.guardar(rotina)
+    return resposta.status(201).send({ id: rotina.id })
+  })
+
+  servidor.delete('/rotinas/:id', async (requisicao, resposta) => {
+    const { id } = requisicao.params as { id: string }
+    const removida = await deps.rotinas.esquecer(id)
+    if (!removida) {
+      return resposta.status(404).send({
+        codigo: 'rotina_desconhecida',
+        mensagem: 'Não há rotina com esse id.',
+      })
+    }
+    return resposta.send({ ok: true })
+  })
 
   /** O painel respondendo ao diálogo de autorização. */
   servidor.post('/autorizacao', (requisicao, resposta) => {

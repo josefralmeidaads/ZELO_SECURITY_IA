@@ -261,6 +261,39 @@ export const CompartilhamentoSchema = z.object({
 
 export type Compartilhamento = z.infer<typeof CompartilhamentoSchema>
 
+// ---------------------------------------------------------------------------
+// Rotinas — frases que o usuário ensina ao agente
+// ---------------------------------------------------------------------------
+
+export const AcaoDaRotinaSchema = z.object({
+  dispositivoId: z.string(),
+  acao: z.enum(['ligar', 'desligar']),
+})
+
+/**
+ * Frase gatilho → efeito.
+ *
+ * Um conceito só para dois casos que pareciam diferentes: "cheguei" acende a
+ * luz, "acorda criança" só responde. Separá-los dobraria a tela e a tabela
+ * para uma distinção que o usuário não faz.
+ */
+export const RotinaSchema = z.object({
+  id: z.string(),
+  nome: z.string().trim().min(1),
+  /** O que dizer para disparar. Frase inteira, não palavra solta. */
+  frases: z.array(z.string().trim().min(2)).min(1),
+  acoes: z.array(AcaoDaRotinaSchema).default([]),
+  /** O que ele responde. Ausente = usa a frase padrão do comando. */
+  resposta: z.string().trim().optional(),
+})
+
+export type Rotina = z.infer<typeof RotinaSchema>
+
+/** O `id` nasce no servidor; o painel manda o resto. */
+export const NovaRotinaSchema = RotinaSchema.omit({ id: true })
+
+export type NovaRotina = z.infer<typeof NovaRotinaSchema>
+
 /**
  * O que o painel recebe pelo WebSocket.
  *

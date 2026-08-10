@@ -16,6 +16,7 @@ import {
 } from '@iron/ui'
 
 import { Memoria } from './Memoria.js'
+import { Rotinas } from './Rotinas.js'
 import { usePainel } from './use-painel.js'
 
 export function App(): React.JSX.Element {
@@ -124,6 +125,8 @@ export function App(): React.JSX.Element {
               </dl>
             )}
           </section>
+
+          <Rotinas />
 
           <Memoria />
 
