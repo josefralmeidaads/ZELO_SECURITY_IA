@@ -10,9 +10,17 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from types import TracebackType
 
 import numpy as np
+
+# Folga além da latência do stream, para o jitter do Bluetooth.
+#
+# Não é chute: a latência reportada pelo dispositivo é o valor nominal, e a
+# conexão sem fio varia em torno dele. Errar para menos devolve o eco; errar
+# para mais só atrasa a escuta em alguns milissegundos.
+MARGEM_DE_ECO_S = 0.15
 
 
 def tom(
@@ -146,8 +154,28 @@ class Falante:
             self._fila.put(audio)
 
     def aguardar_silencio(self) -> None:
-        """Bloqueia até a fila esvaziar. Só para não voltar a escutar falando."""
+        """Bloqueia até o som ter **saído do alto-falante**, não só da fila.
+
+        `Queue.join()` volta quando o último bloco foi entregue ao driver — e
+        o driver ainda tem um buffer inteiro pela frente. Medido nesta casa
+        com caixa Bluetooth: 183ms de latência de stream.
+
+        Isso importa porque o microfone continua ouvindo. Com saída em caixa
+        (e não fone fechado, a premissa original do voice/CLAUDE.md), a cauda
+        da própria fala do agente chega ao mic a RMS 613 — quase o dobro do
+        limiar 350 do VAD. Sem esta espera, ele dispara na própria voz, a
+        captura fecha antes de o usuário falar, e o Whisper transcreve o
+        agente cumprimentando a si mesmo.
+
+        A margem cobre o jitter do Bluetooth, que não é constante.
+        """
         self._fila.join()
+
+        if self._stream is None:
+            return
+
+        latencia = float(getattr(self._stream, "latency", 0.0) or 0.0)
+        time.sleep(latencia + MARGEM_DE_ECO_S)
 
     def _reproduzir(self) -> None:
         while True:

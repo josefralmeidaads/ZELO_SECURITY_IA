@@ -42,7 +42,6 @@ from .audio.reproducao import (
     Falante,
     achar_entrada,
     achar_saida,
-    tom,
 )
 from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
 from .config import Config, PerfilDeVozInvalido, carregar
@@ -53,6 +52,67 @@ from .wake import Detector, ModeloDeWakeIndisponivel
 
 AMBAR = "\033[33m"
 NEGRITO = "\033[1m"
+
+# O que ele diz ao ser chamado.
+#
+# Substituiu o bipe a pedido do usuário. Custa mais que 90ms de tom — mas o
+# retorno sonoro é o que impede a pessoa de repetir "hey jarvis" achando que
+# não pegou, e uma frase comunica isso melhor que um som abstrato.
+SAUDACAO = "No que posso ajudar, senhor?"
+
+# Frases que o próprio agente diz e que, se transcritas, são eco — nunca
+# pedido do usuário.
+FRASES_DO_AGENTE = (
+    SAUDACAO,
+    "Não ouvi nada, senhor.",
+    "Não entendi, senhor.",
+    "Luz ligada, senhor.",
+    "Luz desligada, senhor.",
+)
+
+
+def _normalizar(texto: str) -> list[str]:
+    """Minúsculas, sem acento e sem pontuação — como o casamento de texto do
+    domínio faz do outro lado."""
+    import unicodedata
+
+    sem_acento = "".join(
+        c
+        for c in unicodedata.normalize("NFD", texto.lower())
+        if unicodedata.category(c) != "Mn"
+    )
+    limpo = "".join(c if c.isalnum() or c.isspace() else " " for c in sem_acento)
+    return limpo.split()
+
+
+def eh_eco(texto: str) -> bool:
+    """A transcrição é a própria fala do agente voltando pelo microfone?
+
+    Segunda linha de defesa. A primeira é temporal — esperar o áudio sair do
+    alto-falante antes de escutar (`Falante.aguardar_silencio`). Esta cobre o
+    que escapar: eco medido nesta casa chega a RMS 900 contra o limiar 350 do
+    VAD, e Bluetooth tem jitter.
+
+    Compara por conjunto de palavras, não por igualdade: o Whisper transcreve
+    a cauda parcial ("posso ajudar senhor"), e exigir a frase inteira deixaria
+    passar justamente o caso comum.
+
+    O limiar de 70% e o teto de palavras evitam o falso positivo que
+    importaria: um pedido de verdade que por acaso comece parecido não deve
+    ser engolido.
+    """
+    ditas = _normalizar(texto)
+    if not ditas or len(ditas) > 8:
+        return False
+
+    for frase in FRASES_DO_AGENTE:
+        conhecidas = set(_normalizar(frase))
+        if not conhecidas:
+            continue
+        coincidem = sum(1 for palavra in ditas if palavra in conhecidas)
+        if coincidem / len(ditas) >= 0.7:
+            return True
+    return False
 
 # Porta usada só como tranca de instância única. Ver `travar_instancia`.
 PORTA_DA_TRANCA = 8788
@@ -548,7 +608,10 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             Microfone(entrada) as microfone,
             Falante(sintetizador.taxa_de_amostragem, saida) as falante,
         ):
-            bipe = tom(sintetizador.taxa_de_amostragem)
+            # Sintetizado uma vez, no boot: a saudação é sempre a mesma frase,
+            # e pagar 200ms de Piper a cada ativação seria latência gratuita
+            # bem no momento em que o usuário está esperando.
+            saudacao = sintetizador.sintetizar(SAUDACAO)
             quadros = microfone.quadros()
             while True:
                 quadro = next(quadros)
@@ -560,12 +623,23 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 cronometro = Cronometro()
                 cronometro.iniciar("captura")
 
-                # O bipe primeiro, antes de qualquer I/O: é a única coisa aqui
-                # que o usuário percebe, e é ela que evita ele repetir "hey
-                # jarvis" achando que não pegou.
-                falante.enfileirar(bipe)
+                # A saudação primeiro, antes de qualquer I/O: é a única coisa
+                # aqui que o usuário percebe, e é ela que evita ele repetir
+                # "hey jarvis" achando que não pegou.
+                falante.enfileirar(saudacao)
                 print(f"{AMBAR}● ESCUTANDO{FIM}  {CINZA}({ativacao.confianca:.2f}){FIM}")
                 cronometro.encerrar("captura")
+
+                # Espera a saudação terminar e joga fora o que o microfone
+                # capturou enquanto ela tocava.
+                #
+                # A premissa de fone fechado do voice/CLAUDE.md não vale mais:
+                # com a saída numa caixa Bluetooth, a própria fala do agente
+                # volta pelo mic. Sem isto o VAD dispara na voz dele, a captura
+                # fecha antes de o usuário falar, e o Whisper transcreve o
+                # Jarvis cumprimentando a si mesmo.
+                falante.aguardar_silencio()
+                microfone.descartar_acumulado()
 
                 # Antes da captura, não depois: o valor deste evento é acender
                 # o indicador no momento em que ele te ouviu.
@@ -573,30 +647,49 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     tipo="ouvindo", confianca=round(float(ativacao.confianca), 3)
                 )
 
-                fim_da_fala.reiniciar()
-                capturado: list[np.ndarray] = []
-                for quadro_de_fala in quadros:
-                    capturado.append(quadro_de_fala)
-                    if fim_da_fala.alimentar(quadro_de_fala):
+                # Eco não deve custar um "hey jarvis" novo: se o que voltou foi
+                # a própria fala do agente, ele descarta e **continua ouvindo**
+                # a mesma ativação. O teto de tentativas existe para o caso de
+                # a caixa estar tão alta que todo silêncio vire eco — aí para,
+                # em vez de girar para sempre.
+                transcricao = None
+                audio = None
+                for tentativa in range(3):
+                    fim_da_fala.reiniciar()
+                    capturado: list[np.ndarray] = []
+                    for quadro_de_fala in quadros:
+                        capturado.append(quadro_de_fala)
+                        if fim_da_fala.alimentar(quadro_de_fala):
+                            break
+
+                    if not fim_da_fala.houve_fala:
                         break
 
-                if not fim_da_fala.houve_fala:
-                    print(f"{CINZA}  nada foi dito — provável falso positivo{FIM}\n")
+                    audio = fim_da_fala.recortar(capturado)
+                    cronometro.iniciar("transcricao")
+                    if tentativa == 0:
+                        cerebro.reportar(tipo="transcrevendo")
+                    candidata = transcritor.transcrever(audio)
+                    cronometro.encerrar("transcricao")
+
+                    if candidata.vazia:
+                        break
+
+                    if eh_eco(candidata.texto):
+                        print(
+                            f"{CINZA}  eco ignorado: \"{candidata.texto}\""
+                            f" — seguindo à escuta{FIM}"
+                        )
+                        microfone.descartar_acumulado()
+                        continue
+
+                    transcricao = candidata
+                    break
+
+                if transcricao is None or audio is None:
+                    print(f"{CINZA}  nada foi dito{FIM}\n")
                     cerebro.reportar(tipo="silencio")
                     _falar(falante, sintetizador, "Não ouvi nada, senhor.")
-                    microfone.descartar_acumulado()
-                    continue
-
-                audio = fim_da_fala.recortar(capturado)
-                cronometro.iniciar("transcricao")
-                cerebro.reportar(tipo="transcrevendo")
-                transcricao = transcritor.transcrever(audio)
-                cronometro.encerrar("transcricao")
-
-                if transcricao.vazia:
-                    print(f"{CINZA}  transcrição vazia{FIM}\n")
-                    cerebro.reportar(tipo="silencio")
-                    _falar(falante, sintetizador, "Não entendi, senhor.")
                     microfone.descartar_acumulado()
                     continue
 
