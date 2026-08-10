@@ -62,6 +62,8 @@ module.exports = {
           '\\.d\\.ts$',
           '(^|/)(eslint|vite)\\.config\\.(js|ts)$',
           '(^|/)src/main\\.(ts|tsx)$',
+          // Entradas de linha de comando: são composition roots próprias.
+          '(^|/)src/interface/cli/',
           // Entrada de pacote: quem consome está em outro pacote do workspace.
           '(^|/)src/index\\.ts$',
           '\\.test\\.ts$',

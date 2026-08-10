@@ -18,6 +18,20 @@ const EsquemaAmbiente = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
     .default('development'),
+
+  // --- LLM (fase 2) ---
+  OLLAMA_URL: z.url().default('http://127.0.0.1:11434'),
+  OLLAMA_MODELO: z.string().min(1).default('llama3.1:8b'),
+  /** D1: a nuvem nasce desligada e só liga quando houver tela de autorização. */
+  LLM_NUVEM_HABILITADO: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((valor) => valor === 'true'),
+
+  // --- Sessão (invariantes 1 e 2 do agregado) ---
+  /** Turnos guardados. "Janela limitada e **explícita**" — por isso é config. */
+  SESSAO_JANELA: z.coerce.number().int().min(2).max(200).default(20),
+  SESSAO_INATIVIDADE_MIN: z.coerce.number().min(1).max(1440).default(15),
 })
 
 export type Ambiente = z.infer<typeof EsquemaAmbiente> & {
@@ -45,6 +59,24 @@ export function carregarAmbiente(
         'Aberta na rede e sem autenticação, qualquer coisa na LAN alcança as duas.',
         '',
         'Defina API_TOKEN (mínimo 32 caracteres) ou volte API_HOST para 127.0.0.1.',
+      ].join('\n'),
+    )
+  }
+
+  // D1: "se alguém ligar a flag da nuvem antes de a UI existir, o sistema
+  // recusa em vez de vazar". Até a fase 6 não existe `AutorizadorDeCompartilhamento`
+  // nem diálogo que mostre o payload — logo, não há como pedir autorização, e
+  // um adapter de nuvem aqui enviaria dado pessoal sem portão nenhum.
+  if (env.LLM_NUVEM_HABILITADO) {
+    throw new ConfiguracaoInsegura(
+      [
+        'LLM_NUVEM_HABILITADO=true, mas o portão de autorização ainda não existe.',
+        '',
+        'A nuvem só liga junto com o AutorizadorDeCompartilhamento e a tela que',
+        'mostra o payload antes de enviar (fase 6 do roadmap). Antes disso, ligar',
+        'a rota de nuvem mandaria fato pessoal para fora sem o senhor ver.',
+        '',
+        'Volte LLM_NUVEM_HABILITADO para false.',
       ].join('\n'),
     )
   }

@@ -5,7 +5,7 @@ import type { Saude } from '@iron/contracts'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 
 /** Fase atual do roadmap — ver docs/decisoes.md §Roadmap revisado. */
-const FASE_ATUAL = 0
+const FASE_ATUAL = 2
 
 export function criarServidor(ambiente: Ambiente): FastifyInstance {
   const servidor = Fastify({
