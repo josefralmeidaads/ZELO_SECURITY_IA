@@ -1,0 +1,84 @@
+import type { FatoPessoal } from '@iron/contracts'
+import { ListaDeMemoria } from '@iron/ui'
+import { useEffect, useState } from 'react'
+
+import { buscarMemoria, esquecerFato } from './api.js'
+
+/**
+ * A tela de memória pessoal.
+ *
+ * `apps/web/CLAUDE.md`: lista com busca, ação de esquecer sem fricção e
+ * destaque para sensibilidade alta.
+ *
+ * O aviso depois de esquecer não é decoração: a cascata de D4 apaga o conteúdo
+ * dos compartilhamentos que citavam o fato, e o usuário precisa saber que isso
+ * aconteceu — "esqueci" tem que dizer o que realmente sumiu.
+ */
+export function Memoria(): React.JSX.Element {
+  const [fatos, setFatos] = useState<readonly FatoPessoal[]>([])
+  const [busca, setBusca] = useState('')
+  const [aviso, setAviso] = useState<string | undefined>()
+
+  const [recarga, setRecarga] = useState(0)
+
+  useEffect(() => {
+    // `vivo` evita que uma busca lenta sobrescreva o resultado de uma busca
+    // mais nova — o usuário digitando rápido dispara várias em voo.
+    let vivo = true
+
+    async function carregar(): Promise<void> {
+      try {
+        const encontrados = await buscarMemoria(busca)
+        if (vivo) setFatos(encontrados)
+      } catch {
+        if (vivo) setFatos([])
+      }
+    }
+
+    void carregar()
+    return () => {
+      vivo = false
+    }
+  }, [busca, recarga])
+
+  async function aoEsquecer(fato: FatoPessoal): Promise<void> {
+    const { payloadsApagados } = await esquecerFato(fato.id)
+    setAviso(
+      payloadsApagados > 0
+        ? `Esquecido. ${String(payloadsApagados)} registro(s) de envio perderam o conteúdo junto.`
+        : 'Esquecido.',
+    )
+    setRecarga((n) => n + 1)
+  }
+
+  return (
+    <section>
+      <h2 className="font-semibold mb-1 text-lg">Memória</h2>
+      <p className="mb-2 text-xs text-muted-foreground">
+        O que ele sabe sobre você. Esquecer remove de verdade — não desativa.
+      </p>
+
+      <input
+        type="search"
+        value={busca}
+        onChange={(evento) => {
+          setBusca(evento.target.value)
+          setAviso(undefined)
+        }}
+        placeholder="buscar…"
+        className="mb-2 w-full rounded-md border border-border bg-surface px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
+      />
+
+      {aviso !== undefined && (
+        <p className="mb-2 text-2xs text-state-ok">{aviso}</p>
+      )}
+
+      <ListaDeMemoria
+        fatos={fatos}
+        aoEsquecer={(fato) => {
+          void aoEsquecer(fato)
+        }}
+      />
+    </section>
+  )
+}

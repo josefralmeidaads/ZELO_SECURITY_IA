@@ -10,10 +10,12 @@
 import {
   BadgeDeVoz,
   BarraDeEtapas,
+  DialogoDeAutorizacao,
   IndicadorDeEscuta,
   LinhaDoTempo,
 } from '@iron/ui'
 
+import { Memoria } from './Memoria.js'
 import { usePainel } from './use-painel.js'
 
 export function App(): React.JSX.Element {
@@ -22,6 +24,12 @@ export function App(): React.JSX.Element {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      {painel.autorizacao !== undefined && (
+        <DialogoDeAutorizacao
+          pedido={painel.autorizacao}
+          aoResponder={painel.responder}
+        />
+      )}
       <header className="flex items-center gap-4 border-b border-border px-4 py-2">
         <span className="font-semibold text-lg">IRON_MAN_IA</span>
 
@@ -96,9 +104,28 @@ export function App(): React.JSX.Element {
                   rotulo="voz ativa"
                   valor={diagnostico.voz.ativa ?? 'pipeline offline'}
                 />
+                {/* D1: qual portão está ativo. Com a nuvem ligada e este
+                    valor em `negada-por-omissao`, nada sai — e é bom que
+                    isso seja visível em vez de virar mistério. */}
+                <Linha
+                  rotulo="autorização"
+                  valor={diagnostico.apresentadorDeAutorizacao}
+                />
+                {/* D10: acima de 0,4 a recuperação apertou errado. */}
+                <Linha
+                  rotulo="com fato pessoal"
+                  valor={`${(diagnostico.taxaComFatoPessoal * 100).toFixed(0)}%`}
+                  destaque={
+                    diagnostico.taxaComFatoPessoal > 0.4
+                      ? 'text-state-warn'
+                      : undefined
+                  }
+                />
               </dl>
             )}
           </section>
+
+          <Memoria />
 
           <section>
             <h2 className="font-semibold mb-1 text-lg">Latência</h2>

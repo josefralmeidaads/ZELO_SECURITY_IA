@@ -110,6 +110,20 @@ export const InteracaoSchema = z.object({
   etapas: z.array(EtapaMedidaSchema),
   /** Veio do modelo, ou o domínio resolveu sozinho? */
   origem: z.enum(['dominio', 'llm']),
+  /**
+   * Quantos fatos pessoais entraram no contexto desta volta.
+   *
+   * Alimenta a métrica de D10 e responde, na timeline, a pergunta que mais
+   * importa depois de uma resposta estranha: "ele usou o que sabe sobre mim?"
+   */
+  fatosUsados: z.number().int().min(0),
+  /** D7: destino e o motivo em uma frase. O motivo aparece na timeline. */
+  roteamento: z
+    .object({
+      destino: z.enum(['local', 'nuvem']),
+      motivo: z.string(),
+    })
+    .optional(),
 })
 
 export type Interacao = z.infer<typeof InteracaoSchema>
@@ -137,11 +151,18 @@ export const DiagnosticoSchema = z.object({
   fase: z.number().int(),
   modeloLocal: z.string(),
   nuvemHabilitada: z.boolean(),
+  /**
+   * D1: qual portão de autorização está ativo. `negada-por-omissao` é o padrão
+   * e nega tudo; ver essa string com a nuvem ligada explica por que nada sai.
+   */
+  apresentadorDeAutorizacao: z.string(),
   voz: VozAtivaSchema,
   interacoes: z.number().int(),
-  /** Mediana por etapa sobre o histórico em memória. */
+  /** Mediana por etapa sobre o histórico recente. */
   medianasMs: z.array(EtapaMedidaSchema),
   orcamentoTotalMs: z.number(),
+  /** D10: acima de 0,4 a recuperação de memória apertou errado. */
+  taxaComFatoPessoal: z.number().min(0).max(1),
 })
 
 export type Diagnostico = z.infer<typeof DiagnosticoSchema>
@@ -170,6 +191,76 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
 
 export type EventoDoPipeline = z.infer<typeof EventoDoPipelineSchema>
 
+// ---------------------------------------------------------------------------
+// Memória pessoal e autorização — fase 6
+// ---------------------------------------------------------------------------
+
+export const SensibilidadeSchema = z.enum(['baixa', 'media', 'alta'])
+export const OrigemDoFatoSchema = z.enum(['dito', 'inferido', 'importado'])
+
+export const FatoPessoalSchema = z.object({
+  id: z.string(),
+  texto: z.string(),
+  origem: OrigemDoFatoSchema,
+  sensibilidade: SensibilidadeSchema,
+  registradoEm: z.string(),
+})
+
+export type FatoPessoal = z.infer<typeof FatoPessoalSchema>
+
+export const NovoFatoSchema = z.object({
+  texto: z.string().trim().min(1),
+  origem: OrigemDoFatoSchema.default('dito'),
+  sensibilidade: SensibilidadeSchema.default('media'),
+})
+
+export type NovoFato = z.infer<typeof NovoFatoSchema>
+
+/**
+ * O que o diálogo de autorização mostra.
+ *
+ * `payload` é o texto **exato** que sairia da máquina, não um resumo:
+ * `apps/web/CLAUDE.md` exige "o conteúdo exato e o destino". Resumo esconde
+ * justamente o que a pessoa precisa ver para decidir.
+ */
+export const PedidoDeAutorizacaoSchema = z.object({
+  interacaoId: z.string(),
+  destino: z.enum(['local', 'nuvem']),
+  payload: z.string(),
+  fatos: z.array(
+    z.object({
+      id: z.string(),
+      texto: z.string(),
+      sensibilidade: SensibilidadeSchema,
+    }),
+  ),
+})
+
+export type PedidoDeAutorizacao = z.infer<typeof PedidoDeAutorizacaoSchema>
+
+export const VeredictoSchema = z.object({
+  interacaoId: z.string(),
+  concedida: z.boolean(),
+})
+
+export type Veredicto = z.infer<typeof VeredictoSchema>
+
+/** Registro de saída de dado pessoal, como o histórico exibe (D4). */
+export const CompartilhamentoSchema = z.object({
+  id: z.string(),
+  interacaoId: z.string(),
+  destino: z.enum(['local', 'nuvem']),
+  veredito: z.enum(['concedida', 'negada', 'sem_superficie_de_consentimento']),
+  em: z.string(),
+  nomesDosFatos: z.array(z.string()),
+  hashDoPayload: z.string(),
+  /** Presente só enquanto a autorização concedida não expirou (30 dias). */
+  temConteudo: z.boolean(),
+  expiraEm: z.string().optional(),
+})
+
+export type Compartilhamento = z.infer<typeof CompartilhamentoSchema>
+
 /**
  * O que o painel recebe pelo WebSocket.
  *
@@ -181,6 +272,10 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('pipeline'), evento: EventoDoPipelineSchema }),
   z.object({ tipo: z.literal('interacao'), interacao: InteracaoSchema }),
   z.object({ tipo: z.literal('voz'), voz: VozAtivaSchema }),
+  z.object({
+    tipo: z.literal('autorizacao'),
+    pedido: PedidoDeAutorizacaoSchema,
+  }),
 ])
 
 export type EventoDoPainel = z.infer<typeof EventoDoPainelSchema>

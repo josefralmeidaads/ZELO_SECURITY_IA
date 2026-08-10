@@ -1,9 +1,11 @@
 import {
   DiagnosticoSchema,
   EventoDoPainelSchema,
+  FatoPessoalSchema,
   InteracaoSchema,
   type Diagnostico,
   type EventoDoPainel,
+  type FatoPessoal,
   type Interacao,
 } from '@iron/contracts'
 import { z } from 'zod'
@@ -39,6 +41,44 @@ export function buscarInteracoes(): Promise<Interacao[]> {
 
 export function buscarDiagnostico(): Promise<Diagnostico> {
   return buscar('/diagnostico', DiagnosticoSchema)
+}
+
+export function buscarMemoria(busca = ''): Promise<FatoPessoal[]> {
+  const consulta = busca === '' ? '' : `?busca=${encodeURIComponent(busca)}`
+  return buscar(`/memoria${consulta}`, z.array(FatoPessoalSchema))
+}
+
+export async function esquecerFato(
+  id: string,
+): Promise<{ payloadsApagados: number }> {
+  const resposta = await fetch(`${API}/memoria/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+  if (!resposta.ok)
+    throw new Error(`falha ao esquecer (${String(resposta.status)})`)
+  return (await resposta.json()) as { payloadsApagados: number }
+}
+
+/**
+ * Responde ao diálogo de autorização.
+ *
+ * Falha em silêncio de propósito: se a requisição não chegar, o pedido expira
+ * do lado da API — e expirar **nega**. O pior caso de uma rede ruim aqui é
+ * dado pessoal não sair, que é o lado certo para errar.
+ */
+export async function responderAutorizacao(
+  interacaoId: string,
+  concedida: boolean,
+): Promise<void> {
+  try {
+    await fetch(`${API}/autorizacao`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ interacaoId, concedida }),
+    })
+  } catch {
+    // Ver docstring.
+  }
 }
 
 /**

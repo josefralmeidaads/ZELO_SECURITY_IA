@@ -11,14 +11,19 @@ import {
   type DependenciasDeConversa,
 } from './rotas/conversar.js'
 import {
+  registrarRotasDeMemoria,
+  type DependenciasDeMemoria,
+} from './rotas/memoria.js'
+import {
   registrarRotasDoPainel,
   type DependenciasDoPainel,
 } from './rotas/painel.js'
 
 /** Fase atual do roadmap — ver docs/decisoes.md §Roadmap revisado. */
-const FASE_ATUAL = 5
+const FASE_ATUAL = 6
 
 export type DependenciasDoServidor = DependenciasDeConversa &
+  DependenciasDeMemoria &
   Omit<DependenciasDoPainel, 'ambiente'>
 
 export async function criarServidor(
@@ -79,6 +84,7 @@ export async function criarServidor(
 
   registrarRotaDeConversa(servidor, dependencias)
   registrarRotasDoPainel(servidor, { ...dependencias, ambiente })
+  registrarRotasDeMemoria(servidor, dependencias)
 
   return servidor
 }

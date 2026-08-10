@@ -1,5 +1,8 @@
 import type { Sessao } from '../../domain/entities/sessao.js'
-import type { Conversador } from '../../domain/ports/conversador.js'
+import type {
+  ContextoDoModelo,
+  Conversador,
+} from '../../domain/ports/conversador.js'
 import type { Enunciado } from '../../domain/value-objects/enunciado.js'
 
 /**
@@ -23,6 +26,7 @@ export class Conversar {
   async *executar(
     sessao: Sessao,
     enunciado: Enunciado,
+    contexto?: ContextoDoModelo,
     sinal?: AbortSignal,
   ): AsyncIterable<string> {
     sessao.ouvir(enunciado)
@@ -30,6 +34,7 @@ export class Conversar {
     const pedacos: string[] = []
     for await (const pedaco of this.conversador.conversar(
       sessao.turnos,
+      contexto,
       sinal,
     )) {
       pedacos.push(pedaco)

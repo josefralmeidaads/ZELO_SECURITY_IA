@@ -1,8 +1,18 @@
-import type { Diagnostico, Interacao, VozAtiva } from '@iron/contracts'
+import type {
+  Diagnostico,
+  Interacao,
+  PedidoDeAutorizacao,
+  VozAtiva,
+} from '@iron/contracts'
 import type { EstadoDeEscuta } from '@iron/ui'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { assinarEventos, buscarDiagnostico, buscarInteracoes } from './api.js'
+import {
+  assinarEventos,
+  buscarDiagnostico,
+  buscarInteracoes,
+  responderAutorizacao,
+} from './api.js'
 
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
 const ESCUTA_EXPIRA_MS = 15_000
@@ -15,6 +25,8 @@ export interface EstadoDoPainel {
   readonly escuta: EstadoDeEscuta
   readonly confianca: number | undefined
   readonly erro: string | undefined
+  readonly autorizacao: PedidoDeAutorizacao | undefined
+  readonly responder: (concedida: boolean) => void
 }
 
 /**
@@ -38,6 +50,9 @@ export function usePainel(): EstadoDoPainel {
   const [escuta, setEscuta] = useState<EstadoDeEscuta>('parado')
   const [confianca, setConfianca] = useState<number | undefined>()
   const [erro, setErro] = useState<string | undefined>()
+  const [autorizacao, setAutorizacao] = useState<
+    PedidoDeAutorizacao | undefined
+  >()
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -89,6 +104,13 @@ export function usePainel(): EstadoDoPainel {
           return
         }
 
+        if (evento.tipo === 'autorizacao') {
+          // Não empilha: um pedido por vez. Dois diálogos abertos ao mesmo
+          // tempo fariam a pessoa aprovar o de cima sem ler o de baixo.
+          setAutorizacao(evento.pedido)
+          return
+        }
+
         const pipeline = evento.evento
         if (pipeline.tipo === 'ouvindo') {
           setEscuta('ouvindo')
@@ -121,6 +143,22 @@ export function usePainel(): EstadoDoPainel {
     }
   }, [])
 
+  /**
+   * Fecha o diálogo antes de a resposta chegar.
+   *
+   * O portão já registrou o pedido do lado da API; deixar o modal aberto
+   * esperando o HTTP daria a impressão de que o clique não pegou, e o segundo
+   * clique chegaria como pedido expirado.
+   */
+  const responder = useCallback((concedida: boolean) => {
+    setAutorizacao((pedido) => {
+      if (pedido !== undefined) {
+        void responderAutorizacao(pedido.interacaoId, concedida)
+      }
+      return undefined
+    })
+  }, [])
+
   return {
     conectado,
     interacoes,
@@ -129,5 +167,7 @@ export function usePainel(): EstadoDoPainel {
     escuta,
     confianca,
     erro,
+    autorizacao,
+    responder,
   }
 }

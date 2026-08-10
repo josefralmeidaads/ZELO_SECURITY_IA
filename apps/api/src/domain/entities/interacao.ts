@@ -2,6 +2,7 @@ import { EtapaNaoAberta } from '../errors/etapa-nao-aberta.js'
 import { InteracaoJaConcluida } from '../errors/interacao-ja-concluida.js'
 import type { Relogio } from '../ports/relogio.js'
 import type { Comando } from '../value-objects/comando.js'
+import type { DecisaoDeRoteamento } from '../value-objects/destino-llm.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
 import {
   EtapaDaInteracao,
@@ -39,6 +40,8 @@ export class Interacao {
   private _intencao: Intencao | undefined
   private _resultado: ResultadoDaInteracao | undefined
   private _resposta = ''
+  private _roteamento: DecisaoDeRoteamento | undefined
+  private _fatosUsados = 0
 
   private constructor(
     readonly id: string,
@@ -98,6 +101,27 @@ export class Interacao {
   registrarIntencao(intencao: Intencao): void {
     this.exigirAberta()
     this._intencao = intencao
+  }
+
+  /**
+   * D7: o destino e o motivo, que vão para a timeline.
+   *
+   * `fatosUsados` entra junto porque as duas informações só fazem sentido
+   * lado a lado: "foi para a nuvem" é uma coisa, "foi para a nuvem levando
+   * três fatos sobre você" é outra.
+   */
+  registrarRoteamento(decisao: DecisaoDeRoteamento, fatosUsados = 0): void {
+    this.exigirAberta()
+    this._roteamento = decisao
+    this._fatosUsados = fatosUsados
+  }
+
+  get roteamento(): DecisaoDeRoteamento | undefined {
+    return this._roteamento
+  }
+
+  get fatosUsados(): number {
+    return this._fatosUsados
   }
 
   registrarComando(comando: Comando): void {

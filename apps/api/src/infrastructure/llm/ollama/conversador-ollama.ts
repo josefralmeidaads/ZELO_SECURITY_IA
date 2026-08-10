@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
-import type { Conversador } from '../../../domain/ports/conversador.js'
+import type {
+  ContextoDoModelo,
+  Conversador,
+} from '../../../domain/ports/conversador.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
 import { PERSONA_JARVIS } from '../persona/jarvis.js'
 import { OllamaIndisponivel, OllamaRecusou } from './erros.js'
@@ -82,14 +85,33 @@ export class ConversadorOllama implements Conversador {
 
   async *conversar(
     turnos: readonly Turno[],
+    contexto?: ContextoDoModelo,
     sinal?: AbortSignal,
   ): AsyncIterable<string> {
+    // Os fatos entram como mensagem de sistema separada, e não coladas na
+    // persona: assim o prompt mostra, na própria estrutura, o que é jeito do
+    // agente e o que é dado do usuário — e trocar um não mexe no outro.
+    const memoria =
+      contexto === undefined || contexto.fatos.length === 0
+        ? []
+        : [
+            {
+              role: 'system',
+              content: [
+                'O que o senhor já lhe contou sobre si:',
+                ...contexto.fatos.map((fato) => `- ${fato}`),
+                'Use isso só quando for relevante. Não recite de volta.',
+              ].join('\n'),
+            },
+          ]
+
     const corpo = {
       model: this.opcoes.modelo,
       stream: true,
       keep_alive: MANTER_CARREGADO,
       messages: [
         { role: 'system', content: PERSONA_JARVIS },
+        ...memoria,
         ...turnos.map((turno) => ({
           role: turno.papel === 'usuario' ? 'user' : 'assistant',
           content: turno.texto,

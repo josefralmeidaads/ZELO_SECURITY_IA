@@ -55,5 +55,14 @@ export function paraDTO(interacao: Interacao): InteracaoDTO {
     comandos,
     etapas,
     origem: intencao?.tipo === 'conversa' ? 'llm' : 'dominio',
+    fatosUsados: interacao.fatosUsados,
+    ...(interacao.roteamento === undefined
+      ? {}
+      : {
+          roteamento: {
+            destino: interacao.roteamento.destino,
+            motivo: interacao.roteamento.motivo,
+          },
+        }),
   }
 }

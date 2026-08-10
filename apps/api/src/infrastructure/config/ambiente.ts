@@ -22,11 +22,34 @@ const EsquemaAmbiente = z.object({
   // --- LLM (fase 2) ---
   OLLAMA_URL: z.url().default('http://127.0.0.1:11434'),
   OLLAMA_MODELO: z.string().min(1).default('llama3.1:8b'),
-  /** D1: a nuvem nasce desligada e só liga quando houver tela de autorização. */
+  /**
+   * D1: a nuvem **nasce desligada**.
+   *
+   * Ligá-la não aborta mais o boot: desde a fase 6 o portão de autorização
+   * existe, e ligar a nuvem com o apresentador padrão apenas faz toda
+   * solicitação ser negada — que é exatamente o comportamento desejado.
+   */
   LLM_NUVEM_HABILITADO: z
     .enum(['true', 'false'])
     .default('false')
     .transform((valor) => valor === 'true'),
+
+  // --- Memória pessoal e autorização (fase 6) ---
+  /**
+   * Qual portão de autorização usar — D1.
+   *
+   * O padrão é o que **nega**. Trocar para `painel` é ato deliberado, igual à
+   * troca de voz: o default seguro é o que sobrevive à distração.
+   */
+  AUTORIZACAO_APRESENTADOR: z
+    .enum(['negada-por-omissao', 'painel'])
+    .default('negada-por-omissao'),
+
+  /**
+   * Onde o SQLite vive (D11). Contém `FatoPessoal` e o histórico de
+   * `Interacao` — está no `.gitignore` desde o commit 1.
+   */
+  BANCO_CAMINHO: z.string().default('./dados/iron.db'),
 
   // --- Sessão (invariantes 1 e 2 do agregado) ---
   /** Turnos guardados. "Janela limitada e **explícita**" — por isso é config. */
@@ -95,24 +118,6 @@ export function carregarAmbiente(
         'Aberta na rede e sem autenticação, qualquer coisa na LAN alcança as duas.',
         '',
         'Defina API_TOKEN (mínimo 32 caracteres) ou volte API_HOST para 127.0.0.1.',
-      ].join('\n'),
-    )
-  }
-
-  // D1: "se alguém ligar a flag da nuvem antes de a UI existir, o sistema
-  // recusa em vez de vazar". Até a fase 6 não existe `AutorizadorDeCompartilhamento`
-  // nem diálogo que mostre o payload — logo, não há como pedir autorização, e
-  // um adapter de nuvem aqui enviaria dado pessoal sem portão nenhum.
-  if (env.LLM_NUVEM_HABILITADO) {
-    throw new ConfiguracaoInsegura(
-      [
-        'LLM_NUVEM_HABILITADO=true, mas o portão de autorização ainda não existe.',
-        '',
-        'A nuvem só liga junto com o AutorizadorDeCompartilhamento e a tela que',
-        'mostra o payload antes de enviar (fase 6 do roadmap). Antes disso, ligar',
-        'a rota de nuvem mandaria fato pessoal para fora sem o senhor ver.',
-        '',
-        'Volte LLM_NUVEM_HABILITADO para false.',
       ].join('\n'),
     )
   }

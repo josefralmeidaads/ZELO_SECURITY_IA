@@ -14,14 +14,16 @@ import {
   ORCAMENTO_TOTAL_MS,
 } from '../../../domain/value-objects/orcamento-de-latencia.js'
 import type { Ambiente } from '../../../infrastructure/config/ambiente.js'
+import type { ConsultaDeInteracoes } from '../../../infrastructure/painel/consulta-de-interacoes.js'
 import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
-import { paraDTO } from '../../../infrastructure/painel/mapeador.js'
 
 export interface DependenciasDoPainel {
   readonly interacoes: RepositorioDeInteracoes
+  readonly historico: ConsultaDeInteracoes
   readonly hub: HubDeEventos
   readonly ambiente: Ambiente
   readonly modeloLocal: string
+  readonly apresentadorDeAutorizacao: string
 }
 
 /** Quantas interações a timeline carrega de uma vez. */
@@ -43,7 +45,14 @@ interface SocketDoPainel {
 
 export function registrarRotasDoPainel(
   servidor: FastifyInstance,
-  { interacoes, hub, ambiente, modeloLocal }: DependenciasDoPainel,
+  {
+    interacoes,
+    historico,
+    hub,
+    ambiente,
+    modeloLocal,
+    apresentadorDeAutorizacao,
+  }: DependenciasDoPainel,
 ): void {
   /**
    * D8: exibe a voz, a variável e o valor lido. `ativa` só aparece depois que
@@ -58,19 +67,24 @@ export function registrarRotasDoPainel(
   }
   hub.transmitir({ tipo: 'voz', voz })
 
-  servidor.get('/interacoes', (): InteracaoDTO[] => {
-    return interacoes.listar(PAGINA).map(paraDTO)
+  servidor.get('/interacoes', (): readonly InteracaoDTO[] => {
+    return historico.listar(PAGINA)
   })
 
   servidor.get('/diagnostico', (): Diagnostico => {
+    const recentes = historico.listar(PAGINA)
     return {
-      fase: 5,
+      fase: 6,
       modeloLocal,
       nuvemHabilitada: ambiente.LLM_NUVEM_HABILITADO,
+      apresentadorDeAutorizacao,
       voz,
       interacoes: interacoes.contar(),
-      medianasMs: medianas(interacoes.listar(PAGINA).map(paraDTO)),
+      medianasMs: medianas(recentes),
       orcamentoTotalMs: ORCAMENTO_TOTAL_MS,
+      // D10: se passar de 40%, o critério de recuperação apertou errado e
+      // precisa ser revisto — não o portão.
+      taxaComFatoPessoal: taxaComFato(recentes),
     }
   })
 
@@ -103,6 +117,22 @@ export function registrarRotasDoPainel(
  * medido na fase 2 — desloca a média e esconde o comportamento normal. A
  * mediana ignora o outlier, que é justamente o que se quer aqui.
  */
+/**
+ * D10: "A tela de diagnóstico mede a **taxa de enunciados que carregam ≥1
+ * fato pessoal**. Se passar de **40%**, o critério de recuperação apertou
+ * errado e precisa ser revisto — não o portão."
+ *
+ * Sem esse número, ninguém percebe quando a mitigação parou de funcionar;
+ * percebe só a fadiga de autorizar.
+ */
+function taxaComFato(historico: readonly InteracaoDTO[]): number {
+  if (historico.length === 0) return 0
+  const comFato = historico.filter(
+    (interacao) => interacao.fatosUsados > 0,
+  ).length
+  return comFato / historico.length
+}
+
 function medianas(historico: readonly InteracaoDTO[]): EtapaMedida[] {
   const porEtapa = new Map<string, number[]>()
   for (const interacao of historico) {

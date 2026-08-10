@@ -9,8 +9,18 @@ import type { Conversador } from '../../../domain/ports/conversador.js'
 import type { Relogio } from '../../../domain/ports/relogio.js'
 import { ResolvedorDeIntencao } from '../../../domain/services/resolvedor-de-intencao.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
+import { AutorizarCompartilhamento } from '../../../application/use-cases/autorizar-compartilhamento.js'
+import {
+  EsquecerFatoPessoal,
+  RegistrarFatoPessoal,
+} from '../../../application/use-cases/gerenciar-memoria.js'
+import { PrepararContexto } from '../../../application/use-cases/preparar-contexto.js'
 import { RegistrarInteracao } from '../../../application/use-cases/registrar-interacao.js'
+import { SeletorDeModelo } from '../../../domain/services/seletor-de-modelo.js'
+import { AutorizacaoNegadaPorOmissao } from '../../../infrastructure/autorizacao/negada-por-omissao.js'
 import { ControladorFalso } from '../../../infrastructure/casa/controlador-falso.js'
+import { RepositorioDeCompartilhamentosEmMemoria } from '../../../infrastructure/memoria/repositorio-de-compartilhamentos-em-memoria.js'
+import { RepositorioDeMemoriaEmMemoria } from '../../../infrastructure/memoria/repositorio-em-memoria.js'
 import { carregarAmbiente } from '../../../infrastructure/config/ambiente.js'
 import { RepositorioDeInteracoesEmMemoria } from '../../../infrastructure/interacoes/repositorio-em-memoria.js'
 import { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
@@ -47,7 +57,16 @@ function servidorCom(
   const relogio = new RelogioFalso()
   const interacoes = new RepositorioDeInteracoesEmMemoria()
   const hub = new HubDeEventos()
+  const memoria = new RepositorioDeMemoriaEmMemoria()
+  const compartilhamentos = new RepositorioDeCompartilhamentosEmMemoria()
   let contador = 0
+
+  const dependenciasDeMemoria = {
+    memoria,
+    compartilhamentos,
+    relogio,
+    novoId: () => `fato-${String(++contador)}`,
+  }
 
   return criarServidor(ambiente, {
     conversar: new Conversar(conversador),
@@ -57,14 +76,32 @@ function servidorCom(
       relogio,
       novoId: () => `interacao-${String(++contador)}`,
     }),
+    prepararContexto: new PrepararContexto({
+      memoria,
+      seletor: new SeletorDeModelo(ambiente.LLM_NUVEM_HABILITADO),
+      autorizar: new AutorizarCompartilhamento({
+        apresentador: new AutorizacaoNegadaPorOmissao(),
+        compartilhamentos,
+        resumidor: { resumir: () => 'hash-de-teste' },
+        relogio,
+        novoId: () => `compartilhamento-${String(++contador)}`,
+      }),
+    }),
     registrar: new RegistrarInteracao(interacoes, hub),
     sessoes: new RepositorioDeSessoesEmMemoria(
       { janela: 20, inatividadeMs: 15 * 60_000 },
       relogio,
     ),
     interacoes,
+    historico: interacoes,
     hub,
     modeloLocal: conversador.identificador,
+    apresentadorDeAutorizacao: 'negada-por-omissao',
+    memoria,
+    registrarFato: new RegistrarFatoPessoal(dependenciasDeMemoria),
+    esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
+    compartilhamentos,
+    autorizacaoPeloPainel: undefined,
   })
 }
 

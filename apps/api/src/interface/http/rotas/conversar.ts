@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify'
 import { PedidoDeConversaSchema, type EventoDeConversa } from '@iron/contracts'
 
 import type { Conversar } from '../../../application/use-cases/conversar.js'
+import type { PrepararContexto } from '../../../application/use-cases/preparar-contexto.js'
 import type { ProcessarEnunciado } from '../../../application/use-cases/processar-enunciado.js'
 import type { RegistrarInteracao } from '../../../application/use-cases/registrar-interacao.js'
 import type { Interacao } from '../../../domain/entities/interacao.js'
@@ -15,6 +16,7 @@ import { Enunciado } from '../../../domain/value-objects/enunciado.js'
 export interface DependenciasDeConversa {
   readonly conversar: Conversar
   readonly processar: ProcessarEnunciado
+  readonly prepararContexto: PrepararContexto
   readonly registrar: RegistrarInteracao
   readonly sessoes: RepositorioDeSessoes
 }
@@ -54,7 +56,13 @@ function etapasMs(interacao: Interacao): Record<string, number> {
  */
 export function registrarRotaDeConversa(
   servidor: FastifyInstance,
-  { conversar, processar, registrar, sessoes }: DependenciasDeConversa,
+  {
+    conversar,
+    processar,
+    prepararContexto,
+    registrar,
+    sessoes,
+  }: DependenciasDeConversa,
 ): void {
   servidor.post('/conversar', (requisicao, resposta) => {
     // Validação antes de qualquer cabeçalho: enquanto o stream não começou,
@@ -86,8 +94,18 @@ export function registrarRotaDeConversa(
           sessao.responder(desfecho.texto)
           yield linha({ tipo: 'pedaco', texto: desfecho.texto })
         } else {
+          // Memória, roteamento e — se for para a nuvem — autorização, antes
+          // de qualquer token sair do modelo.
+          const contexto = await prepararContexto.executar(
+            desfecho.interacao,
+            enunciado,
+            desfecho.interacao.intencao ?? { tipo: 'conversa' },
+          )
+
           desfecho.interacao.iniciarEtapa('roteamento')
-          for await (const pedaco of conversar.executar(sessao, enunciado)) {
+          for await (const pedaco of conversar.executar(sessao, enunciado, {
+            fatos: contexto.fatos.map((fato) => fato.texto),
+          })) {
             if (primeira === undefined) {
               primeira = performance.now() - inicio
               // Fecha no primeiro token: o alvo de D6 é a primeira palavra,

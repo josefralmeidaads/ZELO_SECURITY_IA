@@ -1,0 +1,92 @@
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+/**
+ * D11: **SQLite com WAL.** "Um usuário, uma máquina, escrita sem concorrência
+ * real, leitura por período. SQLite atende com folga e remove um serviço do
+ * boot — o que importa num sistema cujo requisito principal é latência e que
+ * precisa subir junto com a máquina."
+ *
+ * Driver: `node:sqlite`, embutido no Node 22. É marcado como experimental, e
+ * essa é a escolha consciente — a alternativa (`better-sqlite3`) é um módulo
+ * nativo que precisa de toolchain de compilação no Windows. Se a API do
+ * `node:sqlite` mudar, o estrago fica neste arquivo: quem fala com o banco são
+ * os adapters, e quem os conhece é só a composition root.
+ *
+ * O arquivo `.db` está no `.gitignore` desde o commit 1 — ele contém
+ * `FatoPessoal` e o histórico de `Interacao`.
+ */
+export function abrirBanco(caminho: string): DatabaseSync {
+  if (caminho !== ':memory:') {
+    mkdirSync(dirname(caminho), { recursive: true })
+  }
+
+  const banco = new DatabaseSync(caminho)
+
+  // WAL: leitura não bloqueia escrita. Importa porque o painel lê o histórico
+  // enquanto uma interação está sendo gravada.
+  banco.exec('PRAGMA journal_mode = WAL')
+  banco.exec('PRAGMA foreign_keys = ON')
+  // NORMAL em vez de FULL: um fsync por transação custa milissegundos que o
+  // orçamento de D6 não tem sobrando, e o pior caso de uma queda de energia
+  // aqui é perder a última interação — não corromper o banco.
+  banco.exec('PRAGMA synchronous = NORMAL')
+
+  migrar(banco)
+  return banco
+}
+
+/**
+ * Esquema.
+ *
+ * `IF NOT EXISTS` em vez de um sistema de migração: o projeto tem um usuário e
+ * uma máquina, e um framework de migração aqui seria cerimônia sem consumidor.
+ * Quando a primeira mudança destrutiva de esquema aparecer, ela justifica a
+ * ferramenta — não antes.
+ */
+function migrar(banco: DatabaseSync): void {
+  banco.exec(`
+    CREATE TABLE IF NOT EXISTS fato_pessoal (
+      id            TEXT PRIMARY KEY,
+      texto         TEXT NOT NULL,
+      origem        TEXT NOT NULL,
+      sensibilidade TEXT NOT NULL,
+      registrado_em TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS interacao (
+      id          TEXT PRIMARY KEY,
+      sessao_id   TEXT NOT NULL,
+      iniciada_em TEXT NOT NULL,
+      dados       TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_interacao_em
+      ON interacao (iniciada_em DESC);
+
+    -- D4: payload é anulável de propósito. Nulo é o estado normal; texto é a
+    -- exceção autorizada, e ela expira.
+    CREATE TABLE IF NOT EXISTS compartilhamento (
+      id              TEXT PRIMARY KEY,
+      interacao_id    TEXT NOT NULL,
+      destino         TEXT NOT NULL,
+      veredito        TEXT NOT NULL,
+      em              TEXT NOT NULL,
+      hash_do_payload TEXT NOT NULL,
+      payload         TEXT,
+      expira_em       TEXT
+    );
+
+    -- Os nomes dos fatos sobrevivem ao apagamento do conteúdo: é o que
+    -- responde "o quê saiu" depois que o payload some.
+    CREATE TABLE IF NOT EXISTS compartilhamento_fato (
+      compartilhamento_id TEXT NOT NULL,
+      fato_id             TEXT NOT NULL,
+      texto               TEXT NOT NULL,
+      PRIMARY KEY (compartilhamento_id, fato_id),
+      FOREIGN KEY (compartilhamento_id)
+        REFERENCES compartilhamento (id) ON DELETE CASCADE
+    );
+  `)
+}

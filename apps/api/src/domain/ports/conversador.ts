@@ -26,6 +26,18 @@ export interface Conversador {
    */
   conversar(
     turnos: readonly Turno[],
+    contexto?: ContextoDoModelo,
     sinal?: AbortSignal,
   ): AsyncIterable<string>
+}
+
+/**
+ * O que o modelo sabe além da conversa.
+ *
+ * `fatos` já vem filtrado pelo teto de D10 e, quando o destino é a nuvem, já
+ * passou pelo `AutorizadorDeCompartilhamento`. O adapter não decide nada sobre
+ * eles — só os injeta no prompt.
+ */
+export interface ContextoDoModelo {
+  readonly fatos: readonly string[]
 }

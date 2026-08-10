@@ -39,11 +39,22 @@ test('D1: a nuvem nasce desligada', () => {
   assert.equal(carregarAmbiente({}).LLM_NUVEM_HABILITADO, false)
 })
 
-test('D1: ligar a nuvem antes do portão de autorização aborta o boot', () => {
-  assert.throws(
-    () => carregarAmbiente({ LLM_NUVEM_HABILITADO: 'true' }),
-    ConfiguracaoInsegura,
+test('D1: o portão de autorização padrão é o que nega', () => {
+  // "A escolha vem de variável de ambiente, e o padrão é a que nega."
+  assert.equal(
+    carregarAmbiente({}).AUTORIZACAO_APRESENTADOR,
+    'negada-por-omissao',
   )
+})
+
+test('D1: ligar a nuvem não aborta mais o boot — o portão existe', () => {
+  // Até a fase 5 isto abortava, porque não havia como pedir autorização.
+  // Agora ligar a nuvem com o apresentador padrão faz toda solicitação ser
+  // negada, que é o comportamento desejado — e testado em
+  // autorizar-compartilhamento.test.ts.
+  const ambiente = carregarAmbiente({ LLM_NUVEM_HABILITADO: 'true' })
+  assert.equal(ambiente.LLM_NUVEM_HABILITADO, true)
+  assert.equal(ambiente.AUTORIZACAO_APRESENTADOR, 'negada-por-omissao')
 })
 
 test('o LLM local tem padrão e não exige configuração', () => {

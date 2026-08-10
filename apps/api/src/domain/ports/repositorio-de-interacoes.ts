@@ -1,18 +1,21 @@
 import type { Interacao } from '../entities/interacao.js'
 
 /**
- * O histórico que a timeline lê.
+ * Onde a interação concluída é guardada.
  *
- * D4 define retenção de 90 dias e D11 escolheu SQLite — os dois valem para a
- * persistência de verdade, que chega junto da memória pessoal na fase 6. Até
- * lá o adapter é de memória, e a port já está no lugar certo para a troca não
- * tocar em caso de uso nenhum.
+ * **Só escrita.** A leitura do histórico não está aqui de propósito: quem lê é
+ * a tela, e o que ela quer é o DTO de exibição, não o agregado. Uma port de
+ * domínio que devolvesse DTO inverteria a dependência; uma que devolvesse o
+ * agregado obrigaria o adapter a remontar `Intencao` com `Dispositivo` dentro
+ * para ninguém usar.
+ *
+ * A leitura vive em `ConsultaDeInteracoes`, na infraestrutura, consumida pela
+ * camada de interface — que é onde a tela mora.
+ *
+ * D11 (SQLite com WAL) e a retenção de 90 dias de D4 são responsabilidade do
+ * adapter, não desta port.
  */
 export interface RepositorioDeInteracoes {
   guardar(interacao: Interacao): void
-
-  /** Da mais recente para a mais antiga. */
-  listar(limite: number): readonly Interacao[]
-
   contar(): number
 }

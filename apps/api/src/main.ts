@@ -2,18 +2,32 @@
  * Composition root. É o único lugar onde implementações concretas são
  * escolhidas e injetadas — apps/api/CLAUDE.md, "Inegociáveis".
  */
+import { AutorizarCompartilhamento } from './application/use-cases/autorizar-compartilhamento.js'
 import { Conversar } from './application/use-cases/conversar.js'
+import {
+  EsquecerFatoPessoal,
+  RegistrarFatoPessoal,
+} from './application/use-cases/gerenciar-memoria.js'
+import { PrepararContexto } from './application/use-cases/preparar-contexto.js'
 import { ProcessarEnunciado } from './application/use-cases/processar-enunciado.js'
 import { RegistrarInteracao } from './application/use-cases/registrar-interacao.js'
+import type { ApresentadorDeAutorizacao } from './domain/ports/apresentador-de-autorizacao.js'
 import { ResolvedorDeIntencao } from './domain/services/resolvedor-de-intencao.js'
+import { SeletorDeModelo } from './domain/services/seletor-de-modelo.js'
+import { AutorizacaoNegadaPorOmissao } from './infrastructure/autorizacao/negada-por-omissao.js'
+import { AutorizacaoPeloPainel } from './infrastructure/autorizacao/pelo-painel.js'
+import { ResumidorSha256 } from './infrastructure/autorizacao/resumidor-sha256.js'
 import { ControladorFalso } from './infrastructure/casa/controlador-falso.js'
 import {
   carregarAmbiente,
   ConfiguracaoInsegura,
 } from './infrastructure/config/ambiente.js'
-import { RepositorioDeInteracoesEmMemoria } from './infrastructure/interacoes/repositorio-em-memoria.js'
 import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
 import { HubDeEventos } from './infrastructure/painel/hub-de-eventos.js'
+import { abrirBanco } from './infrastructure/persistencia/banco.js'
+import { RepositorioDeCompartilhamentosSqlite } from './infrastructure/persistencia/repositorio-de-compartilhamentos-sqlite.js'
+import { RepositorioDeInteracoesSqlite } from './infrastructure/persistencia/repositorio-de-interacoes-sqlite.js'
+import { RepositorioDeMemoriaSqlite } from './infrastructure/persistencia/repositorio-de-memoria-sqlite.js'
 import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
@@ -21,6 +35,12 @@ import { criarServidor } from './interface/http/servidor.js'
 async function principal(): Promise<void> {
   const ambiente = carregarAmbiente()
   const relogio = new RelogioDoSistema()
+  const novoId = (): string => crypto.randomUUID()
+
+  const banco = abrirBanco(ambiente.BANCO_CAMINHO)
+  const memoria = new RepositorioDeMemoriaSqlite(banco)
+  const compartilhamentos = new RepositorioDeCompartilhamentosSqlite(banco)
+  const interacoes = new RepositorioDeInteracoesSqlite(banco)
 
   const conversador = new ConversadorOllama({
     url: ambiente.OLLAMA_URL,
@@ -38,9 +58,26 @@ async function principal(): Promise<void> {
   // Fase 4: a casa ainda é de mentira. A fase 7 troca só esta linha por
   // Home Assistant + LocalTuya — é o que a port existe para permitir.
   const controlador = new ControladorFalso()
-
-  const interacoes = new RepositorioDeInteracoesEmMemoria()
   const hub = new HubDeEventos()
+
+  /**
+   * D1: o padrão é o apresentador que **nega**. Trocar exige um ato
+   * deliberado fora da aplicação, e o teste em `main.test.ts` reprova
+   * qualquer mudança que faça o default resolver para outra coisa.
+   */
+  const autorizacaoPeloPainel =
+    ambiente.AUTORIZACAO_APRESENTADOR === 'painel'
+      ? new AutorizacaoPeloPainel(hub)
+      : undefined
+  const apresentador: ApresentadorDeAutorizacao =
+    autorizacaoPeloPainel ?? new AutorizacaoNegadaPorOmissao()
+
+  const dependenciasDeMemoria = {
+    memoria,
+    compartilhamentos,
+    relogio,
+    novoId,
+  }
 
   const servidor = await criarServidor(ambiente, {
     conversar: new Conversar(conversador),
@@ -48,13 +85,31 @@ async function principal(): Promise<void> {
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
       controlador,
       relogio,
-      novoId: () => crypto.randomUUID(),
+      novoId,
+    }),
+    prepararContexto: new PrepararContexto({
+      memoria,
+      seletor: new SeletorDeModelo(ambiente.LLM_NUVEM_HABILITADO),
+      autorizar: new AutorizarCompartilhamento({
+        apresentador,
+        compartilhamentos,
+        resumidor: new ResumidorSha256(),
+        relogio,
+        novoId,
+      }),
     }),
     registrar: new RegistrarInteracao(interacoes, hub),
     sessoes,
     interacoes,
+    historico: interacoes,
     hub,
     modeloLocal: conversador.identificador,
+    apresentadorDeAutorizacao: apresentador.identificador,
+    memoria,
+    registrarFato: new RegistrarFatoPessoal(dependenciasDeMemoria),
+    esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
+    compartilhamentos,
+    autorizacaoPeloPainel,
   })
 
   await servidor.listen({ host: ambiente.API_HOST, port: ambiente.API_PORT })
@@ -64,6 +119,22 @@ async function principal(): Promise<void> {
       ? `API exposta na rede em ${ambiente.API_HOST} — token exigido em toda requisição.`
       : `API ouvindo só nesta máquina (${ambiente.API_HOST}).`,
   )
+  servidor.log.info(
+    `Autorização: ${apresentador.identificador} · nuvem ${ambiente.LLM_NUVEM_HABILITADO ? 'ligada' : 'desligada'}.`,
+  )
+
+  // D4: retenção. Roda no boot em vez de num job periódico — a máquina é
+  // desligada todo dia, e um cron que só dispara depois de 24h no ar nunca
+  // rodaria aqui.
+  const vencidas = interacoes.descartarVencidas(relogio.agora())
+  const payloads = await compartilhamentos.descartarConteudoVencido(
+    relogio.agora(),
+  )
+  if (vencidas > 0 || payloads > 0) {
+    servidor.log.info(
+      `Retenção: ${String(vencidas)} interações removidas, ${String(payloads)} payloads expirados.`,
+    )
+  }
 
   // Antes de a primeira pergunta chegar: a carga do modelo custa dezenas de
   // segundos e não pode cair em cima do usuário. Falhar aqui não derruba a
