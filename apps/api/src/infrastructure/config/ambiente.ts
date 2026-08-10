@@ -19,6 +19,18 @@ const EsquemaAmbiente = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
 
+  /**
+   * Nível do log da API.
+   *
+   * `info` mesmo em desenvolvimento: `debug` registra toda requisição, e o
+   * painel faz várias por segundo. Rodando os três serviços no mesmo terminal
+   * (`pnpm dev`), isso afoga a saída do pipeline de voz — que é justamente a
+   * que se está lendo. Quem quiser o detalhe pede: `LOG_NIVEL=debug pnpm dev`.
+   */
+  LOG_NIVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .default('info'),
+
   // --- LLM (fase 2) ---
   OLLAMA_URL: z.url().default('http://127.0.0.1:11434'),
   OLLAMA_MODELO: z.string().min(1).default('llama3.1:8b'),

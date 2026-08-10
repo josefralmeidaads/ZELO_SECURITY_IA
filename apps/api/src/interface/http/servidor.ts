@@ -31,7 +31,7 @@ export async function criarServidor(
   dependencias: DependenciasDoServidor,
 ): Promise<FastifyInstance> {
   const servidor = Fastify({
-    logger: { level: ambiente.NODE_ENV === 'production' ? 'info' : 'debug' },
+    logger: { level: ambiente.LOG_NIVEL },
   })
 
   await servidor.register(websocket)

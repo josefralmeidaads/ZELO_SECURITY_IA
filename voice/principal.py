@@ -294,6 +294,22 @@ def medir_falsos_positivos(config: Config, dispositivo: int | None, minutos: flo
     return 0
 
 
+def _falar(falante: Falante, sintetizador, texto: str) -> None:  # noqa: ANN001
+    """Diz uma frase que não veio do LLM.
+
+    Existe porque **um agente de voz não pode falhar em silêncio**. Quando o
+    VAD não pega fala ou a transcrição volta vazia, não há resposta do modelo
+    para sintetizar — e o usuário fica sem saber se ele travou, não ouviu, ou
+    está pensando. No teste com voz humana isso apareceu como "ouço o bipe mas
+    não ouço o Jarvis": não havia defeito de áudio, havia nada a dizer.
+
+    O texto é fixo e curto de propósito: mandar "não entendi" para um modelo de
+    8B custa meio segundo e às vezes volta diferente.
+    """
+    falante.enfileirar(sintetizador.sintetizar(texto))
+    falante.aguardar_silencio()
+
+
 def _responder(
     cerebro: Cerebro,
     sintetizador,  # noqa: ANN001  # SintetizadorPiper; evita import só para o tipo
@@ -301,6 +317,7 @@ def _responder(
     cronometro: Cronometro,
     texto: str,
     sessao_id: str | None,
+    confianca: float | None = None,
 ) -> Fim | None:
     """Transmite a resposta e vai sintetizando frase a frase.
 
@@ -330,7 +347,7 @@ def _responder(
     desfecho: Fim | None = None
 
     try:
-        for evento in cerebro.conversar(texto, sessao_id):
+        for evento in cerebro.conversar(texto, sessao_id, confianca):
             if isinstance(evento, Pedaco):
                 if not ouviu_token:
                     cronometro.encerrar("resposta")
@@ -488,6 +505,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 if not fim_da_fala.houve_fala:
                     print(f"{CINZA}  nada foi dito — provável falso positivo{FIM}\n")
                     cerebro.reportar(tipo="silencio")
+                    _falar(falante, sintetizador, "Não ouvi nada, senhor.")
                     microfone.descartar_acumulado()
                     continue
 
@@ -500,6 +518,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 if transcricao.vazia:
                     print(f"{CINZA}  transcrição vazia{FIM}\n")
                     cerebro.reportar(tipo="silencio")
+                    _falar(falante, sintetizador, "Não entendi, senhor.")
                     microfone.descartar_acumulado()
                     continue
 
@@ -521,6 +540,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     cronometro,
                     transcricao.texto,
                     sessao_id,
+                    transcricao.confianca,
                 )
                 if desfecho is not None:
                     sessao_id = desfecho.sessao_id

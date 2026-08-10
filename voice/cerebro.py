@@ -73,10 +73,26 @@ class Cerebro:
         except Exception:  # noqa: BLE001 — ver docstring
             pass
 
-    def conversar(self, texto: str, sessao_id: str | None = None) -> Iterator[Evento]:
-        corpo: dict[str, str] = {"texto": texto}
+    def conversar(
+        self,
+        texto: str,
+        sessao_id: str | None = None,
+        confianca: float | None = None,
+    ) -> Iterator[Evento]:
+        """Manda o enunciado ao orquestrador.
+
+        `confianca` não é opcional por acaso — é o que alimenta a regra 1 do
+        `ResolvedorDeIntencao`: transcrição fraca vira pedido de repetição em
+        vez de comando executado no escuro. Sem ela, o campo existe no contrato
+        e a regra nunca dispara na prática: medido com voz real, uma
+        transcrição de confiança 0.02 chegou ao LLM, que respondeu inventando.
+        """
+        corpo: dict[str, object] = {"texto": texto}
         if sessao_id:
             corpo["sessaoId"] = sessao_id
+        if confianca is not None:
+            # O contrato aceita 0..1; o STT pode devolver fora por arredondamento.
+            corpo["confianca"] = max(0.0, min(1.0, round(float(confianca), 3)))
 
         endereco = f"{self._url}/conversar"
         try:

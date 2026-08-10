@@ -4,6 +4,7 @@ import type {
   ContextoDoModelo,
   Conversador,
 } from '../../../domain/ports/conversador.js'
+import type { Relogio } from '../../../domain/ports/relogio.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
 import { PERSONA_JARVIS } from '../persona/jarvis.js'
 import { OllamaIndisponivel, OllamaRecusou } from './erros.js'
@@ -30,6 +31,27 @@ export interface OpcoesDoOllama {
   readonly modelo: string
   /** Injetável para teste — o adapter não deve exigir um servidor de verdade. */
   readonly buscar?: typeof fetch
+  /**
+   * De onde vem "agora". Injetável para o teste não depender do relógio.
+   *
+   * Existe porque o modelo **não tem** relógio: perguntado que horas eram, ele
+   * respondeu "São 07h45 da manhã, senhor" às 10h, com toda a convicção.
+   * Mandar a persona "não inventar" não resolve — sem o dado, ele preenche a
+   * lacuna. Com o dado, acerta.
+   */
+  readonly relogio?: Relogio
+}
+
+/** O fuso da casa. O agente é doméstico e a casa não viaja. */
+const FUSO = 'America/Sao_Paulo'
+
+function agoraPorExtenso(relogio: Relogio | undefined): string {
+  const agora = relogio?.agora() ?? new Date()
+  return agora.toLocaleString('pt-BR', {
+    timeZone: FUSO,
+    dateStyle: 'full',
+    timeStyle: 'short',
+  })
 }
 
 /**
@@ -111,6 +133,10 @@ export class ConversadorOllama implements Conversador {
       keep_alive: MANTER_CARREGADO,
       messages: [
         { role: 'system', content: PERSONA_JARVIS },
+        {
+          role: 'system',
+          content: `Agora é ${agoraPorExtenso(this.opcoes.relogio)} (${FUSO}). Use esta data e hora quando o senhor perguntar; não estime.`,
+        },
         ...memoria,
         ...turnos.map((turno) => ({
           role: turno.papel === 'usuario' ? 'user' : 'assistant',

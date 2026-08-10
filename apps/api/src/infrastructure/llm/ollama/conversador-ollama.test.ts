@@ -140,10 +140,50 @@ test('a persona vai como system, e os turnos viram user e assistant', async () =
   assert.ok(sistema, 'a chamada saiu sem mensagem de sistema')
   assert.equal(sistema.role, 'system')
   assert.match(sistema.content, /JARVIS/)
+
+  // A conversa em si vem depois de todas as mensagens de sistema.
+  const conversa = mensagens.filter((m) => m.role !== 'system')
   assert.deepEqual(
-    mensagens.slice(1).map((mensagem) => mensagem.role),
+    conversa.map((mensagem) => mensagem.role),
     ['user', 'assistant'],
   )
+})
+
+test('o modelo recebe a data e a hora — ele não tem relógio', async () => {
+  // Perguntado que horas eram, respondeu "São 07h45 da manhã, senhor" às 10h.
+  // Mandar a persona não inventar não resolve: sem o dado ele preenche a
+  // lacuna. Com o dado, acerta.
+  let corpo: { messages: { role: string; content: string }[] } | undefined
+
+  const buscar: typeof fetch = (_entrada, init) => {
+    const bruto = typeof init?.body === 'string' ? init.body : '{"messages":[]}'
+    corpo = JSON.parse(bruto) as typeof corpo
+    return Promise.resolve(
+      new Response(
+        new ReadableStream({
+          start(controlador) {
+            controlador.close()
+          },
+        }),
+      ),
+    )
+  }
+
+  const llm = new ConversadorOllama({
+    url: 'http://127.0.0.1:11434',
+    modelo: 'llama3.1:8b',
+    buscar,
+    relogio: { agora: () => new Date('2026-08-10T13:45:00.000Z') },
+  })
+
+  await juntar(llm.conversar(TURNOS))
+
+  const sistemas = (corpo?.messages ?? []).filter((m) => m.role === 'system')
+  const relogio = sistemas.find((m) => m.content.includes('Agora é'))
+  assert.ok(relogio, 'nenhuma mensagem de sistema com a data e hora')
+  // 13:45 UTC = 10:45 em São Paulo. O fuso é da casa, não do servidor.
+  assert.match(relogio.content, /10:45/)
+  assert.match(relogio.content, /America\/Sao_Paulo/)
 })
 
 test('aquecer carrega o modelo sem gerar texto', async () => {

@@ -45,6 +45,7 @@ async function principal(): Promise<void> {
   const conversador = new ConversadorOllama({
     url: ambiente.OLLAMA_URL,
     modelo: ambiente.OLLAMA_MODELO,
+    relogio,
   })
 
   const sessoes = new RepositorioDeSessoesEmMemoria(
