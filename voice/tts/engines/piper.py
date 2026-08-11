@@ -8,6 +8,7 @@ Os pesos (`.onnx`) vivem em `voice/tts/voices/` e **nunca** entram no Git.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -57,11 +58,18 @@ class SintetizadorPiper:
     def taxa_de_amostragem(self) -> int:
         return int(self._voz.config.sample_rate)
 
+    def sintetizar_em_pedacos(self, texto: str) -> Iterator[np.ndarray]:
+        """Entrega áudio conforme o Piper gera, sem esperar a frase fechar.
+
+        O `synthesize` já devolve um gerador; juntar tudo antes de tocar era
+        desperdício mesmo aqui, e é o que impediria a voz privada de aproveitar
+        os 151ms que D22 mediu.
+        """
+        for pedaco in self._voz.synthesize(texto):
+            yield np.asarray(pedaco.audio_int16_array, dtype=np.int16)
+
     def sintetizar(self, texto: str) -> np.ndarray:
-        pedacos = [
-            np.asarray(pedaco.audio_int16_array, dtype=np.int16)
-            for pedaco in self._voz.synthesize(texto)
-        ]
+        pedacos = list(self.sintetizar_em_pedacos(texto))
         if not pedacos:
             return np.zeros(0, dtype=np.int16)
         return np.concatenate(pedacos)

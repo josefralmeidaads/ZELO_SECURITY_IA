@@ -248,6 +248,66 @@ E ele precisa ser **persistente**, não um script por comando: a diferença entr
 
 ---
 
+## D22 — O gate de D6 aprova o XTTS, mas o padrão do coqui reprovava (cumpre D6)
+
+_Medido em 2026-08-11 na máquina, com `voice/bancada_xtts.py`._
+
+**Decisão.** A voz privada **entra no caminho crítico**. O XTTS-v2 roda com `stream_chunk_size=10`, não com o padrão 20 do coqui-tts.
+
+**O número.** Tempo até a primeira amostra, RTX 5070, torch 2.11+cu128, 5 frases × 3 repetições:
+
+| `stream_chunk_size` | mediana   | pior      | RTF pior  |
+| ------------------- | --------- | --------- | --------- |
+| 5                   | 77ms      | 98ms      | 2,42x     |
+| **10**              | **151ms** | **174ms** | **2,54x** |
+| 15                  | 212ms     | 243ms     | 2,90x     |
+| 20 (padrão)         | 272ms     | 328ms     | 2,84x     |
+
+Linha de base do Piper na mesma bancada: mediana 56ms, pior 216ms.
+
+**Por quê o padrão reprovava.** O primeiro pedaço só sai depois que o GPT produz `stream_chunk_size` tokens — o parâmetro é a latência inicial, quase independente do tamanho da frase. Com 20, a mediana deu 272ms e o pior caso 328ms: **marginal**, gastando o orçamento inteiro de 300ms e estourando de vez em quando. Foi por pouco que o gate quase reprovou o modelo por causa de um valor de configuração.
+
+Com 10, sobram ~150ms de folga e o RTF continua em 2,5x — a fala não engasga depois do primeiro pedaço, que é o risco real de picotar demais. Descer para 5 ganha mais 74ms e ainda tem RTF 2,4x, mas dobra o número de emendas; a escolha entre 5 e 10 é de ouvido, não de cronômetro.
+
+**Custos que o gate não zera:**
+
+- **Carga a frio: ~10,9s.** Vale a mesma regra do STT e do Ollama — modelo residente, nunca carregado por frase. Some no boot, não no diálogo.
+- **VRAM: 1,92GB**, convivendo com o faster-whisper nos 12GB da 5070.
+- **Latentes do locutor: ~515ms**, calculados uma vez. Vão para cache em disco; se ficarem no caminho crítico, o gate volta a reprovar.
+- **Licença CPML — não comercial.** Bate com o `CLAUDE.md` da raiz ("não é produto para distribuição pública"), mas fecha a porta se isso mudar.
+
+**Ambiente separado.** O coqui-tts arrasta transformers, librosa, numba e tensorboard; fica em `voice/.venv-xtts` (`voice/requirements-xtts.txt`), longe do venv das fases 1–7. A voz pública não pode depender de uma linha disso — é o mesmo argumento de `planejamento.md:139`.
+
+Duas armadilhas de instalação, registradas porque custaram tempo: o coqui-tts 0.27 declara `transformers>=4.57` mas quebra na 5.x (`isin_mps_friendly` sumiu), e o `torchaudio` do torch ≥2.9 exige torchcodec, que só carrega FFmpeg 4–7 — esta máquina tem a 8. A bancada lê o WAV de referência com soundfile e contorna.
+
+**Muda.** `voice/bancada_xtts.py` e `voice/requirements-xtts.txt`. A fase 8 está liberada para escrever o adapter.
+
+---
+
+## D23 — A voz privada roda em processo separado, como a casa
+
+_Decidido em 2026-08-11, ao escrever o adapter da fase 8._
+
+**Decisão.** O XTTS-v2 vive em `voice/ponte_xtts.py`, num processo próprio com venv próprio (`voice/.venv-xtts`), e o pipeline de voz fala com ele por HTTP em `127.0.0.1:8788`. O adapter `SintetizadorXtts` é um cliente HTTP — não carrega modelo nenhum.
+
+**Por quê não instalar no venv principal.** O coqui-tts arrasta torch, transformers, librosa, numba e tensorboard, e rebaixa o numpy (o numba exige `<2.5`). Instalado junto, um `pip install` da voz privada passa a poder quebrar a voz **pública** — que é precisamente a dependência que `planejamento.md:139` existe para impedir. A separação transforma "a voz privada nunca é caminho crítico do sistema" de disciplina em estrutura.
+
+É o mesmo formato da ponte da casa (D21) com porquê diferente: lá o Node não falava o protocolo da lâmpada; aqui os dois lados são Python e a fronteira é de dependências.
+
+**O que a ponte custa, medido.** O salto HTTP local acrescenta **~1ms**: a primeira amostra sai em 152ms de mediana através da ponte, contra 151ms medidos em processo (D22). Resposta em `Transfer-Encoding: chunked` — com `Content-Length` o cliente esperaria a frase inteira e a ponte devolveria a latência que o gate acabou de economizar.
+
+**Streaming virou o caminho normal, não um extra do XTTS.** `Sintetizador` ganhou `sintetizar_em_pedacos`, e `_responder` fecha o cronômetro de `sintese` na **primeira amostra**, não na frase pronta. O Piper também passou a transmitir — ele já gerava em pedaços, e juntar tudo antes de tocar sempre foi desperdício. Sem isso, o XTTS entregaria a frase inteira (RTF 2,9x: dois segundos de fala custariam ~700ms) e o gate de D22 não teria valido de nada.
+
+**Latentes do locutor em cache no disco**, ao lado da referência, com invalidação por tamanho + mtime. Custam ~550ms e não mudam enquanto a referência não muda. Trocar o áudio recalcula sozinho — o contrário seria depurar por que o agente continua falando com a voz antiga.
+
+**O caminho da referência não existe em código.** Nem em `config.py`, nem no `dev.mjs`, nem como padrão no adapter: vem de `VOICE_REFERENCIA` no `.env`, e só a ponte o recebe. O identificador exposto à API e ao painel é `xtts:privada` — o perfil, nunca o arquivo. É o inegociável 3 do `voice/CLAUDE.md` implementado em vez de prometido.
+
+**Alternar é editar duas linhas do `.env` e subir de novo.** `VOICE_PROFILE=privada` liga; `publica` volta. O `pnpm dev` só sobe a ponte quando o perfil pede, e recusa a subir com mensagem que diz o que falta — venv ausente, `VOICE_REFERENCIA` vazia, arquivo inexistente ou `COQUI_TOS_AGREED` não definida. Continua **não havendo botão no painel**: o painel mostra a voz ativa, trocar exige ato deliberado fora dele.
+
+**Muda.** `voice/ponte_xtts.py`, `voice/tts/engines/xtts.py`, `Sintetizador` como Protocol em `voice/tts/engines/__init__.py`, streaming em `voice/principal.py`, `PONTE_VOZ_URL` em `voice/config.py`, e o `infra/dev.mjs` subindo a ponte sob perfil privado.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

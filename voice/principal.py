@@ -425,7 +425,8 @@ def _falar(falante: Falante, sintetizador, texto: str) -> None:  # noqa: ANN001
     O texto é fixo e curto de propósito: mandar "não entendi" para um modelo de
     8B custa meio segundo e às vezes volta diferente.
     """
-    falante.enfileirar(sintetizador.sintetizar(texto))
+    for pedaco in sintetizador.sintetizar_em_pedacos(texto):
+        falante.enfileirar(pedaco)
     falante.aguardar_silencio()
 
 
@@ -457,11 +458,19 @@ def _responder(
     print(f"{AMBAR}  jarvis> {FIM}", end="", flush=True)
 
     def enfileirar(frase: str) -> None:
+        """Toca o primeiro pedaço sem esperar a frase inteira sintetizar.
+
+        `sintese` fecha na **primeira amostra**, não na frase pronta — é a
+        métrica que D6 orça em 300ms e que D22 mediu. Com a voz privada a
+        diferença é a distância entre 151ms e a frase inteira (RTF 2,9x: uma
+        fala de dois segundos levaria ~700ms).
+        """
         nonlocal enfileirou_audio
-        falante.enfileirar(sintetizador.sintetizar(frase))
-        if not enfileirou_audio:
-            cronometro.encerrar("sintese")
-            enfileirou_audio = True
+        for pedaco in sintetizador.sintetizar_em_pedacos(frase):
+            falante.enfileirar(pedaco)
+            if not enfileirou_audio:
+                cronometro.encerrar("sintese")
+                enfileirou_audio = True
 
     desfecho: Fim | None = None
 

@@ -14,6 +14,7 @@ Regras específicas ficam nos `CLAUDE.md` das subpastas — o Claude Code os car
 | Infra e deploy                  | `infra/CLAUDE.md`        |
 | Plano completo e justificativas | `docs/planejamento.md`   |
 | Direção de UI/UX                | `docs/ui-referencia.md`  |
+| Itens abertos fora do roadmap   | `docs/pendencias.md`     |
 
 ---
 

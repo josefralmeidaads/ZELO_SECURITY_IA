@@ -1,0 +1,25 @@
+# Fase 8 — voz privada (XTTS-v2). Ambiente SEPARADO de propósito.
+#
+# O coqui-tts arrasta transformers, librosa, numba e tensorboard. Misturá-los
+# com o venv das fases 1–7 arrisca o pipeline que já funciona por nada — a voz
+# pública não depende de uma linha disto.
+#
+#   python -m venv voice\.venv-xtts
+#   voice\.venv-xtts\Scripts\python.exe -m pip install -r voice/requirements-xtts.txt
+#
+# Pesos do XTTS-v2 (~1,9GB) baixam no primeiro uso em %LOCALAPPDATA%\tts\ e
+# exigem COQUI_TOS_AGREED=1 — o modelo é CPML, não comercial. Uso doméstico
+# está dentro; distribuição não.
+
+# CUDA 12.8 é o mínimo para Blackwell (RTX 5070, sm_120). O índice padrão do
+# PyPI entrega torch de CPU, que reprova o gate por motivo errado:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+torchaudio
+
+# `codec` traz o torchcodec, que o torch>=2.9 exige para IO de áudio.
+coqui-tts[codec]>=0.27.0
+
+# O coqui-tts 0.27 declara transformers>=4.57, mas a 5.x removeu
+# `isin_mps_friendly` e o import de XTTS quebra. Trava enquanto não corrigem.
+transformers<5

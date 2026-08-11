@@ -18,8 +18,15 @@ voice/
 │   ├── engines/   # implementações (piper, xtts, ...)
 │   └── voices/    # ⚠️ NUNCA versionado — ver abaixo
 ├── audio/         # captura, VAD, pré-processamento
+├── ponte_xtts.py  # a voz privada, em processo e venv próprios (D23)
+├── bancada_xtts.py# medição do gate de D6
 └── service/       # FastAPI expondo o pipeline
 ```
+
+**Dois ambientes Python, de propósito.** `voice/.venv` roda o pipeline;
+`voice/.venv-xtts` (`requirements-xtts.txt`) roda só a voz privada. O
+coqui-tts arrasta torch, transformers e numba e rebaixa o numpy — instalado
+junto, um `pip install` da voz privada poderia quebrar a pública. Ver D23.
 
 ---
 
@@ -49,8 +56,25 @@ O projeto usa **duas vozes**, escolhidas por variável de ambiente (`VOICE_PROFI
 
 1. **`voices/` está no `.gitignore`.** Pesos de modelo de voz e áudio de treino nunca entram no Git — nem em commit que "depois a gente remove", porque o histórico persiste.
 2. **`publica` é o padrão.** Se `VOICE_PROFILE` não estiver definida, o sistema usa a voz genérica. Nunca o contrário.
-3. **Nenhuma referência à voz privada fora de `tts/engines/`.** Nada de caminho hardcoded em script de demo, README ou exemplo.
-4. **O identificador da voz ativa é exposto pela API** e mostrado no painel, para não haver dúvida durante gravações.
+3. **Nenhuma referência à voz privada fora de `tts/engines/`.** Nada de caminho hardcoded em script de demo, README ou exemplo. O caminho do áudio de referência não existe em código nenhum — vem de `VOICE_REFERENCIA` no `.env` e só a ponte o recebe.
+4. **O identificador da voz ativa é exposto pela API** e mostrado no painel, para não haver dúvida durante gravações. Ele é o perfil (`piper:pt_BR-faber-medium`, `xtts:privada`), nunca o arquivo.
+
+### Como alternar
+
+Três linhas no `.env`, e `pnpm dev`:
+
+```
+VOICE_PROFILE=privada
+VOICE_REFERENCIA=./voice/tts/voices/referencia-privada.wav
+COQUI_TOS_AGREED=1
+```
+
+Voltar é `VOICE_PROFILE=publica`. Nada mais muda — o `pnpm dev` só sobe a
+ponte do XTTS quando o perfil pede, e recusa a subir dizendo o que falta.
+
+**Não existe botão no painel, e isso é decisão.** O painel mostra qual voz
+está ativa; trocar exige um ato deliberado fora dele. É o mesmo raciocínio do
+`planejamento.md:49`: o padrão inverso falha na primeira distração.
 
 ### Sobre o material de treino
 
@@ -87,6 +111,15 @@ Teste a persona com a voz `publica` antes de investir na clonagem — é comum j
 | LLM → primeira palavra da resposta | < 1,5s |
 | **TTS → primeira amostra de áudio** | **< 300ms** |
 | **Total percebido** | **< 2,9s** |
+
+Medido nesta máquina (D22, D23): Piper 56ms de mediana; XTTS-v2 152ms
+através da ponte, com `stream_chunk_size=10`. O padrão 20 do coqui dá 272ms e
+estoura no pior caso — não use.
+
+Isso só vale porque a síntese **transmite**: `sintetizar_em_pedacos` entrega o
+primeiro pedaço sem esperar a frase fechar. Quem sintetizar frase inteira
+antes de tocar paga o áudio todo dividido pelo RTF (2,9x no XTTS) e joga o
+orçamento fora.
 
 A execução no dispositivo fica **fora** do caminho crítico — o agente fala antes de a luz responder.
 

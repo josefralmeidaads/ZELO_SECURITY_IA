@@ -30,6 +30,7 @@ const CORES = {
   api: '\x1b[36m',
   web: '\x1b[35m',
   voz: '\x1b[33m',
+  vozp: '\x1b[34m',
   erro: '\x1b[31m',
   ok: '\x1b[32m',
   fraco: '\x1b[90m',
@@ -44,15 +45,29 @@ const PONTE_CASA = process.env['PONTE_CASA_URL'] ?? 'http://127.0.0.1:8787'
 const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
 const OLLAMA_MODELO = process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b'
 const VOZ = process.env['VOICE_MODELO_PUBLICO'] ?? 'pt_BR-faber-medium'
+const PONTE_VOZ = process.env['PONTE_VOZ_URL'] ?? 'http://127.0.0.1:8788'
+
+// voice/CLAUDE.md, inegociável 2: sem VOICE_PROFILE, a voz é a pública.
+const PERFIL_DE_VOZ = (process.env['VOICE_PROFILE'] ?? 'publica').toLowerCase()
+const VOZ_PRIVADA = PERFIL_DE_VOZ === 'privada'
+const REFERENCIA_PRIVADA = process.env['VOICE_REFERENCIA'] ?? ''
 
 const ehWindows = process.platform === 'win32'
-const PYTHON = join(
-  RAIZ,
-  'voice',
-  '.venv',
-  ehWindows ? 'Scripts' : 'bin',
-  ehWindows ? 'python.exe' : 'python',
-)
+
+function pythonDe(venv) {
+  return join(
+    RAIZ,
+    'voice',
+    venv,
+    ehWindows ? 'Scripts' : 'bin',
+    ehWindows ? 'python.exe' : 'python',
+  )
+}
+
+const PYTHON = pythonDe('.venv')
+// A voz privada vive noutro ambiente (D23): o coqui-tts arrasta torch e
+// rebaixa o numpy, e a voz pública não pode quebrar por causa dela.
+const PYTHON_XTTS = pythonDe('.venv-xtts')
 
 const filhos = []
 let encerrando = false
@@ -97,12 +112,38 @@ async function conferirPreRequisitos() {
     )
   }
 
+  // Cobrada mesmo com a voz privada ativa: ela é o caminho de volta quando a
+  // ponte não sobe, e descobrir que ela some do disco no meio de um problema
+  // é a pior hora possível.
   const modeloDeVoz = join(RAIZ, 'voice', 'tts', 'voices', `${VOZ}.onnx`)
   if (!existsSync(modeloDeVoz)) {
     morrer(
       `Voz "${VOZ}" não baixada.`,
       `python -m piper.download_voices ${VOZ} --download-dir voice/tts/voices`,
     )
+  }
+
+  if (VOZ_PRIVADA) {
+    if (!existsSync(PYTHON_XTTS)) {
+      morrer(
+        `VOICE_PROFILE=privada, mas o ambiente do XTTS não existe em ${PYTHON_XTTS}`,
+        'python -m venv voice/.venv-xtts && voice/.venv-xtts/Scripts/pip install -r voice/requirements-xtts.txt',
+      )
+    }
+    // O caminho não tem padrão em código de propósito (voice/CLAUDE.md,
+    // inegociável 3): nenhuma referência à voz privada fora de tts/engines/.
+    // Quem sabe onde ela está é o seu .env.
+    if (!REFERENCIA_PRIVADA) {
+      morrer(
+        'VOICE_PROFILE=privada, mas VOICE_REFERENCIA não aponta para nenhum áudio.',
+        'Defina VOICE_REFERENCIA no .env com o WAV de referência (3 a 10 min de fala limpa). Ou volte para VOICE_PROFILE=publica.',
+      )
+    }
+    if (!existsSync(REFERENCIA_PRIVADA)) {
+      morrer(
+        `VOICE_REFERENCIA aponta para um arquivo que não existe: ${REFERENCIA_PRIVADA}`,
+      )
+    }
   }
 
   let modelos
@@ -123,7 +164,11 @@ async function conferirPreRequisitos() {
     )
   }
 
-  log('ok', `Ollama no ar com ${OLLAMA_MODELO}, voz ${VOZ} presente.`)
+  log(
+    'ok',
+    `Ollama no ar com ${OLLAMA_MODELO}, voz ${VOZ} presente. ` +
+      `Perfil: ${PERFIL_DE_VOZ}.`,
+  )
 }
 
 // --- processos ------------------------------------------------------------
@@ -230,6 +275,21 @@ async function principal() {
   subir('web', 'pnpm', ['--filter', '@iron/web', 'dev'])
   await esperarResponder(WEB_URL, 'web')
   log('ok', `Painel no ar em ${WEB_URL}`)
+
+  // A ponte da voz privada antes do pipeline: ele pergunta a taxa de
+  // amostragem a ela para abrir a saída de áudio, e falha na largada se ela
+  // não estiver de pé. Carga a frio de ~11s, por isso a espera é generosa.
+  if (VOZ_PRIVADA) {
+    log('vozp', 'subindo a voz privada…')
+    subir('vozp', PYTHON_XTTS, [
+      '-u',
+      join('voice', 'ponte_xtts.py'),
+      '--referencia',
+      REFERENCIA_PRIVADA,
+    ])
+    await esperarResponder(`${PONTE_VOZ}/saude`, 'vozp', 120)
+    log('ok', `Voz privada no ar em ${PONTE_VOZ}`)
+  }
 
   // Por último: ele reporta a voz carregada para a API assim que sobe, e
   // precisa dela de pé para o painel mostrar a voz ativa em vez de "offline".

@@ -34,6 +34,7 @@ class Config:
     stt_idioma: str
     stt_device: str
     voz_modelo_publico: str
+    ponte_voz_url: str
     voz_saida: str | None
     voz_entrada: str | None
     api_url: str
@@ -71,6 +72,15 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         stt_device=env.get("STT_DEVICE", "cuda").strip(),
         voz_modelo_publico=env.get(
             "VOICE_MODELO_PUBLICO", "pt_BR-faber-medium"
+        ).strip(),
+        # Onde a ponte da voz privada atende. O caminho do áudio de referência
+        # NÃO passa por aqui de propósito (voice/CLAUDE.md, inegociável 3):
+        # quem o conhece é a ponte, que roda noutro processo e o recebe do
+        # `.env`. Este processo só sabe de uma URL local.
+        #
+        # D5 de novo: a ponte também só escuta em 127.0.0.1.
+        ponte_voz_url=env.get(
+            "PONTE_VOZ_URL", "http://127.0.0.1:8788"
         ).strip(),
         # Pedaço do nome do dispositivo de saída, ou índice. Vazio = padrão do
         # sistema. Por nome porque o índice muda quando algo conecta, e caixa
