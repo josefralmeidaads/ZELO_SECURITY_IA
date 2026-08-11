@@ -748,7 +748,16 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
         with (
             Microfone(entrada) as microfone,
-            Falante(sintetizador.taxa_de_amostragem, saida) as falante,
+            Falante(
+                sintetizador.taxa_de_amostragem,
+                saida,
+                # O Core reage à voz DELE também, não só à sua: o mesmo evento
+                # de nível serve para os dois lados, porque a pergunta é a
+                # mesma — quanta energia sonora está passando agora.
+                ao_nivel=lambda valor: cerebro.reportar(
+                    tipo="nivel", valor=round(valor, 3)
+                ),
+            ) as falante,
         ):
             _reportar_audio(cerebro, entrada, saida)
             # Sem isto, desconectar o aparelho deixaria `next(quadros)`

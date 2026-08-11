@@ -13,16 +13,17 @@ export {
 export { LeituraHud, PainelHud } from './hud/painel-hud.js'
 export { CampoDeBrasas } from './hud/particulas.js'
 export {
-  Reator,
+  Core,
   brasasDoEstado,
   rotuloDoEstado,
   type EstadoDoReator,
-} from './hud/reator.js'
+} from './hud/core.js'
 export {
   useAbaVisivel,
   useMovimentoReduzido,
   usePonteiroPreciso,
 } from './hud/use-movimento.js'
+export { useDigitacao } from './hud/use-digitacao.js'
 export { deslocamento, useParallax } from './hud/use-parallax.js'
 export {
   IndicadorDeEscuta,

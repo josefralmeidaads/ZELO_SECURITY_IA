@@ -20,8 +20,8 @@ import {
   LeituraHud,
   Legenda,
   LinhaDoTempo,
+  Core,
   PilulaDeAtividade,
-  Reator,
   brasasDoEstado,
   rotuloDoEstado,
   type EstadoDoReator,
@@ -160,11 +160,11 @@ export function App(): React.JSX.Element {
           {/* O anel exige contêiner quadrado e espaço para não colidir com o
               Core; abaixo de `xl` ele vira a barra logo abaixo. */}
           <AnelOrbital nos={nos} aoAbrir={abrir} className="xl:block hidden" />
-          <Reator
+          <Core
             estado={estado}
-            confianca={painel.confianca}
             nivel={painel.nivel}
-            tamanho="min(52vh, 520px)"
+            confianca={painel.confianca}
+            tamanho="min(60vh, 620px)"
             className="anima-entrar"
           />
         </div>

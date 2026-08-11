@@ -60,6 +60,13 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
+# === Referências de UI ===
+# Vídeos de referência para o desenho da interface. Ficam fora do Git: um deles
+# tem 199MB e o GitHub recusa acima de 100MB, e mesmo os menores incham o
+# histórico para sempre em troca de nada — o que o repositório precisa guardar
+# é o briefing que saiu deles, não o material bruto.
+UI/
+
 # === Ferramentas ===
 # Reinstalável: npx ui-ux-pro-max-cli init --ai claude
 .claude/skills/

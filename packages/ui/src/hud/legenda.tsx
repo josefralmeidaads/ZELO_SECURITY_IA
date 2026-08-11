@@ -1,5 +1,6 @@
 import { cn } from '../cn.js'
-import type { EstadoDoReator } from './reator.js'
+import type { EstadoDoReator } from './core.js'
+import { useDigitacao } from './use-digitacao.js'
 import { useMovimentoReduzido } from './use-movimento.js'
 
 /**
@@ -67,10 +68,12 @@ function Reticencias(): React.JSX.Element {
 /**
  * O que ele ouviu e o que ele está dizendo, abaixo do Core.
  *
- * **A fala aparece frase a frase, entrando desfocada e ganhando nitidez** — o
- * efeito do vídeo. A sincronia é real: cada frase chega do pipeline no
+ * **A frase em curso é digitada, caractere a caractere**, no ritmo aproximado
+ * da voz. A sincronia entre frases é real: cada uma chega do pipeline no
  * instante em que ele a enfileira para o Piper, que é a mesma fronteira que
- * decide o que sai pelo alto-falante.
+ * decide o que sai pelo alto-falante. Dentro da frase, a digitação é uma
+ * aproximação honesta — não temos o tempo de cada palavra, e fingir que temos
+ * seria a interface inventando precisão.
  *
  * A frase mais recente é a que está sendo dita: fica nítida e clara. As
  * anteriores recuam — permanecem legíveis, mas param de disputar atenção.
@@ -93,23 +96,18 @@ export function Legenda({
 
   return (
     <div className={cn('max-w-2xl text-center', className)}>
-      {ouviu !== undefined && (
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          “{ouviu}”
-        </p>
-      )}
+      {ouviu !== undefined && <Perguntado texto={ouviu} />}
 
       {frases.map((frase, posicao) => {
         const atual = posicao === frases.length - 1
+        if (atual) return <Dizendo key={`atual-${String(posicao)}`} texto={frase} />
+
         return (
           <p
             key={`${String(posicao)}-${frase.slice(0, 24)}`}
-            className={cn(
-              'ease-out mt-2 text-base transition-all duration-500',
-              atual ? 'text-foreground' : 'text-muted-foreground',
-            )}
+            className="ease-out mt-2 text-base text-muted-foreground transition-all duration-500"
             style={
-              reduzido || atual
+              reduzido
                 ? undefined
                 : // As anteriores recuam de leve; nunca somem. Texto que sai da
                   // tela enquanto ele fala tira o contexto de quem chegou agora.
@@ -121,5 +119,47 @@ export function Legenda({
         )
       })}
     </div>
+  )
+}
+
+/** O que você disse, digitado de volta com o cursor piscando. */
+function Perguntado({ texto }: { texto: string }): React.JSX.Element {
+  const escrito = useDigitacao(texto)
+  const terminou = escrito.length >= texto.length
+
+  return (
+    <p className="text-sm text-muted-foreground" aria-live="polite">
+      “{escrito}”
+      {!terminou && <Cursor />}
+    </p>
+  )
+}
+
+/** A frase que ele está dizendo agora. */
+function Dizendo({ texto }: { texto: string }): React.JSX.Element {
+  const escrito = useDigitacao(texto)
+  const terminou = escrito.length >= texto.length
+
+  return (
+    <p className="mt-2 text-base text-foreground" aria-live="polite">
+      {escrito}
+      {!terminou && <Cursor />}
+    </p>
+  )
+}
+
+/**
+ * O traço que pisca no fim do que está sendo escrito.
+ *
+ * Some quando a frase termina: cursor parado no fim de um texto pronto sugere
+ * que ainda vem mais, e o usuário espera por nada.
+ */
+function Cursor(): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] bg-accent"
+      style={{ animation: 'hud-cintilar 1s steps(2, end) infinite' }}
+    />
   )
 }

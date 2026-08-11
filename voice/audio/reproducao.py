@@ -11,9 +11,18 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections.abc import Callable
 from types import TracebackType
 
 import numpy as np
+
+# Acima disto o Core satura. O Piper entrega int16 com picos perto do máximo,
+# e saturar no máximo real deixaria a bolha quase parada na fala normal.
+NIVEL_MAXIMO_DA_FALA = 9000.0
+
+# Mesmo compasso do nível do microfone: mais que isso é evento demais para
+# mover os mesmos pixels.
+INTERVALO_DE_NIVEL_S = 0.12
 
 # Folga além da latência do stream, para o jitter do Bluetooth.
 #
@@ -128,7 +137,12 @@ def achar_saida(procurado: str | None) -> tuple[int | None, str | None]:
 class Falante:
     """Fila de reprodução. Use como context manager."""
 
-    def __init__(self, taxa_de_amostragem: int, dispositivo: int | None = None) -> None:
+    def __init__(
+        self,
+        taxa_de_amostragem: int,
+        dispositivo: int | None = None,
+        ao_nivel: Callable[[float], None] | None = None,
+    ) -> None:
         try:
             import sounddevice
         except ImportError as erro:  # pragma: no cover
@@ -142,6 +156,12 @@ class Falante:
         self._fila: queue.Queue[np.ndarray | None] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._stream = None
+        # Chamado com o nível do bloco que **acabou de ir para o alto-falante**.
+        # Medir aqui e não na síntese importa: a síntese roda muito à frente da
+        # reprodução, e um Core reagindo ao que ainda não se ouve não está
+        # refletindo a fala — está adiantando-a.
+        self._ao_nivel = ao_nivel
+        self._ultimo_aviso = 0.0
 
     def __enter__(self) -> Falante:
         try:
@@ -211,6 +231,32 @@ class Falante:
                 return
             try:
                 if self._stream is not None:
+                    self._avisar_nivel(item)
                     self._stream.write(item.reshape(-1, 1))
             finally:
                 self._fila.task_done()
+
+    def _avisar_nivel(self, bloco: np.ndarray) -> None:
+        """Reporta a energia do bloco, no ritmo em que o Core consegue usar.
+
+        `write` bloqueia até o bloco caber no buffer, então este laço já anda
+        no compasso do áudio — mas um pedaço do Piper pode ter poucos
+        milissegundos, e avisar em cada um seria dezenas de eventos por
+        segundo para mover a mesma bolha.
+
+        Nunca deixa uma falha aqui derrubar a reprodução: o Core é
+        conveniência, ouvir a resposta é a função.
+        """
+        if self._ao_nivel is None or bloco.size == 0:
+            return
+
+        agora = time.monotonic()
+        if agora - self._ultimo_aviso < INTERVALO_DE_NIVEL_S:
+            return
+        self._ultimo_aviso = agora
+
+        try:
+            rms = float(np.sqrt(np.mean(bloco.astype(np.float32) ** 2)))
+            self._ao_nivel(min(1.0, rms / NIVEL_MAXIMO_DA_FALA))
+        except Exception:  # noqa: BLE001 — ver docstring
+            pass
