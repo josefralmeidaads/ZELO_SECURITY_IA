@@ -57,45 +57,71 @@ class AltoFalanteIndisponivel(RuntimeError):
     """Nenhum dispositivo de saída utilizável."""
 
 
-def achar_dispositivo(procurado: str | None, entrada: bool) -> int | None:
+def achar_dispositivo(
+    procurado: str | None, entrada: bool
+) -> tuple[int | None, str | None]:
     """Resolve um pedaço do nome do dispositivo no índice dele.
+
+    Devolve `(indice, aviso)`. `indice` `None` significa **usar o padrão do
+    Windows** — o dispositivo que o sistema já considera o atual.
 
     Por nome e não por índice porque o índice do sounddevice muda quando
     qualquer dispositivo conecta ou desconecta — e caixa Bluetooth desconecta
     o tempo todo. `AL-007 Stereo` continua valendo amanhã; `[5]` não.
+
+    **Nome configurado que sumiu não derruba o agente.** Trocar a caixa pelo
+    fone é rotina; o `VOICE_SAIDA` de ontem não vale hoje, e abortar o boot por
+    isso transformava uma troca de fone em pipeline inteiro fora do ar. Cai no
+    padrão do sistema e **avisa** — silêncio aqui esconderia que o agente está
+    falando na caixa errada.
 
     **Prefira o perfil Stereo (A2DP) ao Hands-Free (HFP)** na saída. O
     Hands-Free tem 1 canal a 16kHz e, pior, assume também o microfone — o mic
     USB deixa de ser usado e a captura piora sem aviso nenhum.
     """
     if not procurado:
-        return None
+        return None, None
 
     import sounddevice
 
     alvo = procurado.strip().lower()
-    if alvo.isdigit():
-        return int(alvo)
-
     campo = "max_input_channels" if entrada else "max_output_channels"
+    lado = "entrada" if entrada else "saída"
+
+    if alvo.isdigit():
+        indice = int(alvo)
+        try:
+            dispositivo = sounddevice.query_devices(indice)
+        except Exception:
+            return None, (
+                f"Não existe dispositivo de índice {indice}. "
+                f"Usando a {lado} padrão do Windows."
+            )
+        if dispositivo[campo] <= 0:
+            return None, (
+                f"O dispositivo [{indice}] não tem canal de {lado}. "
+                f"Usando a {lado} padrão do Windows."
+            )
+        return indice, None
+
     for indice, dispositivo in enumerate(sounddevice.query_devices()):
         if dispositivo[campo] <= 0:
             continue
         if alvo in str(dispositivo["name"]).lower():
-            return indice
+            return indice, None
 
-    lado = "entrada" if entrada else "saída"
-    raise AltoFalanteIndisponivel(
-        f'Nenhum dispositivo de {lado} com "{procurado}" no nome.\n'
-        "Veja os disponíveis: python -m voice.audio.listar"
+    return None, (
+        f'Nenhum dispositivo de {lado} com "{procurado}" no nome. '
+        f"Usando a {lado} padrão do Windows.\n"
+        "  Para escolher: python -m voice.audio.listar --escolher"
     )
 
 
-def achar_entrada(procurado: str | None) -> int | None:
+def achar_entrada(procurado: str | None) -> tuple[int | None, str | None]:
     return achar_dispositivo(procurado, entrada=True)
 
 
-def achar_saida(procurado: str | None) -> int | None:
+def achar_saida(procurado: str | None) -> tuple[int | None, str | None]:
     return achar_dispositivo(procurado, entrada=False)
 
 

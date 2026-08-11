@@ -530,11 +530,13 @@ def dizer(config: Config, texto: str) -> int:
     print(f"{CINZA}orquestrador em {config.api_url}{FIM}\n")
     print(f'  "{NEGRITO}{texto}{FIM}"')
 
+    saida, aviso = achar_saida(config.voz_saida)
+    if aviso is not None:
+        print(f"{AMBAR}{aviso}{FIM}")
+
     cronometro = Cronometro()
     try:
-        with Falante(
-        sintetizador.taxa_de_amostragem, achar_saida(config.voz_saida)
-    ) as falante:
+        with Falante(sintetizador.taxa_de_amostragem, saida) as falante:
             desfecho = _responder(Cerebro(config.api_url), sintetizador,
                                   falante, cronometro, texto, None)
             falante.aguardar_silencio()
@@ -587,18 +589,21 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
         print(f"\n{VERMELHO}{erro}{FIM}\n")
         return 1
 
-    try:
-        saida = achar_saida(config.voz_saida)
-        # `--dispositivo` ganha do `.env`: é a forma de testar outro microfone
-        # sem editar configuração, igual a variável de shell vencer o arquivo.
-        entrada = (
-            dispositivo
-            if dispositivo is not None
-            else achar_entrada(config.voz_entrada)
-        )
-    except AltoFalanteIndisponivel as erro:
-        print(f"\n{VERMELHO}{erro}{FIM}\n")
-        return 1
+    # Dispositivo configurado que sumiu vira aviso, não fim de execução: trocar
+    # a caixa pelo fone é rotina, e derrubar o pipeline por isso já custou uma
+    # sessão inteira. Quem some cai no padrão do Windows.
+    saida, aviso_de_saida = achar_saida(config.voz_saida)
+    if aviso_de_saida is not None:
+        print(f"{AMBAR}{aviso_de_saida}{FIM}")
+
+    # `--dispositivo` ganha do `.env`: é a forma de testar outro microfone
+    # sem editar configuração, igual a variável de shell vencer o arquivo.
+    if dispositivo is not None:
+        entrada = dispositivo
+    else:
+        entrada, aviso_de_entrada = achar_entrada(config.voz_entrada)
+        if aviso_de_entrada is not None:
+            print(f"{AMBAR}{aviso_de_entrada}{FIM}")
 
     cerebro = Cerebro(config.api_url)
     fim_da_fala = DetectorDeFim()
