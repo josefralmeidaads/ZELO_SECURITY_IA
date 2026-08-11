@@ -407,6 +407,28 @@ _Fase 9, decidida em 2026-08-11 depois que o celular virou entrada e saída de �
 
 ---
 
+## D28 — Desligar o computador entra com três travas, ou não entra
+
+_Pedido do Jose em 2026-08-11, logo depois de D20 funcionar._
+
+**Contexto.** D20 abriu a porta para o agente agir no computador sob lista de permissão. Desligar a máquina é a próxima coisa que se pede — e é de outra natureza: abrir o programa errado é irritante, desligar o computador errado apaga o trabalho de alguém.
+
+**Decisão.** Entra, com três travas que não são negociáveis nem opcionais.
+
+1. **Desligada por padrão.** Sem `DESLIGAR_PERMITIDO=true` no `.env`, o agente recusa. Mesmo ato deliberado fora da aplicação que D20 exige, e pelo mesmo motivo.
+2. **Confirmação num segundo turno, que expira em 45 segundos.** O invariante 3 de `Sessao` já dizia: "comandos destrutivos nunca herdam confirmação de turno anterior". Aqui a confirmação **é** o turno seguinte, e "confirmar" dito sobre outro assunto não desliga nada — o caso de uso checa se havia pedido pendente.
+3. **Vinte segundos de contagem, com cancelamento falado.** Uma trava que só existe antes do comando não protege de quem confirmou por engano. O tempo também é o que o agente leva para dizer que vai desligar — que é como o usuário fica sabendo que ainda dá para voltar atrás.
+
+**Por quê o casamento é exato aqui, e tolerante nos aplicativos.**
+
+D20 ganhou tolerância a uma letra por palavra depois de três pedidos perdidos por "bloco de nota". Aqui não. Lá, errar por uma letra custava um pedido perdido; aqui, **acertar por uma letra a mais custaria a máquina desligando sozinha**. Os dois erros não têm o mesmo preço, então não merecem o mesmo critério.
+
+Pelo mesmo raciocínio, o verbo sozinho não vale: "desligue" é ordem de apagar luz, e a expressão precisa nomear o alvo.
+
+**Muda.** `DesligamentoPedido` em `intencao.ts`, `desligar`/`cancelarDesligamento`/`podeDesligar` na port, `DESLIGAR_PERMITIDO` no ambiente, e a janela de confirmação no `ProcessarEnunciado`.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

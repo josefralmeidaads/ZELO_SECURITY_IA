@@ -84,6 +84,24 @@ export interface DependenciasDeProcessamento {
  * luz da sala está acesa" sem que existisse lâmpada. Interceptar aqui é o que
  * torna a resposta verdadeira.
  */
+/**
+ * Quanto tempo o "desligue o computador" fica esperando confirmação.
+ *
+ * Curto porque a confirmação vem no turno seguinte, na mesma conversa. Longo o
+ * bastante para o agente terminar de perguntar e o usuário responder sem
+ * pressa.
+ */
+const JANELA_DE_CONFIRMACAO_MS = 45_000
+
+/**
+ * A contagem antes do apagão.
+ *
+ * Não é enfeite: é a última chance de cancelar depois de já ter confirmado, e
+ * é tempo suficiente para o agente terminar de dizer a frase — que é como o
+ * usuário fica sabendo que ainda dá para voltar atrás.
+ */
+const SEGUNDOS_ATE_DESLIGAR = 20
+
 export class ProcessarEnunciado {
   /**
    * Onde o ditado está escrevendo agora, por sessão.
@@ -93,6 +111,16 @@ export class ProcessarEnunciado {
    * numa janela que já não existe.
    */
   readonly #ditando = new Map<string, Aplicativo>()
+
+  /**
+   * Quem pediu para desligar e ainda não confirmou, e quando pediu.
+   *
+   * `Sessao`, invariante 3 (`apps/api/CLAUDE.md`): "comandos destrutivos nunca
+   * herdam confirmação de turno anterior". Aqui a confirmação **é** o turno
+   * seguinte — então ela expira, e um "confirmar" dito dez minutos depois
+   * sobre outro assunto não desliga a máquina.
+   */
+  readonly #desligamentoPendente = new Map<string, number>()
 
   constructor(private readonly deps: DependenciasDeProcessamento) {}
 
@@ -164,6 +192,57 @@ export class ProcessarEnunciado {
       // Quem abre é o painel, ao receber o evento; aqui só se confirma em voz.
       // A confirmação é curta de propósito: o usuário já está olhando a tela.
       const texto = `Abrindo ${NOME_DO_PAINEL[intencao.painel]}, senhor.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    if (intencao.tipo === 'desligar') {
+      const computador = this.deps.computador
+      const agora = this.deps.relogio.agora().getTime()
+
+      if (intencao.cancelar) {
+        this.#desligamentoPendente.delete(sessaoId)
+        await computador?.cancelarDesligamento()
+        const texto = 'Desligamento cancelado, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('sucesso')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      if (computador === undefined || !computador.podeDesligar) {
+        const texto = 'Não tenho permissão para desligar o computador, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      if (!intencao.confirmado) {
+        this.#desligamentoPendente.set(sessaoId, agora)
+        const texto = `Desligar o computador, senhor? Diga "confirmar" para eu prosseguir.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('sucesso')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      const pedidoEm = this.#desligamentoPendente.get(sessaoId)
+      this.#desligamentoPendente.delete(sessaoId)
+      if (
+        pedidoEm === undefined ||
+        agora - pedidoEm > JANELA_DE_CONFIRMACAO_MS
+      ) {
+        // "Confirmar" sem nada pendente é conversa, não ordem. Tratar como
+        // ordem faria a palavra virar um gatilho solto de desligamento.
+        const texto = 'Não há nada para confirmar, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      await computador.desligar(SEGUNDOS_ATE_DESLIGAR)
+      const texto =
+        `Desligando em vinte segundos, senhor. Diga "cancele o desligamento" ` +
+        `se mudar de ideia.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }

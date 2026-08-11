@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 
 import {
+  DesligarNaoPermitido,
   ProgramaEsperandoSalvar,
   ProgramaNaoAbriu,
   type ControladorDoComputador,
@@ -23,7 +24,11 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
   readonly #executaveis = new Map<string, string>()
   readonly #aplicativos: Aplicativo[] = []
 
-  constructor(declaracao: string) {
+  readonly #podeDesligar: boolean
+
+  constructor(declaracao: string, podeDesligar = false) {
+    this.#podeDesligar = podeDesligar
+
     for (const [nomes, executavel] of interpretar(declaracao)) {
       // O primeiro nome é o que o agente fala; os outros são apelidos, para o
       // reconhecimento de fala ter mais de uma forma de acertar. Todos apontam
@@ -43,8 +48,43 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
     }
   }
 
+  get podeDesligar(): boolean {
+    return this.#podeDesligar
+  }
+
   permitidos(): readonly Aplicativo[] {
     return this.#aplicativos
+  }
+
+  async desligar(segundos: number): Promise<void> {
+    // A checagem vive aqui além do domínio de propósito: é a última porta
+    // antes do comando, e uma barreira que só existe num lugar é uma barreira
+    // que alguém remove sem perceber ao refatorar o outro.
+    if (!this.#podeDesligar) throw new DesligarNaoPermitido()
+
+    // `/t` dá a janela de cancelamento; `/c` põe o motivo no aviso do Windows,
+    // para quem estiver na frente da tela saber de onde aquilo veio.
+    await executar(
+      'shutdown',
+      [
+        '/s',
+        '/t',
+        String(Math.max(0, Math.floor(segundos))),
+        '/c',
+        'Desligamento pedido ao JARVIS',
+      ],
+      'o computador',
+    )
+  }
+
+  async cancelarDesligamento(): Promise<void> {
+    // `/a` sai com erro quando não há contagem para abortar — e isso não é
+    // falha: quem pediu para cancelar quer o mesmo estado final nos dois casos.
+    try {
+      await executar('shutdown', ['/a'], 'o computador')
+    } catch {
+      // Nada em contagem. O desfecho é o desejado.
+    }
   }
 
   async abrir(app: Aplicativo): Promise<void> {

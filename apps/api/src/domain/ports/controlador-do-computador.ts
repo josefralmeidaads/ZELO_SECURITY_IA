@@ -38,6 +38,22 @@ export interface ControladorDoComputador {
    * notas é a diferença entre uma anotação e um comando executado.
    */
   digitar(aplicativo: Aplicativo, texto: string): Promise<void>
+
+  /**
+   * Desliga a máquina depois de `segundos`.
+   *
+   * Com atraso e não na hora: o agente ainda precisa terminar de dizer que vai
+   * desligar, e a janela entre a frase e o apagão é a última chance de mandar
+   * cancelar. Uma trava que só existe antes do comando não protege de quem
+   * confirmou por engano.
+   */
+  desligar(segundos: number): Promise<void>
+
+  /** Aborta um desligamento em contagem. */
+  cancelarDesligamento(): Promise<void>
+
+  /** Se a configuração autorizou desligar. Falso é o padrão. */
+  get podeDesligar(): boolean
 }
 
 /**
@@ -59,5 +75,13 @@ export class ProgramaNaoAbriu extends Error {
   constructor(nome: string, causa?: unknown) {
     super(`Não consegui abrir ${nome}.`, { cause: causa })
     this.name = 'ProgramaNaoAbriu'
+  }
+}
+
+/** `DESLIGAR_PERMITIDO` não foi ligado no `.env`. Padrão do sistema. */
+export class DesligarNaoPermitido extends Error {
+  constructor() {
+    super('Não tenho permissão para desligar o computador.')
+    this.name = 'DesligarNaoPermitido'
   }
 }

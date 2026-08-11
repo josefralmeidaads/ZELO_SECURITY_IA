@@ -126,6 +126,7 @@ async function principal(): Promise<void> {
       registrarFato,
       computador: new ControladorDoComputadorPermitido(
         ambiente.PROGRAMAS_PERMITIDOS,
+        ambiente.DESLIGAR_PERMITIDO,
       ),
       escuta: avisoDeEscuta,
       relogio,

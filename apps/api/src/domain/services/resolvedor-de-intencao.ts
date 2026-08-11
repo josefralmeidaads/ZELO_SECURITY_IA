@@ -10,6 +10,7 @@ import type { Enunciado } from '../value-objects/enunciado.js'
 import type { Aplicativo } from '../value-objects/aplicativo.js'
 import { interpretarConta } from './interpretar-conta.js'
 import type {
+  DesligamentoPedido,
   DitadoPedido,
   FatoDitado,
   HoraPedida,
@@ -136,6 +137,47 @@ const PEDIDOS_DE_DATA: readonly string[] = [
  * com o navegador fora da lista iria para o LLM, e o LLM responderia "pronto,
  * abri" -- que e exatamente a mentira que originou a decisao.
  */
+/**
+ * "Desligue o computador" — a unica ordem cujo erro nao tem desfazer.
+ *
+ * Casa por expressao inteira e exige o **alvo**: "desligue" sozinho e ordem de
+ * apagar luz, e desligar a maquina por causa de um verbo solto seria o pior
+ * falso positivo que este agente poderia ter.
+ */
+const PEDIDOS_DE_DESLIGAR: readonly string[] = [
+  'desligue o computador',
+  'desliga o computador',
+  'desligar o computador',
+  'desligue a maquina',
+  'desliga a maquina',
+  'desligue o pc',
+  'desliga o pc',
+  'encerre o computador',
+]
+
+/** A confirmacao do segundo turno. Curta, porque e dita sob pressao. */
+const CONFIRMACOES: readonly string[] = [
+  'confirmar',
+  'confirmo',
+  'confirmado',
+  'pode desligar',
+  'pode sim',
+  'sim pode desligar',
+  'desligue sim',
+  'isso mesmo',
+]
+
+const CANCELAMENTOS: readonly string[] = [
+  'cancele o desligamento',
+  'cancela o desligamento',
+  'cancelar o desligamento',
+  'nao desligue',
+  'nao desliga',
+  'cancele',
+  'cancela',
+  'para tudo',
+]
+
 const VERBOS_DE_FECHAR: readonly string[] = [
   'feche',
   'fecha',
@@ -327,6 +369,12 @@ export class ResolvedorDeIntencao {
     // nada, e seguiria para o LLM — que responderia que abriu.
     // Ditado antes de programa: "escreva no bloco de notas" tem o nome de um
     // aplicativo dentro, e sem esta ordem viraria pedido de abrir.
+    // Antes de tudo: e a unica ordem cujo erro nao tem desfazer, e qualquer
+    // outra regra que a interceptasse antes seria uma chance a mais de o
+    // pedido virar outra coisa.
+    const desligamento = this.desligamentoPedido(texto)
+    if (desligamento !== undefined) return desligamento
+
     const ditado = this.ditadoPedido(texto, aplicativos)
     if (ditado !== undefined) return ditado
 
@@ -552,6 +600,29 @@ export class ResolvedorDeIntencao {
    * que o reconhecimento esteja ruim, e uma ordem de parar que falha por
    * exigência de precisão é a pior de todas.
    */
+  /**
+   * "Desligue o computador", a confirmacao dele, e o cancelamento.
+   *
+   * O casamento e **exato**, sem a tolerancia a uma letra que os aplicativos
+   * usam. La, errar por uma letra custava um pedido perdido; aqui, acertar por
+   * uma letra a mais custaria a maquina desligando sozinha. Os dois erros nao
+   * tem o mesmo preco, entao nao merecem o mesmo criterio.
+   */
+  private desligamentoPedido(texto: string): DesligamentoPedido | undefined {
+    if (CANCELAMENTOS.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'desligar', confirmado: false, cancelar: true }
+    }
+    if (PEDIDOS_DE_DESLIGAR.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'desligar', confirmado: false, cancelar: false }
+    }
+    // A confirmacao so vale como intencao propria; quem decide se havia algo a
+    // confirmar e o caso de uso, que tem o pedido pendente em maos.
+    if (CONFIRMACOES.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'desligar', confirmado: true, cancelar: false }
+    }
+    return undefined
+  }
+
   private ditadoPedido(
     texto: string,
     aplicativos: readonly Aplicativo[],

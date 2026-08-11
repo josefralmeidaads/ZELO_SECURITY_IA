@@ -27,6 +27,17 @@ const EsquemaAmbiente = z.object({
    */
   PROGRAMAS_PERMITIDOS: z.string().default(''),
   /**
+   * Se o agente pode desligar o computador por voz.
+   *
+   * **Falso é o padrão**, e é a trava mais importante das três: é a única ação
+   * cujo erro não tem desfazer — um trabalho aberto some junto. O wake word
+   * tem falso positivo medido neste projeto e o STT confunde palavras.
+   */
+  DESLIGAR_PERMITIDO: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((valor) => valor === 'true'),
+  /**
    * Se requisição vinda da própria máquina dispensa o token.
    *
    * `true` por padrão, e é o certo no uso normal: o pipeline de voz e o

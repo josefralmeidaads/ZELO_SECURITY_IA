@@ -26,6 +26,7 @@ export type Intencao =
   | ProgramaPedido
   | ContaPedida
   | DitadoPedido
+  | DesligamentoPedido
   | Conversa
 
 /**
@@ -152,6 +153,34 @@ export interface ContaPedida {
  * D20: teclado sintético é entrada de código por voz, e a janela em foco pode
  * não ser a que o usuário acha que é.
  */
+/**
+ * "Desligue o computador" — e ele desliga, em dois passos.
+ *
+ * A ação mais destrutiva que este agente sabe fazer, e a única cujo erro não
+ * tem desfazer: um trabalho aberto some junto. O wake word tem falso positivo
+ * **medido** neste projeto e o STT confunde palavras; nenhum dos dois é bom o
+ * bastante para ser a única barreira entre um ruído e o fim do expediente.
+ *
+ * Por isso três travas, e nenhuma delas é opcional:
+ *
+ * 1. **Desligada por padrão.** Sem `DESLIGAR_PERMITIDO=true` no `.env`, o
+ *    agente recusa — mesmo ato deliberado fora da aplicação que D20 exige para
+ *    abrir programa.
+ * 2. **Confirmação num segundo turno.** O `Sessao` do `apps/api/CLAUDE.md` já
+ *    diz: "comandos destrutivos nunca herdam confirmação de turno anterior".
+ *    Aqui a confirmação é o turno anterior, e ela expira.
+ * 3. **Contagem regressiva com cancelamento.** O Windows desliga depois de um
+ *    tempo, e "cancele o desligamento" aborta. Uma trava que só existe antes
+ *    do comando não protege de quem confirmou por engano.
+ */
+export interface DesligamentoPedido {
+  readonly tipo: 'desligar'
+  /** `true` = é a confirmação, não o pedido. */
+  readonly confirmado: boolean
+  /** "cancele o desligamento" — aborta a contagem em andamento. */
+  readonly cancelar: boolean
+}
+
 export interface DitadoPedido {
   readonly tipo: 'ditado'
   readonly ligado: boolean
