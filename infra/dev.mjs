@@ -39,8 +39,17 @@ const CORES = {
 
 const API_HOST = process.env['API_HOST'] ?? '127.0.0.1'
 const API_PORT = Number(process.env['API_PORT'] ?? 3333)
-const API_URL = `http://${API_HOST}:${API_PORT}`
-const WEB_URL = 'http://127.0.0.1:5173'
+
+// `0.0.0.0` é endereço de escuta, não de destino: dá para servir nele, mas
+// conectar nele é comportamento indefinido — no Windows funciona por acaso, e
+// falhar aqui pararia o boot inteiro esperando uma saúde que nunca responde.
+// Para falar com a própria API, sempre loopback.
+const API_LOCAL = ['0.0.0.0', '::'].includes(API_HOST) ? '127.0.0.1' : API_HOST
+const API_URL = `http://${API_LOCAL}:${API_PORT}`
+
+const WEB_HOST = process.env['VITE_HOST'] ?? '127.0.0.1'
+const WEB_LOCAL = ['0.0.0.0', '::'].includes(WEB_HOST) ? '127.0.0.1' : WEB_HOST
+const WEB_URL = `http://${WEB_LOCAL}:5173`
 const PONTE_CASA = process.env['PONTE_CASA_URL'] ?? 'http://127.0.0.1:8787'
 const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
 const OLLAMA_MODELO = process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b'
@@ -169,6 +178,16 @@ async function conferirPreRequisitos() {
     `Ollama no ar com ${OLLAMA_MODELO}, voz ${VOZ} presente. ` +
       `Perfil: ${PERFIL_DE_VOZ}.`,
   )
+
+  // A API exposta cobra token de tudo que vem de fora. Sem `VITE_API_TOKEN`, o
+  // painel abre no celular e leva 401 em toda chamada — um sintoma que parece
+  // rede quebrada e é configuração pela metade.
+  if (API_HOST !== API_LOCAL && (process.env['VITE_API_TOKEN'] ?? '') === '') {
+    morrer(
+      'API_HOST expõe a API na rede, mas VITE_API_TOKEN não foi definido.',
+      'O painel levaria 401 em toda chamada. Defina VITE_API_TOKEN com o mesmo valor de API_TOKEN no .env.',
+    )
+  }
 }
 
 // --- processos ------------------------------------------------------------
@@ -275,6 +294,12 @@ async function principal() {
   subir('web', 'pnpm', ['--filter', '@iron/web', 'dev'])
   await esperarResponder(WEB_URL, 'web')
   log('ok', `Painel no ar em ${WEB_URL}`)
+  if (WEB_HOST !== WEB_LOCAL) {
+    log(
+      'ok',
+      `Painel também na rede — abra http://<ip-desta-maquina>:5173 no celular.`,
+    )
+  }
 
   // A ponte da voz privada antes do pipeline: ele pergunta a taxa de
   // amostragem a ela para abrir a saída de áudio, e falha na largada se ela
