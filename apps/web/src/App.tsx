@@ -1,190 +1,331 @@
 /**
- * Painel do IRON_MAN_IA — fase 5.
+ * Painel do IRON_MAN_IA — o Core é a interface.
  *
- * apps/web/CLAUDE.md: "O agente é operado por voz. O painel existe para o que
- * voz faz mal." Daí a escolha do que existe aqui: linha do tempo (depuração),
- * escuta (feedback), badge de voz (salvaguarda) e diagnóstico (latência).
+ * Direção visual: `docs/briefing-ui-jarvis.md`. Em repouso a tela é cabeçalho
+ * + Core e mais nada; linha do tempo, diagnóstico, áudio, frases, memória e
+ * latência vivem em **camadas sobrepostas**, abertas por nó orbital, por
+ * tecla, e — quando o resolvedor conhecer a intenção — por voz.
  *
- * Não há campo de comando: o painel não é uma segunda interface de comando.
+ * `apps/web/CLAUDE.md` continua valendo inteiro: "o agente é operado por voz,
+ * o painel existe para o que voz faz mal". **Não há campo de comando.**
  */
 import {
+  AmbienteHud,
   BadgeDeVoz,
   BarraDeEtapas,
+  AnelOrbital,
+  BarraOrbital,
+  Camada,
   DialogoDeAutorizacao,
-  IndicadorDeEscuta,
+  LeituraHud,
   LinhaDoTempo,
+  Reator,
+  brasasDoEstado,
+  type EstadoDoReator,
+  type NoOrbital,
 } from '@iron/ui'
+import { useCallback, useEffect, useState } from 'react'
 
 import { Audio } from './Audio.js'
 import { Memoria } from './Memoria.js'
 import { Rotinas } from './Rotinas.js'
 import { usePainel } from './use-painel.js'
 
+type NomeDeCamada =
+  'historico' | 'diagnostico' | 'latencia' | 'audio' | 'frases' | 'memoria'
+
+const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
+  [
+    { id: 'historico', rotulo: 'histórico', atalho: '1' },
+    { id: 'diagnostico', rotulo: 'diagnóstico', atalho: '2' },
+    { id: 'latencia', rotulo: 'latência', atalho: '3' },
+    { id: 'audio', rotulo: 'áudio', atalho: '4' },
+    { id: 'frases', rotulo: 'frases', atalho: '5' },
+    { id: 'memoria', rotulo: 'memória', atalho: '6' },
+  ]
+
 export function App(): React.JSX.Element {
   const painel = usePainel()
   const diagnostico = painel.diagnostico
+  const [camada, setCamada] = useState<NomeDeCamada | undefined>()
+
+  // O Core conhece cinco estados; o pipeline reporta três. `pensando` e
+  // `falando` entram quando o pipeline os reportar — o mapa já os aceita, em
+  // vez de nascer com um `else` que engole o caso novo.
+  const estado: EstadoDoReator = painel.escuta
+
+  /**
+   * Abre uma camada pelo nome.
+   *
+   * Exposto como função e não só como `onClick` porque é este o ponto em que
+   * o comando de voz vai entrar: "abra o histórico" resolve para uma intenção
+   * e chama isto. A UI já nasce com o gancho em vez de precisar ser desmontada
+   * depois para ganhá-lo.
+   */
+  const abrirCamada = useCallback((nome: NomeDeCamada) => {
+    setCamada(nome)
+  }, [])
+
+  const fechar = useCallback(() => {
+    setCamada(undefined)
+  }, [])
+
+  /**
+   * Ponte entre o `id: string` dos nós e o nome tipado da camada.
+   *
+   * Valida em vez de fazer `as`: um id que não existe seria um cast silencioso
+   * para um estado impossível, e o sintoma apareceria como camada que não abre
+   * — sem erro em lugar nenhum.
+   */
+  const abrir = useCallback(
+    (id: string) => {
+      const escolhida = CAMADAS.find((item) => item.id === id)
+      if (escolhida !== undefined) abrirCamada(escolhida.id)
+    },
+    [abrirCamada],
+  )
+
+  // Atalhos `1` a `6`. Ignorados enquanto se digita, senão escrever "1" numa
+  // frase abriria o histórico no meio da palavra.
+  useEffect(() => {
+    const aoTeclar = (evento: KeyboardEvent): void => {
+      const alvo = evento.target
+      const digitando =
+        alvo instanceof HTMLElement &&
+        (alvo.tagName === 'INPUT' ||
+          alvo.tagName === 'TEXTAREA' ||
+          alvo.tagName === 'SELECT' ||
+          alvo.isContentEditable)
+      if (digitando || evento.ctrlKey || evento.altKey || evento.metaKey) return
+
+      const escolhida = CAMADAS.find((item) => item.atalho === evento.key)
+      if (escolhida !== undefined) {
+        evento.preventDefault()
+        abrirCamada(escolhida.id)
+      }
+    }
+
+    window.addEventListener('keydown', aoTeclar)
+    return () => {
+      window.removeEventListener('keydown', aoTeclar)
+    }
+  }, [abrirCamada])
+
+  const nos: NoOrbital[] = CAMADAS.map((item) => ({
+    ...item,
+    leitura:
+      item.id === 'historico' ? String(painel.interacoes.length) : undefined,
+  }))
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="relative flex min-h-dvh flex-col text-foreground">
+      <AmbienteHud intensidade={brasasDoEstado(estado)} />
+
       {painel.autorizacao !== undefined && (
         <DialogoDeAutorizacao
           pedido={painel.autorizacao}
           aoResponder={painel.responder}
         />
       )}
-      <header className="flex items-center gap-4 border-b border-border px-4 py-2">
-        <span className="font-semibold text-lg">IRON_MAN_IA</span>
 
-        <IndicadorDeEscuta
-          estado={painel.escuta}
-          {...(painel.confianca === undefined
-            ? {}
-            : { confianca: painel.confianca })}
-        />
-
-        <div className="ml-auto flex items-center gap-3">
-          <span
-            className="flex items-center gap-1.5 text-2xs text-muted-foreground"
-            title={painel.conectado ? 'WebSocket ligado' : 'sem conexão'}
-          >
-            <span
-              className={`inline-block h-1.5 w-1.5 rounded-full ${
-                painel.conectado ? 'bg-state-ok' : 'bg-state-error'
-              }`}
-            />
-            {painel.conectado ? 'ao vivo' : 'desconectado'}
-          </span>
-
-          {/* Sempre visível, nunca colapsa. voice/CLAUDE.md §4. */}
-          <BadgeDeVoz voz={painel.voz} />
-        </div>
-      </header>
+      <Cabecalho painel={painel} />
 
       {painel.erro !== undefined && (
-        <p className="border-b border-state-error/40 bg-state-error/10 px-4 py-2 text-xs text-state-error">
+        <p className="relative border-b border-state-error/40 bg-state-error/10 px-5 py-2 text-xs text-state-error">
           {painel.erro} — a API está no ar?{' '}
           <code>pnpm --filter @iron/api dev</code>
         </p>
       )}
 
-      <main className="max-w-6xl lg:grid-cols-[1fr_300px] mx-auto grid gap-6 p-4">
-        <section>
-          <h2 className="font-semibold mb-1 text-lg">Linha do tempo</h2>
-          <p className="mb-3 text-xs text-muted-foreground">
-            A cadeia de cada volta: o que ouviu, como entendeu, o que executou e
-            o que respondeu. Quando ele errar, é aqui que se vê onde.
-          </p>
-          <LinhaDoTempo interacoes={painel.interacoes} />
-        </section>
-
-        <aside className="flex flex-col gap-6">
-          <section>
-            <h2 className="font-semibold mb-1 text-lg">Diagnóstico</h2>
-            {diagnostico === undefined ? (
-              <p className="text-xs text-muted-foreground">carregando…</p>
-            ) : (
-              <dl className="flex flex-col gap-1.5 rounded-md border border-border bg-surface p-3 text-xs">
-                <Linha rotulo="fase" valor={String(diagnostico.fase)} />
-                <Linha rotulo="modelo local" valor={diagnostico.modeloLocal} />
-                <Linha
-                  rotulo="nuvem"
-                  valor={diagnostico.nuvemHabilitada ? 'ligada' : 'desligada'}
-                  destaque={
-                    diagnostico.nuvemHabilitada ? 'text-state-warn' : undefined
-                  }
-                />
-                <Linha
-                  rotulo="interações"
-                  valor={String(diagnostico.interacoes)}
-                />
-                {/* D8: exibe de onde veio a decisão de voz — e não oferece troca. */}
-                <Linha
-                  rotulo={diagnostico.voz.variavel}
-                  valor={diagnostico.voz.valorLido}
-                />
-                <Linha
-                  rotulo="voz ativa"
-                  valor={diagnostico.voz.ativa ?? 'pipeline offline'}
-                />
-                {/* D1: qual portão está ativo. Com a nuvem ligada e este
-                    valor em `negada-por-omissao`, nada sai — e é bom que
-                    isso seja visível em vez de virar mistério. */}
-                <Linha
-                  rotulo="autorização"
-                  valor={diagnostico.apresentadorDeAutorizacao}
-                />
-                {/* D10: acima de 0,4 a recuperação apertou errado. */}
-                <Linha
-                  rotulo="com fato pessoal"
-                  valor={`${(diagnostico.taxaComFatoPessoal * 100).toFixed(0)}%`}
-                  destaque={
-                    diagnostico.taxaComFatoPessoal > 0.4
-                      ? 'text-state-warn'
-                      : undefined
-                  }
-                />
-              </dl>
-            )}
-          </section>
-
-          <Audio
-            audio={painel.audio}
-            escolha={painel.escolhaDeAudio}
-            aoEscolher={painel.escolherDispositivo}
+      {/* O Core não divide a tela com ninguém. Ele é a tela. */}
+      <main className="relative flex flex-1 flex-col items-center justify-center gap-6 p-4">
+        <div className="relative flex aspect-square w-full max-w-[min(76vh,760px)] items-center justify-center">
+          {/* O anel exige contêiner quadrado e espaço para não colidir com o
+              Core; abaixo de `xl` ele vira a barra logo abaixo. */}
+          <AnelOrbital nos={nos} aoAbrir={abrir} className="xl:block hidden" />
+          <Reator
+            estado={estado}
+            confianca={painel.confianca}
+            tamanho="min(52vh, 520px)"
+            className="anima-entrar"
           />
+        </div>
 
-          <Rotinas />
+        <UltimaFala interacoes={painel.interacoes} />
 
-          <Memoria />
-
-          <section>
-            <h2 className="font-semibold mb-1 text-lg">Latência</h2>
-            <p className="mb-2 text-xs text-muted-foreground">
-              Mediana por etapa. Média esconderia a carga a frio do modelo, que
-              acontece uma vez e desloca tudo.
-            </p>
-            {diagnostico === undefined ||
-            diagnostico.medianasMs.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                sem medições ainda
-              </p>
-            ) : (
-              <div className="rounded-md border border-border bg-surface p-3">
-                <BarraDeEtapas
-                  etapas={diagnostico.medianasMs}
-                  className="flex-col items-start gap-1"
-                />
-                <p className="mt-2 border-t border-border pt-2 text-2xs text-muted-foreground">
-                  orçamento total{' '}
-                  <span data-numerico>{diagnostico.orcamentoTotalMs}ms</span>
-                </p>
-              </div>
-            )}
-          </section>
-        </aside>
+        <BarraOrbital nos={nos} aoAbrir={abrir} className="xl:hidden" />
       </main>
+
+      <Camada
+        aberta={camada === 'historico'}
+        titulo="Linha do tempo"
+        descricao="A cadeia de cada volta: o que ouviu, como entendeu, o que executou e o que respondeu. Quando ele errar, é aqui que se vê onde."
+        aoFechar={fechar}
+      >
+        <LinhaDoTempo interacoes={painel.interacoes} />
+      </Camada>
+
+      <Camada
+        aberta={camada === 'diagnostico'}
+        titulo="Diagnóstico"
+        aoFechar={fechar}
+        largura="media"
+      >
+        {diagnostico === undefined ? (
+          <p className="text-xs text-muted-foreground">carregando…</p>
+        ) : (
+          <dl className="flex flex-col">
+            <LeituraHud rotulo="fase" valor={String(diagnostico.fase)} />
+            <LeituraHud rotulo="modelo local" valor={diagnostico.modeloLocal} />
+            <LeituraHud
+              rotulo="nuvem"
+              valor={diagnostico.nuvemHabilitada ? 'ligada' : 'desligada'}
+              destaque={
+                diagnostico.nuvemHabilitada ? 'text-state-warn' : undefined
+              }
+            />
+            <LeituraHud
+              rotulo="interações"
+              valor={String(diagnostico.interacoes)}
+            />
+            {/* D8: exibe de onde veio a decisão de voz — e não oferece troca. */}
+            <LeituraHud
+              rotulo={diagnostico.voz.variavel}
+              valor={diagnostico.voz.valorLido}
+            />
+            <LeituraHud
+              rotulo="voz ativa"
+              valor={diagnostico.voz.ativa ?? 'pipeline offline'}
+            />
+            {/* D1: com a nuvem ligada e este valor em `negada-por-omissao`,
+                nada sai — e é bom que isso apareça em vez de virar mistério. */}
+            <LeituraHud
+              rotulo="autorização"
+              valor={diagnostico.apresentadorDeAutorizacao}
+            />
+            {/* D10: acima de 0,4 a recuperação apertou errado. */}
+            <LeituraHud
+              rotulo="com fato pessoal"
+              valor={`${(diagnostico.taxaComFatoPessoal * 100).toFixed(0)}%`}
+              destaque={
+                diagnostico.taxaComFatoPessoal > 0.4
+                  ? 'text-state-warn'
+                  : undefined
+              }
+            />
+          </dl>
+        )}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'latencia'}
+        titulo="Latência"
+        descricao="Mediana por etapa. Média esconderia a carga a frio do modelo, que acontece uma vez e desloca tudo."
+        aoFechar={fechar}
+        largura="media"
+      >
+        {diagnostico === undefined || diagnostico.medianasMs.length === 0 ? (
+          <p className="text-xs text-muted-foreground">sem medições ainda</p>
+        ) : (
+          <>
+            <BarraDeEtapas
+              etapas={diagnostico.medianasMs}
+              className="flex-col items-start gap-1"
+            />
+            <p className="mt-3 border-t border-border pt-2 text-2xs text-muted-foreground">
+              orçamento total{' '}
+              <span data-numerico>{diagnostico.orcamentoTotalMs}ms</span>
+            </p>
+          </>
+        )}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'audio'}
+        titulo="Áudio"
+        aoFechar={fechar}
+        largura="media"
+      >
+        <Audio
+          audio={painel.audio}
+          escolha={painel.escolhaDeAudio}
+          aoEscolher={painel.escolherDispositivo}
+        />
+      </Camada>
+
+      <Camada aberta={camada === 'frases'} titulo="Frases" aoFechar={fechar}>
+        <Rotinas />
+      </Camada>
+
+      <Camada aberta={camada === 'memoria'} titulo="Memória" aoFechar={fechar}>
+        <Memoria />
+      </Camada>
     </div>
   )
 }
 
-function Linha({
-  rotulo,
-  valor,
-  destaque,
+function Cabecalho({
+  painel,
 }: {
-  rotulo: string
-  valor: string
-  // `| undefined` explícito: com exactOptionalPropertyTypes, "ausente" e
-  // "presente valendo undefined" são coisas diferentes, e aqui passamos a
-  // segunda.
-  destaque?: string | undefined
+  painel: ReturnType<typeof usePainel>
 }): React.JSX.Element {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-muted-foreground">{rotulo}</dt>
-      <dd className={destaque ?? ''} data-numerico>
-        {valor}
-      </dd>
+    <header className="backdrop-blur-md relative z-20 flex items-center gap-5 border-b border-border bg-background/50 px-5 py-3">
+      <span className="flex items-baseline gap-2">
+        <span className="brilho-acento font-semibold text-lg tracking-[0.24em] text-accent">
+          IRON_MAN_IA
+        </span>
+        <span className="rotulo-hud">jarvis</span>
+      </span>
+
+      <div className="ml-auto flex items-center gap-4">
+        <span
+          className="rotulo-hud flex items-center gap-2"
+          title={painel.conectado ? 'WebSocket ligado' : 'sem conexão'}
+        >
+          <span className="relative flex h-1.5 w-1.5">
+            {painel.conectado && (
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-ok opacity-70" />
+            )}
+            <span
+              className={`relative inline-flex h-1.5 w-1.5 rounded-full ${
+                painel.conectado ? 'bg-state-ok' : 'bg-state-error'
+              }`}
+            />
+          </span>
+          {painel.conectado ? 'ao vivo' : 'desconectado'}
+        </span>
+
+        {/* Sempre visível, nunca colapsa. voice/CLAUDE.md §4. */}
+        <BadgeDeVoz voz={painel.voz} />
+      </div>
+    </header>
+  )
+}
+
+/**
+ * A última coisa que ele ouviu e respondeu, logo abaixo do Core.
+ *
+ * É o único conteúdo que fica na tela de repouso, e tem motivo: o Core
+ * responde "ele está me ouvindo?" mas não "o que ele entendeu?". Sem isto,
+ * conferir a última volta exigiria abrir uma camada — o que é fricção demais
+ * para a pergunta mais frequente do dia.
+ */
+function UltimaFala({
+  interacoes,
+}: {
+  interacoes: ReturnType<typeof usePainel>['interacoes']
+}): React.JSX.Element | null {
+  const ultima = interacoes[0]
+  if (ultima === undefined) return null
+
+  return (
+    <div className="anima-entrar max-w-2xl text-center">
+      <p className="text-sm text-muted-foreground">“{ultima.enunciado}”</p>
+      <p className="mt-1 text-base text-foreground">{ultima.resposta}</p>
+      <p className="rotulo-hud mt-2">
+        {ultima.intencao ?? 'sem intenção'} · {ultima.resultado}
+      </p>
     </div>
   )
 }

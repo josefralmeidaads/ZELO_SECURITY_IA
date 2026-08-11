@@ -49,7 +49,11 @@ export function DialogoDeAutorizacao({
       aria-modal="true"
       aria-labelledby="titulo-autorizacao"
     >
-      <div className="max-w-xl flex max-h-full w-full flex-col gap-3 overflow-auto rounded-lg border border-border-strong bg-surface p-4">
+      {/* Deliberadamente sem partícula, brilho ou cantoneira animada, ao
+          contrário do resto do painel: aqui se decide dado pessoal saindo da
+          máquina, e efeito nenhum deve competir com essa leitura. Ver
+          docs/briefing-ui-jarvis.md §8. */}
+      <div className="max-w-xl flex max-h-full w-full flex-col gap-3 overflow-auto border border-border-strong bg-surface p-5">
         <div className="flex items-center gap-2">
           <h2 id="titulo-autorizacao" className="font-semibold text-lg">
             Enviar para a nuvem?
@@ -109,7 +113,7 @@ export function DialogoDeAutorizacao({
             onClick={() => {
               aoResponder(false)
             }}
-            className="flex-1 cursor-pointer rounded-md border border-border-strong px-3 py-2 text-sm transition-colors duration-150 hover:bg-surface-muted"
+            className="flex-1 cursor-pointer border border-border-strong px-3 py-2 text-sm transition-colors duration-150 hover:bg-surface-muted"
           >
             Negar
           </button>
@@ -118,7 +122,7 @@ export function DialogoDeAutorizacao({
             onClick={() => {
               aoResponder(true)
             }}
-            className="flex-1 cursor-pointer rounded-md border border-accent px-3 py-2 text-sm text-accent transition-colors duration-150 hover:bg-accent hover:text-background"
+            className="flex-1 cursor-pointer border border-accent px-3 py-2 text-sm text-accent transition-colors duration-150 hover:bg-accent hover:text-background"
           >
             Permitir uma vez
           </button>

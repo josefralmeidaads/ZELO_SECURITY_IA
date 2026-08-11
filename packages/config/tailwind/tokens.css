@@ -1,43 +1,59 @@
 /* Tokens de design do painel do IRON_MAN_IA.
- * Fonte de verdade: design-system/iron_man_ia-painel/MASTER.md
+ * Fonte de verdade: docs/briefing-ui-jarvis.md
  * Tailwind v4 é CSS-first: os tokens vivem aqui, não em tailwind.config.js.
  *
- * Contrastes medidos (WCAG 2.1) contra --color-background #020617.
- * Não altere um valor sem recalcular — ver MASTER.md §3.
+ * Contrastes medidos (WCAG 2.1) contra --color-background #0B0507.
+ * Não altere um valor sem recalcular — ver o briefing §3.
  */
 
 @theme {
-  /* ---- Superfícies e texto ---- */
-  --color-background: #020617;
-  --color-surface: #0e1223;
-  --color-surface-muted: #1a1e2f;
-  --color-foreground: #f8fafc; /* 19.28:1  AAA */
-  --color-muted-foreground: #94a3b8; /*  7.87:1  AAA */
+  /* ---- Superfícies e texto ----
+   * Preto com veio vermelho, não azulado: ouro e carmim sobre azul brigam;
+   * sobre este preto os dois acendem. */
+  --color-background: #0b0507;
+  --color-surface: #17090b;
+  --color-surface-muted: #220e11;
+  --color-foreground: #f7efe4; /* 17.73:1  AAA */
+  --color-muted-foreground: #c0a48f; /*  8.61:1  AAA */
 
-  /* Separador decorativo (1.38:1) vs. limite de controle (3.73:1 — WCAG 1.4.11).
-   * #334155 rende 1.95:1 e reprova como limite de controle. Por isso o par. */
-  --color-border: #1e293b;
-  --color-border-strong: #5b6b85;
+  /* Separador decorativo vs. limite de controle (WCAG 1.4.11 pede 3:1).
+   * Por isso o par: `border` desenha, `border-strong` delimita. */
+  --color-border: #33161a;
+  --color-border-strong: #96494f; /*  3.23:1  — passa o mínimo de controle */
 
-  /* ---- Acento: atenção do agente ----
-   * Âmbar NÃO é aviso aqui. Ver MASTER.md §3.2. */
-  --color-accent: #fbbf24; /* 12.08:1  AAA */
-  --color-accent-dim: #ca8a04; /*  6.87:1  AA  */
+  /* ---- Acento: o ouro da armadura ----
+   * Ouro CONDUZ a interface — rótulo, traço, número, borda — porque é o que
+   * tem contraste para texto. E ouro NÃO é aviso aqui: aviso é `state-warn`. */
+  --color-accent: #ffc300; /* 12.57:1  AAA */
+  --color-accent-dim: #8a5a00; /*  só traço e limite, NUNCA texto */
+
+  /* ---- Vermelho da armadura ----
+   * Acentua, não conduz: em área grande sobre preto ele cansa a vista e
+   * derruba a legibilidade do que estiver por cima. Ver o briefing §3. */
+  --color-vermelho: #e5383b; /*  4.77:1  AA  — traço, arco, Core */
+  --color-vermelho-claro: #ff5a5f; /*  6.62:1  AAA — quando precisa ser texto */
+
+  /* ---- O Core ----
+   * `core` é o branco-quente do centro; `ember` é a brasa das partículas, e a
+   * transição entre o ouro e o vermelho. */
+  --color-core: #fff1c9; /* 17.98:1  AAA */
+  --color-ember: #ff7a18; /*  7.86:1  AAA */
 
   /* ---- Estado ----
    * Nada depende só de cor: todo estado carrega ícone E rótulo. */
-  --color-state-ok: #22c55e; /*  8.85:1  AAA */
-  --color-state-warn: #fb923c; /*  8.91:1  AAA */
-  --color-state-error: #f87171; /*  7.29:1  AAA — #EF4444 cai a 4.39 sobre surface-muted */
-  --color-state-info: #60a5fa; /*  7.93:1  AAA — reservado a saída de dado para a nuvem */
+  --color-state-ok: #4ade80; /* 11.83:1  AAA */
+  --color-state-warn: #fb923c; /*  9.02:1  AAA */
+  --color-state-error: #f87171; /*  7.39:1  AAA */
+  --color-state-info: #7dd3fc; /* 12.44:1  AAA — saída de dado para a nuvem */
 
-  --color-ring: #fbbf24;
+  --color-ring: #ffc300;
 
   /* ---- Tipografia ---- */
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  /* Teto de 20px. Não existe display type neste produto. */
+  /* Teto de 20px. Não existe display type neste produto, e o vídeo de
+   * referência não justifica criar um. */
   --text-2xs: 10px;
   --text-2xs--line-height: 14px;
   --text-xs: 11px;
@@ -51,7 +67,7 @@
   --text-xl: 20px;
   --text-xl--line-height: 28px;
 
-  /* ---- Espaçamento (densidade 8/10) ---- */
+  /* ---- Espaçamento ---- */
   --spacing: 4px;
 
   /* ---- Forma ---- */
@@ -59,11 +75,15 @@
   --radius-md: 6px;
   --radius-lg: 8px;
 
-  /* Sem sombra: em #020617 ela não aparece. Profundidade vem de surface + border. */
+  /* ---- Movimento ----
+   * Tokens globais para que tudo compartilhe o mesmo ritmo (regra
+   * `motion-consistency` da skill). Saída mais rápida que entrada. */
+  --duracao-rapida: 160ms;
+  --duracao-media: 240ms;
+  --duracao-estado: 300ms;
+  --curva-saida: cubic-bezier(0.16, 1, 0.3, 1);
+  --curva-entrada: cubic-bezier(0.4, 0, 1, 1);
 }
-
-/* Painel só no PC — decisão de escopo. Mantemos os breakpoints de leitura
- * em telas menores, mas alvo de toque de 44px saiu do escopo. */
 
 :root {
   color-scheme: dark;
@@ -76,6 +96,19 @@
     font-family: var(--font-sans);
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
+  }
+
+  /* O HUD vive sobre preto quente com vinheta. Fica no html para que a área
+   * além do conteúdo (overscroll) não apareça como um retângulo mais claro. */
+  body {
+    background:
+      radial-gradient(
+        120% 80% at 50% 42%,
+        rgb(229 56 59 / 0.07) 0%,
+        transparent 62%
+      ),
+      var(--color-background);
+    min-height: 100dvh;
   }
 
   /* Número que muda ao vivo em fonte proporcional causa salto de largura.
@@ -93,14 +126,285 @@
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
   }
+}
 
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
+@layer components {
+  /* Rótulo que orbita o HUD. Único lugar do produto com caixa alta:
+   * em qualquer outro, caixa alta prejudica a leitura. */
+  .rotulo-hud {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+  }
+
+  /* Cantoneira: o canto recortado que dá a leitura de "moldura de HUD".
+   * `clip-path` em vez de quatro pseudo-elementos — um valor, e o navegador
+   * compõe sem repintar a cada quadro. */
+  .canto-hud {
+    clip-path: polygon(
+      12px 0,
+      100% 0,
+      100% calc(100% - 12px),
+      calc(100% - 12px) 100%,
+      0 100%,
+      0 12px
+    );
+  }
+}
+
+@layer utilities {
+  /* Brilho de texto do HUD. Sutil de propósito: neon forte sobre preto reduz
+   * a legibilidade justamente do que se quer destacar. */
+  .brilho-acento {
+    text-shadow: 0 0 12px rgb(255 195 0 / 0.35);
+  }
+
+  .brilho-brasa {
+    text-shadow: 0 0 14px rgb(229 56 59 / 0.45);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Vocabulário de animação do HUD
+ *
+ * Fica aqui, e não espalhado em `style` de componente, para que tudo
+ * compartilhe o mesmo ritmo — é a regra `motion-consistency` da skill, e é o
+ * que impede um anel girando em 40s ao lado de outro em 3s por acidente.
+ *
+ * Todas são `transform` ou `opacity`: as duas propriedades que o compositor
+ * anima sem recalcular layout. Nenhuma toca width, height, top ou left.
+ * ------------------------------------------------------------------------- */
+
+@keyframes hud-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes hud-girar-inverso {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+/* Respiração do núcleo. Amplitude pequena de propósito: o reator fica no
+ * centro da tela o dia todo, e pulsar forte vira desconforto em minutos. */
+@keyframes hud-respirar {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes hud-pulsar {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.45;
+  }
+}
+
+/* Onda que sai do centro — usada quando o agente fala. */
+@keyframes hud-onda {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* Varredura de radar. */
+@keyframes hud-varrer {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Linha de scanline descendo pela tela inteira. */
+@keyframes hud-scanline {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100vh);
+  }
+}
+
+/* Cintilação de terminal: opacidade irregular, como tubo velho. */
+@keyframes hud-cintilar {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  41% {
+    opacity: 1;
+  }
+  42% {
+    opacity: 0.72;
+  }
+  43% {
+    opacity: 1;
+  }
+  77% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.85;
+  }
+  79% {
+    opacity: 1;
+  }
+}
+
+/* Entrada de painel: sobe e revela. Escalonada por `--atraso`. */
+@keyframes hud-entrar {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Traço que corre pela borda de um painel, uma vez, na entrada. */
+@keyframes hud-tracejar {
+  from {
+    stroke-dashoffset: var(--comprimento, 1000);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Camada sobreposta entrando: escala + subida + fade, com `ease-out`. */
+@keyframes hud-camada-entra {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Saindo: o inverso, e mais curto. `exit-faster-than-enter` da skill — saída
+ * na mesma duração da entrada faz a interface parecer lenta para obedecer. */
+@keyframes hud-camada-sai {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.98) translateY(6px);
+  }
+}
+
+@keyframes hud-veu-entra {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hud-veu-sai {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes hud-subir-dado {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+@layer utilities {
+  /* Em SVG, `transform-origin: center` sozinho gira em torno do canto do
+   * viewport, não da forma. Sem `transform-box: fill-box` todo anel sai
+   * orbitando para fora da tela — e o sintoma parece bug de layout. */
+  .giro-centro {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .anima-girar {
+    animation: hud-girar var(--giro, 60s) linear infinite;
+  }
+  .anima-girar-inverso {
+    animation: hud-girar-inverso var(--giro, 90s) linear infinite;
+  }
+  .anima-respirar {
+    animation: hud-respirar 4s ease-in-out infinite;
+  }
+  .anima-pulsar {
+    animation: hud-pulsar var(--pulso, 1.6s) ease-out infinite;
+  }
+  .anima-onda {
+    animation: hud-onda 2.4s ease-out infinite;
+  }
+  .anima-varrer {
+    animation: hud-varrer var(--varredura, 3s) linear infinite;
+  }
+  .anima-cintilar {
+    animation: hud-cintilar 7s steps(1, end) infinite;
+  }
+  .anima-entrar {
+    animation: hud-entrar var(--duracao-media) var(--curva-saida) both;
+    animation-delay: var(--atraso, 0ms);
+  }
+  .anima-camada-entra {
+    animation: hud-camada-entra 260ms var(--curva-saida) both;
+  }
+  .anima-camada-sai {
+    animation: hud-camada-sai 160ms var(--curva-entrada) both;
+  }
+  .anima-veu-entra {
+    animation: hud-veu-entra 220ms var(--curva-saida) both;
+  }
+  .anima-veu-sai {
+    animation: hud-veu-sai 140ms var(--curva-entrada) both;
+  }
+  .anima-subir-dado {
+    animation: hud-subir-dado var(--corrida, 18s) linear infinite;
+  }
+}
+
+/* O corte de movimento não é linha de conformidade: com a preferência ligada,
+ * o reator vira disco estático, as partículas somem e o parallax desliga. A
+ * informação continua toda lá — ela nunca esteve no movimento. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

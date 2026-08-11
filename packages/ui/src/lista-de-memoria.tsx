@@ -48,8 +48,10 @@ export function ListaDeMemoria({
           <li
             key={fato.id}
             className={cn(
-              'flex items-start gap-3 rounded-md border bg-surface px-3 py-2',
-              alta ? 'border-state-error/50' : 'border-border',
+              'flex items-start gap-3 border border-l-2 bg-surface-muted/50 px-3 py-2 transition-colors duration-150 hover:border-border-strong',
+              alta
+                ? 'border-state-error/40 border-l-state-error'
+                : 'border-border border-l-accent-dim',
             )}
           >
             <div className="flex-1">
@@ -75,7 +77,7 @@ export function ListaDeMemoria({
               onClick={() => {
                 aoEsquecer(fato)
               }}
-              className="cursor-pointer rounded-sm border border-border-strong px-2 py-1 text-2xs transition-colors duration-150 hover:border-state-error hover:text-state-error"
+              className="rotulo-hud cursor-pointer border border-border-strong px-2 py-1 transition-colors duration-150 hover:border-state-error hover:text-state-error"
               aria-label={`Esquecer: ${fato.texto}`}
             >
               esquecer

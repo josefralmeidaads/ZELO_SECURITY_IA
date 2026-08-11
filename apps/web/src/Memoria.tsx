@@ -62,10 +62,10 @@ export function Memoria(): React.JSX.Element {
   }
 
   return (
-    <section>
-      <h2 className="font-semibold mb-1 text-lg">Memória</h2>
-      <p className="mb-2 text-xs text-muted-foreground">
+    <div>
+      <p className="mb-3 text-xs text-muted-foreground">
         O que ele sabe sobre você. Esquecer remove de verdade — não desativa.
+        Por voz: &ldquo;lembre que…&rdquo;.
       </p>
 
       <input
@@ -76,11 +76,14 @@ export function Memoria(): React.JSX.Element {
           setAviso(undefined)
         }}
         placeholder="buscar…"
-        className="mb-2 w-full rounded-md border border-border bg-surface px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
+        aria-label="Buscar na memória"
+        className="mb-2 w-full border border-border bg-surface-muted px-2 py-1.5 text-sm transition-colors duration-150 outline-none hover:border-border-strong focus-visible:border-accent"
       />
 
       {aviso !== undefined && (
-        <p className="mb-2 text-2xs text-state-ok">{aviso}</p>
+        <p className="mb-2 text-2xs text-state-ok" role="status">
+          {aviso}
+        </p>
       )}
 
       <ListaDeMemoria
@@ -89,6 +92,6 @@ export function Memoria(): React.JSX.Element {
           void aoEsquecer(fato)
         }}
       />
-    </section>
+    </div>
   )
 }

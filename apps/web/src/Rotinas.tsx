@@ -85,9 +85,8 @@ export function Rotinas(): React.JSX.Element {
   }
 
   return (
-    <section>
-      <h2 className="font-semibold mb-1 text-lg">Frases</h2>
-      <p className="mb-2 text-xs text-muted-foreground">
+    <div>
+      <p className="mb-3 text-xs text-muted-foreground">
         O que dizer, e o que ele responde. Uma frase por linha — todas disparam
         a mesma resposta.
       </p>
@@ -103,7 +102,7 @@ export function Rotinas(): React.JSX.Element {
           }}
           rows={2}
           placeholder={'acorda criança\nbora acordar'}
-          className="w-full resize-y rounded-md border border-border bg-surface px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
+          className="w-full resize-y border border-border bg-surface-muted px-2 py-1.5 text-sm transition-colors duration-150 outline-none hover:border-border-strong focus-visible:border-accent"
         />
         <input
           value={resposta}
@@ -111,11 +110,11 @@ export function Rotinas(): React.JSX.Element {
             setResposta(evento.target.value)
           }}
           placeholder="Vamos ao trabalho, senhor."
-          className="w-full rounded-md border border-border bg-surface px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
+          className="w-full border border-border bg-surface-muted px-2 py-1.5 text-sm transition-colors duration-150 outline-none hover:border-border-strong focus-visible:border-accent"
         />
         <button
           type="submit"
-          className="cursor-pointer self-start rounded-md border border-accent px-3 py-1.5 text-sm text-accent transition-colors duration-150 hover:bg-accent hover:text-background"
+          className="canto-hud rotulo-hud cursor-pointer self-start border border-accent px-4 py-2 text-accent transition-colors duration-150 hover:bg-accent hover:text-background"
         >
           Ensinar
         </button>
@@ -132,7 +131,7 @@ export function Rotinas(): React.JSX.Element {
           {rotinas.map((rotina) => (
             <li
               key={rotina.id}
-              className="flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-2"
+              className="flex items-start gap-3 border border-border bg-surface-muted/60 px-3 py-2 transition-colors duration-150 hover:border-border-strong"
             >
               <div className="flex-1">
                 <p className="flex flex-wrap gap-1">
@@ -170,6 +169,6 @@ export function Rotinas(): React.JSX.Element {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   )
 }

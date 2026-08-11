@@ -32,10 +32,10 @@ export function BadgeDeVoz({
   return (
     <span
       className={cn(
-        'font-medium tracking-wide flex items-center gap-2 rounded-md px-2 py-1 text-2xs',
+        'canto-hud rotulo-hud flex items-center gap-2 border px-2.5 py-1.5',
         privada || divergente
-          ? 'bg-state-error/15 text-state-error ring-1 ring-state-error'
-          : 'bg-surface-muted text-muted-foreground',
+          ? 'border-state-error bg-state-error/15 text-state-error'
+          : 'border-border bg-surface-muted text-muted-foreground',
         className,
       )}
       title={

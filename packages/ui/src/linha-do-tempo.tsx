@@ -3,14 +3,37 @@ import type { Interacao } from '@iron/contracts'
 import { BarraDeEtapas } from './barra-de-etapas.js'
 import { cn } from './cn.js'
 
+/**
+ * O resultado dá cor à barra lateral do item.
+ *
+ * A barra existe para varrer a lista de relance e achar as falhas sem ler —
+ * mas ela é reforço, não o portador: o rótulo em texto continua ao lado
+ * (`color-not-only`, regra 1 da skill).
+ */
 const RESULTADO: Record<
   Interacao['resultado'],
-  { rotulo: string; classe: string }
+  { rotulo: string; classe: string; borda: string }
 > = {
-  sucesso: { rotulo: 'EXECUTADO', classe: 'text-state-ok' },
-  ambigua: { rotulo: 'PERGUNTOU', classe: 'text-accent' },
-  falha: { rotulo: 'FALHOU', classe: 'text-state-error' },
-  abandonada: { rotulo: 'ABANDONADA', classe: 'text-muted-foreground' },
+  sucesso: {
+    rotulo: 'EXECUTADO',
+    classe: 'text-state-ok',
+    borda: 'border-l-state-ok/70',
+  },
+  ambigua: {
+    rotulo: 'PERGUNTOU',
+    classe: 'text-accent',
+    borda: 'border-l-accent/70',
+  },
+  falha: {
+    rotulo: 'FALHOU',
+    classe: 'text-state-error',
+    borda: 'border-l-state-error/70',
+  },
+  abandonada: {
+    rotulo: 'ABANDONADA',
+    classe: 'text-muted-foreground',
+    borda: 'border-l-border-strong',
+  },
 }
 
 /**
@@ -57,12 +80,21 @@ export function LinhaDoTempo({
 
   return (
     <ol className={cn('flex flex-col gap-2', className)}>
-      {interacoes.map((interacao) => {
+      {interacoes.map((interacao, posicao) => {
         const resultado = RESULTADO[interacao.resultado]
         return (
           <li
             key={interacao.id}
-            className="rounded-md border border-border bg-surface px-3 py-2"
+            /* A entrada escalonada só vale para a primeira tela: escalonar
+               cinquenta itens faria o último aparecer dois segundos depois. */
+            className={cn(
+              'relative border-l-2 border-border bg-surface-muted/50 py-2 pr-3 pl-3 transition-colors duration-150 hover:border-border-strong',
+              resultado.borda,
+              posicao < 8 && 'anima-entrar',
+            )}
+            style={{
+              ['--atraso' as string]: `${String(Math.min(posicao, 8) * 35)}ms`,
+            }}
           >
             <div className="flex items-center gap-2">
               <span
@@ -74,17 +106,14 @@ export function LinhaDoTempo({
               </span>
 
               <span
-                className={cn(
-                  'font-semibold tracking-wide text-2xs',
-                  resultado.classe,
-                )}
+                className={cn('rotulo-hud font-semibold', resultado.classe)}
               >
                 {resultado.rotulo}
               </span>
 
               {interacao.intencao !== undefined && (
                 <span
-                  className="rounded-sm bg-surface-muted px-1.5 py-0.5 text-2xs text-muted-foreground"
+                  className="border border-border px-1.5 py-0.5 text-2xs text-muted-foreground"
                   title={interacao.intencao}
                 >
                   {INTENCAO[interacao.intencao] ?? interacao.intencao}
@@ -128,7 +157,7 @@ export function LinhaDoTempo({
                 {interacao.comandos.map((comando) => (
                   <li
                     key={`${comando.dispositivoId}-${comando.acao}`}
-                    className="rounded-sm border border-border-strong px-1.5 py-0.5 text-2xs"
+                    className="border border-accent-dim px-1.5 py-0.5 text-2xs text-accent"
                   >
                     {comando.acao} · {comando.dispositivo}
                   </li>
