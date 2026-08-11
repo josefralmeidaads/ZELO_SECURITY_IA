@@ -54,7 +54,9 @@ from .audio.vigia import (
 )
 from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
 from .maquina import MonitorDaMaquina
+from .audio.remoto import FalanteRemoto
 from .config import (
+    AMOSTRAS_POR_QUADRO,
     TAXA_DE_AMOSTRAGEM,
     Config,
     PerfilDeVozInvalido,
@@ -649,27 +651,28 @@ def _turno_remoto(
     cerebro: Cerebro,
     transcritor: Transcritor,
     sintetizador,  # noqa: ANN001
-    falante: Falante,
     audio: np.ndarray,
     sessao_id: str | None,
 ) -> Fim | None:
-    """Uma volta que começou no microfone do celular, não no wake word.
+    """Uma volta que começou no celular — e que responde no celular.
 
     Roda na **thread principal**, e não na que recebe o comando: o
-    sintetizador e o alto-falante são de dono único, e duas threads
-    enfileirando áudio ao mesmo tempo intercalariam duas respostas no mesmo
-    alto-falante. O laço do microfone busca o áudio pendente entre dois
-    quadros, o que custa no máximo os 80ms de um quadro.
+    sintetizador é de dono único, e duas threads sintetizando ao mesmo tempo
+    intercalariam duas respostas. O laço do microfone busca o áudio pendente
+    entre dois quadros, o que custa no máximo os 80ms de um quadro.
 
-    Não há etapa de `captura` no cronômetro porque não houve palavra de
-    ativação para cronometrar — quem abriu o microfone foi o dedo. Medir isso
-    como se fosse wake word poluiria o relatório de D6 com um número que não
-    tem o mesmo significado.
+    O alto-falante é o `FalanteRemoto`: quem perguntou de lá espera ouvir de
+    lá. Tocar também na máquina daria a mesma frase duas vezes, defasada pela
+    viagem.
+
+    Não há etapa de `captura` no cronômetro quando a escuta abriu pelo botão:
+    não houve palavra de ativação para cronometrar. Medir o dedo como se fosse
+    wake word poluiria o relatório de D6 com um número de outro significado.
     """
+    falante = FalanteRemoto(cerebro, sintetizador.taxa_de_amostragem)
     cronometro = Cronometro()
     duracao = duracao_segundos(audio)
 
-    cerebro.reportar(tipo="ouvindo")
     print(f"{AMBAR}● CELULAR{FIM}  {CINZA}({duracao:.1f}s){FIM}")
 
     cronometro.iniciar("transcricao")
@@ -829,10 +832,107 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # atrás.
     voz_remota: queue.Queue[np.ndarray] = queue.Queue(maxsize=1)
 
-    # Só a thread que recebe os comandos toca nisto; o que cruza para a thread
-    # principal é o array pronto, pela fila. Um buffer compartilhado com trava
-    # daria o mesmo resultado com mais chance de erro.
-    trechos: list[np.ndarray] = []
+    # Tudo abaixo é tocado **só** pela thread que recebe os comandos. O que
+    # cruza para a thread principal é o array pronto, pela fila acima. Um
+    # buffer compartilhado com trava daria o mesmo resultado com mais chance
+    # de errar.
+    #
+    # O detector do celular é uma segunda instância, e não a do laço local: o
+    # openWakeWord guarda estado entre quadros, e intercalar dois fluxos de
+    # áudio na mesma instância misturaria as duas salas. Nasce sob demanda
+    # porque carregar os três modelos custa cerca de um segundo, e nem toda
+    # sessão usa o celular.
+    remoto: dict[str, object] = {
+        "continuo": False,
+        "capturando": False,
+        "detector": None,
+        "fim": DetectorDeFim(),
+        # O navegador manda blocos de 4096 amostras; o wake word consome
+        # quadros de 1280. A sobra de um bloco abre o próximo.
+        "sobra": np.zeros(0, dtype=np.int16),
+        "trechos": [],
+    }
+
+    def _quadros_remotos(bloco: np.ndarray) -> list[np.ndarray]:
+        """Reparte o que veio do navegador em quadros do tamanho do detector."""
+        junto = np.concatenate([remoto["sobra"], bloco])
+        inteiros = len(junto) // AMOSTRAS_POR_QUADRO
+        corte = inteiros * AMOSTRAS_POR_QUADRO
+        remoto["sobra"] = junto[corte:]
+        return [
+            junto[i : i + AMOSTRAS_POR_QUADRO]
+            for i in range(0, corte, AMOSTRAS_POR_QUADRO)
+        ]
+
+    def _entregar_voz(audio: np.ndarray) -> None:
+        if len(audio) > MAXIMO_DE_VOZ_REMOTA:
+            audio = audio[-MAXIMO_DE_VOZ_REMOTA:]
+            print(f"{AMBAR}  celular: cortado nos ultimos 25s{FIM}")
+        try:
+            voz_remota.put_nowait(audio)
+        except queue.Full:
+            print(f"{AMBAR}  celular: ainda respondendo a anterior{FIM}")
+
+    def _escutar_continuo(bloco: np.ndarray) -> None:
+        """O "ei jarvis" dito no celular, medido pelo detector daqui.
+
+        E o mesmo modelo, com o mesmo `WAKE_LIMIAR` calibrado nesta voz (0,33,
+        ver `voice/CLAUDE.md`). Rodar um segundo detector dentro do navegador
+        significaria `onnxruntime-web` e tres modelos por cima de uma bateria
+        de celular — mais peso para um resultado pior que o que ja existe e ja
+        foi ajustado.
+        """
+        detector_remoto = remoto["detector"]
+        if detector_remoto is None:
+            return
+
+        for quadro in _quadros_remotos(bloco):
+            if not remoto["capturando"]:
+                ativacao = detector_remoto.alimentar(quadro)
+                if ativacao is None:
+                    continue
+                remoto["capturando"] = True
+                remoto["trechos"] = []
+                remoto["fim"].reiniciar()
+                confianca = round(float(ativacao.confianca), 3)
+                cerebro.reportar(tipo="ouvindo", confianca=confianca)
+                print(
+                    f"{AMBAR}● CELULAR ATIVADO{FIM}  {CINZA}({confianca:.2f}){FIM}"
+                )
+
+                # A saudacao sai no celular, como sai na maquina.
+                #
+                # Sem retorno sonoro a pessoa repete "ei jarvis" achando que
+                # nao pegou -- foi o que motivou trocar o bipe por uma frase.
+                # Aqui ela vale ainda mais: no celular nao ha nem o LED do
+                # microfone da maquina para olhar.
+                #
+                # Manda o array ja sintetizado no boot, e nao chama o
+                # sintetizador: esta linha roda na thread que recebe comandos,
+                # e o sintetizador e da thread principal. So o `FalanteRemoto`
+                # entra aqui, e ele apenas converte e reporta.
+                #
+                # De quebra, o navegador cala o microfone enquanto a saudacao
+                # toca -- que e exatamente o que impede o telefone de escutar a
+                # si mesmo.
+                FalanteRemoto(
+                    cerebro, sintetizador.taxa_de_amostragem
+                ).enfileirar(saudacao)
+                cerebro.reportar_em_ordem(tipo="fala.fim")
+                continue
+
+            remoto["trechos"].append(quadro)
+            if remoto["fim"].alimentar(quadro):
+                remoto["capturando"] = False
+                if remoto["fim"].houve_fala:
+                    _entregar_voz(remoto["fim"].recortar(remoto["trechos"]))
+                else:
+                    # Ativou e ninguem falou. Silencio e resposta legitima aqui
+                    # — foi falso positivo — e mandar isso ao Whisper custaria
+                    # uma transcricao vazia e um "nao ouvi nada" que ninguem
+                    # pediu, no meio da sala.
+                    print(f"{CINZA}  celular: ativou e ninguem falou{FIM}")
+                remoto["trechos"] = []
 
     def atender_ordem(ordem: dict[str, object]) -> None:
         """Ordens do painel: calar, e o microfone do celular."""
@@ -847,6 +947,31 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             print(f"{AMBAR}calado pelo painel ({blocos} blocos descartados){FIM}")
             return
 
+        if tipo == "ouvir.abrir":
+            remoto["continuo"] = bool(ordem.get("continuo"))
+            remoto["capturando"] = False
+            remoto["trechos"] = []
+            remoto["sobra"] = np.zeros(0, dtype=np.int16)
+
+            if remoto["continuo"] and remoto["detector"] is None:
+                try:
+                    remoto["detector"] = Detector(
+                        modelo=config.wake_modelo,
+                        limiar=config.wake_limiar,
+                        verificador=config.wake_verificador,
+                    )
+                except ModeloDeWakeIndisponivel as erro:
+                    # O modelo local carregou no boot; se este falha, faltou
+                    # memoria. Vira aviso e o celular continua servindo pelo
+                    # botao — degradar e melhor que derrubar o pipeline.
+                    remoto["continuo"] = False
+                    print(f"{VERMELHO}  celular sem wake word: {erro}{FIM}")
+                    return
+
+            modo = "ei jarvis" if remoto["continuo"] else "botao"
+            print(f"{CINZA}celular escutando ({modo}){FIM}")
+            return
+
         if tipo == "ouvir.trecho":
             pcm = ordem.get("pcm")
             if not isinstance(pcm, str):
@@ -854,28 +979,36 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             try:
                 bruto = base64.b64decode(pcm, validate=True)
             except binascii.Error:
-                # Quadro corrompido não derruba a captura em andamento: o
-                # navegador segue mandando, e perder 100ms de áudio é melhor
+                # Quadro corrompido nao derruba a captura em andamento: o
+                # navegador segue mandando, e perder 100ms de audio e melhor
                 # que perder a frase.
                 return
-            trechos.append(np.frombuffer(bruto, dtype="<i2"))
+
+            bloco = np.frombuffer(bruto, dtype="<i2")
+            if remoto["continuo"]:
+                _escutar_continuo(bloco)
+            else:
+                remoto["trechos"].append(bloco)
             return
 
         if tipo == "ouvir.fim":
-            juntos = trechos.copy()
-            trechos.clear()
+            juntos = remoto["trechos"]
+            remoto["trechos"] = []
+            remoto["sobra"] = np.zeros(0, dtype=np.int16)
+            capturava = remoto["capturando"]
+            remoto["capturando"] = False
+            continuo = remoto["continuo"]
+            remoto["continuo"] = False
+
+            # No modo continuo, `ouvir.fim` e "fechei o microfone", nao
+            # "transcreva". O que estava sendo capturado so vale se o wake word
+            # ja tinha disparado.
+            if continuo and not capturava:
+                print(f"{CINZA}celular parou de escutar{FIM}")
+                return
             if not juntos:
                 return
-
-            audio = np.concatenate(juntos)
-            if len(audio) > MAXIMO_DE_VOZ_REMOTA:
-                audio = audio[-MAXIMO_DE_VOZ_REMOTA:]
-                print(f"{AMBAR}  celular: cortado nos últimos 25s{FIM}")
-
-            try:
-                voz_remota.put_nowait(audio)
-            except queue.Full:
-                print(f"{AMBAR}  celular: ainda respondendo a anterior{FIM}")
+            _entregar_voz(np.concatenate(juntos))
 
     cerebro.ao_comando = atender_ordem
 
@@ -923,15 +1056,15 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                         cerebro,
                         transcritor,
                         sintetizador,
-                        falante,
                         do_celular,
                         sessao_id,
                     )
                     if desfecho is not None:
                         sessao_id = desfecho.sessao_id
-                    # O microfone da máquina ouviu a resposta tocando; sem
-                    # isto o wake word disputaria com o próprio eco.
-                    microfone.descartar_acumulado()
+                    # Nada de `descartar_acumulado` aqui: a resposta saiu no
+                    # celular, e o microfone da máquina não ouviu eco nenhum.
+                    # Jogar fora o acumulado engoliria um "hey jarvis" dito
+                    # nesta sala enquanto o telefone respondia.
                     continue
 
                 ativacao = detector.alimentar(quadro)

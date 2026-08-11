@@ -352,6 +352,30 @@ O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` po
 
 ---
 
+## D26 — O celular ouve e responde; o wake word continua sendo um só
+
+**Contexto.** D25 deixou o celular como microfone de botão, com a resposta saindo no alto-falante da máquina. O Jose pediu as duas metades que faltavam: chamar por "ei jarvis" no telefone, e ouvir a resposta nele.
+
+**Decisão.** O navegador transmite continuamente e o **detector do pipeline** decide se alguém chamou — uma segunda instância do openWakeWord, no mesmo processo. A fala sintetizada volta pelo socket em PCM base64 e toca no navegador. Quando a volta começou no celular, a resposta sai **só** no celular.
+
+**Por quê.**
+
+- **Nenhum wake word dentro do navegador.** Seria `onnxruntime-web` mais três modelos sobre uma bateria de celular, para chegar a um detector pior que o que já existe — o daqui está calibrado nesta voz, com `WAKE_LIMIAR=0.33` medido na fase 1. Transmitir 43KB/s é mais barato que carregar e recalibrar.
+- **Segunda instância, e não a mesma.** O openWakeWord guarda estado entre quadros; intercalar dois fluxos de áudio numa instância só misturaria as duas salas. Nasce sob demanda: carregar os três modelos custa cerca de um segundo, e nem toda sessão usa o celular.
+- **A resposta não toca nos dois.** Sairia a mesma frase duas vezes, defasada pela viagem. Quem perguntou de lá ouve de lá.
+- **`reportar_em_ordem` ao lado de `reportar`.** O caminho normal descarta o aviso mais velho quando a fila enche, e isso é certo para nível de áudio e uso de CPU. Para áudio não: um pedaço perdido no meio não degrada a resposta, corta uma sílaba fora e vira outra palavra. O caminho novo espera vaga, com teto de dois segundos.
+- **A saudação vai junto.** Sem retorno sonoro a pessoa repete "ei jarvis" achando que não pegou — foi o que motivou trocar o bipe por uma frase. No celular vale ainda mais: não há nem o LED do microfone da máquina para olhar. Vai o array já sintetizado no boot, e não uma chamada ao sintetizador, porque essa linha roda na thread de comandos.
+- **O microfone cala enquanto ele fala.** No modo contínuo o microfone segue aberto durante a resposta, e o que ele capta é a voz do agente a centímetros de distância. Sem calar, a resposta atravessa a palavra de ativação e vira a pergunta seguinte. Calar sem fechar: fechar e reabrir acenderia o indicador de gravação do sistema a cada frase e pediria permissão de novo no iPhone.
+
+**Limites conhecidos, e são do aparelho, não do código.**
+
+1. **A aba tem que ficar em primeiro plano.** O iOS suspende o áudio de aba em segundo plano ou de tela bloqueada, e a escuta morre junto. Não há como contornar isso numa página web — só um app nativo resolveria.
+2. **Consumo.** Uns 43KB/s subindo enquanto ligado, mais tela acesa. É modo de uso deliberado, não algo para deixar ligado o dia todo — daí ser um botão que se liga, e não o padrão.
+
+**Muda.** `fala.inicio`/`fala.pedaco`/`fala.fim` e `ouvir.abrir` nos contratos; `confianca` vira opcional em `ouvindo`, porque o toque no botão não tem pontuação de wake word e inventar `1.0` afirmaria uma certeza que ninguém mediu. `voice/audio/remoto.py`, `reportar_em_ordem` no `Cerebro`, `apps/web/src/alto-falante.ts`.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

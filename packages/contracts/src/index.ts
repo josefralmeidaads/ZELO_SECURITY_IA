@@ -228,7 +228,14 @@ export type EscolhaDeAudio = z.infer<typeof EscolhaDeAudioSchema>
 export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('ouvindo'),
-    confianca: z.number().min(0).max(1),
+    /**
+     * A pontuação do wake word, quando houve wake word.
+     *
+     * Ausente quando a escuta começou por um toque no botão do celular: ali
+     * não há detector para pontuar, e inventar `1.0` seria afirmar uma certeza
+     * que ninguém mediu — o painel exibe esse número.
+     */
+    confianca: z.number().min(0).max(1).optional(),
   }),
   z.object({ tipo: z.literal('silencio') }),
   z.object({
@@ -287,6 +294,24 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('falando'), texto: z.string() }),
   /** O pipeline calou a pedido do painel, e diz quanto áudio jogou fora. */
   z.object({ tipo: z.literal('calou'), blocos: z.number().int().min(0) }),
+  /**
+   * A resposta vai sair no navegador, e não no alto-falante da máquina.
+   *
+   * Acontece quando a volta começou no celular: quem perguntou de lá espera
+   * ouvir de lá. Tocar nos dois daria a mesma frase duas vezes, defasada pela
+   * viagem — e é assim que se descobre que o alto-falante errado estava
+   * ligado.
+   *
+   * `taxa` vem no começo porque ela depende do sintetizador carregado: o Piper
+   * entrega 22050Hz, o XTTS 24000. O navegador não pode adivinhar.
+   */
+  z.object({
+    tipo: z.literal('fala.inicio'),
+    taxa: z.number().int().positive(),
+  }),
+  /** Um pedaço de PCM 16 bits mono, base64 — o mesmo formato da ida. */
+  z.object({ tipo: z.literal('fala.pedaco'), pcm: z.string() }),
+  z.object({ tipo: z.literal('fala.fim') }),
   z.object({
     tipo: z.literal('pronto'),
     /** Identificador do sintetizador realmente carregado. */
@@ -511,7 +536,21 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
    * indicador de escuta enquanto o usuário ainda fala.
    */
   z.object({ tipo: z.literal('ouvir.trecho'), pcm: z.string() }),
-  /** O dedo saiu do botão: transcreva o que chegou e responda. */
+  /**
+   * Abre a escuta, dizendo de que jeito.
+   *
+   * `continuo: false` é o botão: tudo que chegar até o `ouvir.fim` é uma frase
+   * só, e vai direto para a transcrição.
+   *
+   * `continuo: true` é o "ei jarvis" pelo celular: o áudio atravessa a mesma
+   * palavra de ativação que roda para o microfone da máquina — o modelo já
+   * está carregado e já está calibrado na voz do usuário (`WAKE_LIMIAR`).
+   * Rodar um segundo detector dentro do navegador significaria carregar
+   * `onnxruntime-web` e três modelos por cima de uma bateria de celular, para
+   * chegar a um resultado pior que o que já existe.
+   */
+  z.object({ tipo: z.literal('ouvir.abrir'), continuo: z.boolean() }),
+  /** Fecha a escuta. No modo do botão, é também "transcreva o que chegou". */
   z.object({ tipo: z.literal('ouvir.fim') }),
 ])
 

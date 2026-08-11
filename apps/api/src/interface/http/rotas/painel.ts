@@ -355,15 +355,23 @@ export function registrarRotasDoPainel(
         return
       }
 
+      case 'ouvir.abrir':
       case 'ouvir.trecho':
       case 'ouvir.fim': {
         // A API não transcreve: ela repassa. O faster-whisper vive no
         // processo Python e já está carregado na GPU — um segundo modelo aqui
         // custaria VRAM e divergiria do primeiro na primeira atualização.
-        const ordem =
-          comando.tipo === 'ouvir.trecho'
-            ? { tipo: 'ouvir.trecho', pcm: comando.pcm }
-            : { tipo: 'ouvir.fim' }
+        // Reencaixado campo a campo, e não repassado inteiro: o objeto que
+        // sai daqui é o que o pipeline vai ler, e um `...comando` carregaria
+        // junto qualquer coisa que o schema venha a ganhar depois.
+        let ordem: Record<string, unknown>
+        if (comando.tipo === 'ouvir.trecho') {
+          ordem = { tipo: 'ouvir.trecho', pcm: comando.pcm }
+        } else if (comando.tipo === 'ouvir.abrir') {
+          ordem = { tipo: 'ouvir.abrir', continuo: comando.continuo }
+        } else {
+          ordem = { tipo: 'ouvir.fim' }
+        }
 
         if (mandarAoPipeline(ordem) === 0) {
           // Falar ao microfone e não receber nada é o pior desfecho possível:

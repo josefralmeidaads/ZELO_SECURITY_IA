@@ -33,6 +33,16 @@ export class MicrofoneIndisponivel extends Error {}
 export interface Captura {
   /** Encerra e libera o microfone. Idempotente. */
   parar: () => void
+  /**
+   * Para de mandar áudio sem fechar o microfone.
+   *
+   * Serve para o modo "ei jarvis": enquanto o agente responde pelo alto-falante
+   * do próprio aparelho, o que o microfone capta é a voz dele. Sem isto, a
+   * resposta atravessa a palavra de ativação e vira a próxima pergunta.
+   * Fechar e reabrir o microfone a cada resposta acenderia o indicador de
+   * gravação do sistema a cada frase e pediria permissão de novo no iPhone.
+   */
+  silenciar: (valor: boolean) => void
 }
 
 /**
@@ -190,6 +200,7 @@ export async function capturar({
   })
 
   let parado = false
+  let mudo = false
 
   function parar(): void {
     if (parado) return
@@ -211,7 +222,7 @@ export async function capturar({
   const desarmar = setTimeout(parar, LIMITE_MS)
 
   coletor.port.onmessage = (mensagem: MessageEvent<Float32Array>) => {
-    if (parado) return
+    if (parado || mudo) return
 
     const amostras = paraDezesseisK(mensagem.data, contexto.sampleRate)
     aoPedaco(paraBase64(amostras))
@@ -227,7 +238,15 @@ export async function capturar({
 
   origem.connect(coletor)
 
-  return { parar }
+  return {
+    parar,
+    silenciar: (valor) => {
+      mudo = valor
+      // Zera o indicador ao silenciar: um anel parado num valor antigo diria
+      // que o microfone está captando aquilo agora.
+      if (valor && aoNivel !== undefined) aoNivel(0)
+    },
+  }
 }
 
 /**

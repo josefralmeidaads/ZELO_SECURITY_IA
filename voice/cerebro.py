@@ -52,7 +52,10 @@ Evento = Pedaco | Fim | Erro
 # Quantos avisos podem esperar para sair. Pequeno de propósito: se a fila
 # encheu, o painel está mais lento que o pipeline, e aviso velho de estado ao
 # vivo não vale nada — o mais novo já o substituiu.
-FILA_DE_AVISOS = 24
+# Vinte e quatro bastavam quando tudo aqui era aviso de estado. A fala
+# sintetizada indo para o celular passa pela mesma fila, e uma resposta longa
+# do Piper enche isso antes de o carteiro dar a primeira volta.
+FILA_DE_AVISOS = 256
 
 
 class Cerebro:
@@ -118,6 +121,23 @@ class Cerebro:
                 self._avisos.put_nowait(evento)
             except (queue.Empty, queue.Full):  # pragma: no cover
                 pass
+
+    def reportar_em_ordem(self, **evento: object) -> None:
+        """Como `reportar`, mas **espera vaga em vez de descartar**.
+
+        Existe para o áudio da fala e para mais nada. Aviso de estado perde o
+        valor em milissegundos e descartar o mais velho é o certo; um pedaço de
+        PCM perdido no meio de uma frase não degrada a resposta, corta uma
+        sílaba fora e vira outra palavra.
+
+        Espera com teto: se o painel fechou e a fila parou de escoar, dois
+        segundos por pedaço travariam a volta inteira. Passou disso, desiste —
+        o som já não tem para onde ir.
+        """
+        try:
+            self._avisos.put(evento, timeout=2.0)
+        except queue.Full:  # pragma: no cover
+            pass
 
     def _entregar(self) -> None:
         while True:

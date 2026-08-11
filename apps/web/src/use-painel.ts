@@ -12,6 +12,7 @@ import type {
 import type { EstadoDoReator } from '@iron/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { AltoFalante } from './alto-falante.js'
 import { ligar, type Ligacao } from './api.js'
 import { capturar, microfoneDisponivel, type Captura } from './microfone.js'
 
@@ -91,6 +92,16 @@ export interface EstadoDoPainel {
   readonly falando: boolean
   /** Abre o microfone, ou fecha se já estiver aberto. */
   readonly alternarMicrofone: () => void
+  /**
+   * O celular está escutando "ei jarvis" continuamente.
+   *
+   * Diferente de `falando`, que é o botão de uma frase só: aqui o microfone
+   * fica aberto e o áudio atravessa a palavra de ativação do pipeline — a
+   * mesma que roda para o microfone da máquina.
+   */
+  readonly escutandoSempre: boolean
+  /** Liga ou desliga o "ei jarvis" por este navegador. */
+  readonly alternarEscutaContinua: () => void
 }
 
 /**
@@ -141,11 +152,24 @@ export function usePainel(): EstadoDoPainel {
   const [fatos, setFatos] = useState<readonly FatoPessoal[]>([])
   const [rotinas, setRotinas] = useState<readonly Rotina[]>([])
   const [falando, setFalando] = useState(false)
+  const [escutandoSempre, setEscutandoSempre] = useState(false)
 
   // Lido uma vez: contexto seguro não muda no meio da sessão, e chamar a cada
   // render faria a árvore depender de uma consulta ao ambiente.
   const [podeFalar] = useState(microfoneDisponivel)
   const captura = useRef<Captura | undefined>(undefined)
+
+  /**
+   * A voz do agente saindo neste aparelho.
+   *
+   * Um só por sessão, e vivo entre as respostas: o iPhone só deixa criar
+   * `AudioContext` dentro de um toque, e a resposta chega muito depois do
+   * toque que a pediu.
+   */
+  const altoFalante = useRef<AltoFalante>(new AltoFalante())
+
+  /** Se o microfone deve voltar a mandar áudio quando a fala terminar. */
+  const retomarApos = useRef(false)
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const ligacao = useRef<Ligacao | undefined>(undefined)
@@ -250,6 +274,28 @@ export function usePainel(): EstadoDoPainel {
             ...(pipeline.gpu === undefined ? {} : { gpu: pipeline.gpu }),
             ...(pipeline.vram === undefined ? {} : { vram: pipeline.vram }),
           })
+        } else if (pipeline.tipo === 'fala.inicio') {
+          altoFalante.current.abrir(pipeline.taxa)
+          // Cala o microfone antes da primeira amostra sair. No modo "ei
+          // jarvis" o microfone continua aberto durante a resposta, e o que
+          // ele capta é a voz do próprio agente a centímetros de distância —
+          // sem isto, a resposta atravessa a palavra de ativação e vira a
+          // pergunta seguinte.
+          retomarApos.current = captura.current !== undefined
+          captura.current?.silenciar(true)
+        } else if (pipeline.tipo === 'fala.pedaco') {
+          altoFalante.current.tocar(pipeline.pcm)
+        } else if (pipeline.tipo === 'fala.fim') {
+          // Espera o que já está agendado terminar de tocar, e só então
+          // reabre. O evento diz que o pipeline parou de mandar, não que o
+          // alto-falante parou de falar — entre os dois há a fila inteira.
+          if (retomarApos.current) {
+            const espera = altoFalante.current.restanteS() * 1_000 + 250
+            retomarApos.current = false
+            setTimeout(() => {
+              captura.current?.silenciar(false)
+            }, espera)
+          }
         } else if (pipeline.tipo === 'transcrevendo') {
           setEscuta('transcrevendo')
           // Parou de captar: o anel desincha em vez de congelar no último
@@ -361,6 +407,10 @@ export function usePainel(): EstadoDoPainel {
 
     setErro(undefined)
     setFalando(true)
+    // Dentro do toque, e não quando a resposta chegar: o iPhone só libera o
+    // áudio de saída durante um gesto do usuário.
+    altoFalante.current.preparar()
+    ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: false })
 
     void capturar({
       aoPedaco: (pcm) => {
@@ -390,8 +440,63 @@ export function usePainel(): EstadoDoPainel {
       })
   }, [])
 
+  /**
+   * O "ei jarvis" por este navegador.
+   *
+   * O microfone fica aberto e o áudio sobe continuamente; quem decide se
+   * alguém chamou é o **detector do pipeline**, o mesmo que escuta o microfone
+   * da máquina e já está calibrado nesta voz. Um segundo detector aqui dentro
+   * significaria `onnxruntime-web` e três modelos sobre uma bateria de
+   * celular, para chegar a um resultado pior que o que já existe.
+   *
+   * O preço é honesto e vale dizer: sobem uns 43KB/s enquanto está ligado, e
+   * a aba precisa continuar em primeiro plano — o iPhone suspende o áudio de
+   * uma aba em segundo plano ou de tela bloqueada, e a escuta morre junto.
+   */
+  const alternarEscutaContinua = useCallback(() => {
+    if (captura.current !== undefined) {
+      captura.current.parar()
+      return
+    }
+
+    setErro(undefined)
+    setEscutandoSempre(true)
+    altoFalante.current.preparar()
+    ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: true })
+
+    void capturar({
+      aoPedaco: (pcm) => {
+        ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm })
+      },
+      aoFim: () => {
+        captura.current = undefined
+        setEscutandoSempre(false)
+        setNivel(0)
+        ligacao.current?.enviar({ tipo: 'ouvir.fim' })
+      },
+      aoNivel: setNivel,
+    })
+      .then((aberta) => {
+        captura.current = aberta
+      })
+      .catch((erro: unknown) => {
+        setEscutandoSempre(false)
+        setErro(
+          erro instanceof Error
+            ? erro.message
+            : 'Não consegui abrir o microfone.',
+        )
+      })
+  }, [])
+
   const calar = useCallback(() => {
     ligacao.current?.enviar({ tipo: 'calar' })
+    // Cala os dois alto-falantes: o da máquina pelo pipeline, o deste aparelho
+    // aqui mesmo. Mandar só o comando deixaria o celular terminando a frase
+    // que o usuário acabou de interromper.
+    altoFalante.current.calar()
+    retomarApos.current = false
+    captura.current?.silenciar(false)
     // Sai de "falando" na hora, sem esperar o pipeline confirmar. O áudio
     // ainda em voo termina o bloco atual — abortá-lo no meio daria um estalo —
     // e uma tela que continua dizendo "RESPONDENDO" depois do clique parece
@@ -430,5 +535,7 @@ export function usePainel(): EstadoDoPainel {
     podeFalar,
     falando,
     alternarMicrofone,
+    escutandoSempre,
+    alternarEscutaContinua,
   }
 }

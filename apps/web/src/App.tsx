@@ -277,12 +277,19 @@ export function App(): React.JSX.Element {
 
           {/* Falar pelo navegador. Só existe onde há microfone: no celular
               aberto por IP na LAN não há contexto seguro, e um botão que não
-              pode funcionar é pior que botão nenhum. */}
-          {painel.podeFalar && estado !== 'falando' && (
+              pode funcionar é pior que botão nenhum.
+
+              Fica visível **inclusive enquanto ele responde**: é aqui que mora
+              o "parar de escutar", e escondê-lo durante a fala deixaria o
+              microfone aberto sem controle à vista justamente quando o
+              usuário quer desligá-lo. */}
+          {painel.podeFalar && (
             <BotaoDeFalar
               falando={painel.falando}
               nivel={painel.nivel}
               aoAlternar={painel.alternarMicrofone}
+              escutandoSempre={painel.escutandoSempre}
+              aoAlternarEscuta={painel.alternarEscutaContinua}
             />
           )}
 
