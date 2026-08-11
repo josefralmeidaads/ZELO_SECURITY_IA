@@ -142,3 +142,52 @@ test('o 401 carrega o cabeçalho de origem, senão o navegador esconde o erro', 
 
   await servidor.close()
 })
+
+test('atrás de um proxy, nem o loopback passa sem token', async () => {
+  // `tailscale serve` termina o HTTPS e repassa para o localhost: TODA
+  // requisição chega como loopback, a do celular inclusive. Com a confiança
+  // ligada, o token deixaria de ser cobrado de qualquer um que alcance o
+  // proxy — e a única autenticação seria a do Tailscale.
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(
+    carregarAmbiente({
+      NODE_ENV: 'test',
+      API_HOST: '0.0.0.0',
+      API_TOKEN: TOKEN,
+      API_CONFIAR_LOOPBACK: 'false',
+    }),
+  )
+
+  const sem = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(sem.statusCode, 401)
+
+  const com = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '127.0.0.1',
+    headers: { authorization: `Bearer ${TOKEN}` },
+  })
+  assert.equal(com.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('o padrão continua confiando no loopback', async () => {
+  // O uso normal não pode ficar mais chato: o pipeline de voz e o dev.mjs
+  // falam por 127.0.0.1, e exigir credencial deles não protegeria ninguém.
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(ambienteExposto())
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(resposta.statusCode, 200)
+
+  await servidor.close()
+})

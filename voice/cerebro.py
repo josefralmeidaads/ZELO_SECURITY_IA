@@ -56,7 +56,9 @@ FILA_DE_AVISOS = 24
 
 
 class Cerebro:
-    def __init__(self, url: str, timeout: float = 120.0) -> None:
+    def __init__(
+        self, url: str, timeout: float = 120.0, token: str = ""
+    ) -> None:
         try:
             import httpx
         except ImportError as erro:  # pragma: no cover
@@ -71,7 +73,9 @@ class Cerebro:
         # Conexão viva para os avisos. `httpx.post` no nível do módulo abre e
         # fecha um TCP a cada chamada; com o nível de áudio saindo sete vezes
         # por segundo, isso é um aperto de mão por aviso.
-        self._cliente = httpx.Client(timeout=1.0)
+        self._token = token
+        cabecalhos = {} if token == "" else {"authorization": f"Bearer {token}"}
+        self._cliente = httpx.Client(timeout=1.0, headers=cabecalhos)
 
         self._socket: object | None = None
         self._proxima_tentativa = 0.0
@@ -143,13 +147,9 @@ class Cerebro:
             except ImportError:
                 return
 
-            endereco = self._url.replace("http://", "ws://").replace(
-                "https://", "wss://"
-            )
+            endereco = self._endereco_do_socket("/pipeline/comandos")
             try:
-                socket = create_connection(
-                    f"{endereco}/pipeline/comandos", timeout=5
-                )
+                socket = create_connection(endereco, timeout=5)
             except Exception:  # noqa: BLE001 — ver docstring
                 time.sleep(3.0)
                 continue
@@ -222,17 +222,30 @@ class Cerebro:
             self._proxima_tentativa = agora + 3600.0
             return None
 
-        endereco = self._url.replace("http://", "ws://").replace(
-            "https://", "wss://"
-        )
         try:
-            socket = create_connection(f"{endereco}/pipeline/eventos", timeout=2)
+            socket = create_connection(
+                self._endereco_do_socket("/pipeline/eventos"), timeout=2
+            )
             socket.settimeout(2)
         except Exception:  # noqa: BLE001 — ver docstring de `reportar`
             return None
 
         self._socket = socket
         return socket
+
+    def _endereco_do_socket(self, caminho: str) -> str:
+        """O endereço do socket, com o token quando houver.
+
+        O `websocket-client` até aceita cabeçalho, mas a URL é o canal que o
+        navegador também usa — manter os dois iguais evita dois caminhos de
+        autenticação para depurar quando um deles falhar.
+        """
+        base = self._url.replace("http://", "ws://").replace("https://", "wss://")
+        if self._token == "":
+            return f"{base}{caminho}"
+        from urllib.parse import quote
+
+        return f"{base}{caminho}?token={quote(self._token)}"
 
     def _fechar_socket(self) -> None:
         socket = self._socket

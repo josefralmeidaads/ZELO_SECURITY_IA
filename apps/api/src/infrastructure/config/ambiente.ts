@@ -15,6 +15,24 @@ const EsquemaAmbiente = z.object({
   API_HOST: z.string().default('127.0.0.1'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3333),
   API_TOKEN: z.string().min(32).optional(),
+  /**
+   * Se requisição vinda da própria máquina dispensa o token.
+   *
+   * `true` por padrão, e é o certo no uso normal: o pipeline de voz e o
+   * `dev.mjs` falam por `127.0.0.1`, e exigir credencial deles não protegeria
+   * ninguém — quem já está na máquina lê este arquivo.
+   *
+   * **Vire para `false` atrás de um proxy.** O `tailscale serve` entrega
+   * HTTPS e repassa para o `localhost`, então TODA requisição chega como
+   * loopback — inclusive a do celular. Com a confiança ligada, o token deixa
+   * de ser cobrado de qualquer um que alcance o proxy, e a única autenticação
+   * que resta é a do Tailscale. Ela é boa, mas é uma só, e o boot não deveria
+   * decidir isso em silêncio.
+   */
+  API_CONFIAR_LOOPBACK: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((valor) => valor === 'true'),
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
     .default('development'),

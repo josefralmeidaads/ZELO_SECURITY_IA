@@ -617,7 +617,7 @@ def dizer(config: Config, texto: str) -> int:
     cronometro = Cronometro()
     try:
         with Falante(sintetizador.taxa_de_amostragem, saida) as falante:
-            desfecho = _responder(Cerebro(config.api_url), sintetizador,
+            desfecho = _responder(Cerebro(config.api_url, token=config.api_token), sintetizador,
                                   falante, cronometro, texto, None)
             falante.aguardar_silencio()
     except AltoFalanteIndisponivel as erro:
@@ -669,7 +669,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
         print(f"\n{VERMELHO}{erro}{FIM}\n")
         return 1
 
-    cerebro = Cerebro(config.api_url)
+    cerebro = Cerebro(config.api_url, token=config.api_token)
 
     # A escolha do painel, quando existe, ganha do `.env`: quem acabou de
     # clicar espera que valha agora. `None` é "o painel nunca escolheu";

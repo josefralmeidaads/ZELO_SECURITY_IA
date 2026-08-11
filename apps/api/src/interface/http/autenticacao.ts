@@ -71,10 +71,15 @@ function tokenDaRequisicao(requisicao: FastifyRequest): string | undefined {
  * apresentar credencial. A meia salvaguarda era pior que nenhuma, porque a
  * mensagem no boot dava a garantia por escrito.
  *
- * **Só vale para quem vem de fora.** Requisição de loopback passa direto: o
- * pipeline de voz e o `infra/dev.mjs` rodam na mesma máquina, e obrigá-los a
- * carregar o token acrescentaria uma configuração que não protege ninguém —
- * quem já está na máquina lê o `.env`.
+ * **Por padrão, só vale para quem vem de fora.** Requisição de loopback passa
+ * direto: o pipeline de voz e o `infra/dev.mjs` rodam na mesma máquina, e
+ * obrigá-los a carregar o token não protegeria ninguém — quem já está na
+ * máquina lê o `.env`.
+ *
+ * Isso deixa de valer atrás de um proxy: com `tailscale serve`, o HTTPS
+ * termina no Tailscale e a requisição chega ao Fastify vinda do `localhost` —
+ * a do celular inclusive. `API_CONFIAR_LOOPBACK=false` fecha essa porta, e aí
+ * até o pipeline de voz apresenta o token.
  *
  * Não faz nada quando a API está fechada, que é o padrão.
  */
@@ -95,7 +100,14 @@ export function exigirToken(
       return
     }
 
-    if (LOOPBACK.has(requisicao.ip) || ABERTAS.has(requisicao.url)) {
+    if (ABERTAS.has(requisicao.url)) {
+      seguir()
+      return
+    }
+
+    // Atrás de um proxy — `tailscale serve`, por exemplo — tudo chega como
+    // loopback, inclusive o celular. Ver `API_CONFIAR_LOOPBACK`.
+    if (ambiente.API_CONFIAR_LOOPBACK && LOOPBACK.has(requisicao.ip)) {
       seguir()
       return
     }

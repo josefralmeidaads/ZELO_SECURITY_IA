@@ -38,6 +38,7 @@ class Config:
     voz_saida: str | None
     voz_entrada: str | None
     api_url: str
+    api_token: str
 
     @property
     def voz_privada_ativa(self) -> bool:
@@ -89,4 +90,9 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         voz_entrada=(env.get("VOICE_ENTRADA", "").strip() or None),
         # D5: a API vive em 127.0.0.1. O pipeline de voz roda na mesma máquina.
         api_url=env.get("API_URL", "http://127.0.0.1:3333").strip(),
+        # Vazio no uso normal: a API só cobra token quando está exposta, e por
+        # padrão nem de quem vem da própria máquina. Atrás de um proxy — o
+        # `tailscale serve` faz tudo chegar como loopback — ela passa a cobrar
+        # de todo mundo, e o pipeline precisa apresentar.
+        api_token=env.get("API_TOKEN", "").strip(),
     )
