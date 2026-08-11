@@ -243,9 +243,38 @@ async function esperarResponder(url, servico, tentativas = 90) {
   return false
 }
 
+/**
+ * Manda o Ollama soltar o modelo da VRAM.
+ *
+ * Ele mantém o modelo carregado por cinco minutos depois da última pergunta, e
+ * um modelo de 8B são cinco gigabytes — mais da metade de uma 5070. Encerrar o
+ * agente e a placa continuar ocupada por cinco minutos é o tipo de coisa que
+ * só se nota quando a próxima coisa não cabe.
+ *
+ * `keep_alive: 0` é o jeito documentado de descarregar. Melhor esforço com
+ * prazo curto: se o Ollama não estiver no ar, não há o que soltar, e ninguém
+ * deve esperar por um encerramento.
+ */
+async function soltarOllama() {
+  try {
+    await fetch(`${OLLAMA_URL}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: OLLAMA_MODELO, keep_alive: 0 }),
+      signal: AbortSignal.timeout(1500),
+    })
+  } catch {
+    // Ollama fora do ar, ou demorou. Nos dois casos não há o que fazer.
+  }
+}
+
 function derrubarTudo(codigo = 0) {
   if (encerrando) return
   encerrando = true
+
+  // Antes de matar os filhos, e daqui direto: depender de um processo que está
+  // morrendo para liberar memória é depender do que menos se pode garantir.
+  void soltarOllama()
 
   for (const { filho } of filhos) {
     try {
@@ -263,9 +292,12 @@ function derrubarTudo(codigo = 0) {
     }
   }
 
+  // 1,6s e não 0,5s: o `taskkill /T` precisa percorrer a árvore, e o pedido ao
+  // Ollama tem 1,5s de prazo. Sair antes deixaria os dois pela metade —
+  // processos órfãos e o modelo ainda na VRAM.
   setTimeout(() => {
     process.exit(codigo)
-  }, 500)
+  }, 1_600)
 }
 
 // --- orquestração ---------------------------------------------------------
@@ -326,10 +358,17 @@ async function principal() {
   )
 }
 
-process.on('SIGINT', () => {
-  process.stdout.write(`\n${CORES.fraco}encerrando…${CORES.fim}\n`)
-  derrubarTudo(0)
-})
+// Ctrl+C, `taskkill` sem `/F`, e o fechar da janela do terminal. Os três
+// chegam por sinais diferentes no Windows, e tratar só o primeiro deixava
+// processos vivos e a VRAM ocupada nos outros dois.
+for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
+  process.on(sinal, () => {
+    process.stdout.write(
+      `\n${CORES.fraco}encerrando tudo e soltando a GPU…${CORES.fim}\n`,
+    )
+    derrubarTudo(0)
+  })
+}
 
 principal().catch((erro) => {
   morrer(erro instanceof Error ? erro.message : String(erro))

@@ -132,7 +132,15 @@ def eh_eco(texto: str) -> bool:
     return False
 
 # Porta usada só como tranca de instância única. Ver `travar_instancia`.
-PORTA_DA_TRANCA = 8788
+#
+# **8789, e não 8788.** A 8788 é da ponte do XTTS (`PONTE_VOZ_URL`), e as duas
+# colidiam: hoje passa despercebido porque a ponte só sobe com
+# `VOICE_PROFILE=privada`, mas no dia em que a voz privada ligasse, uma das
+# duas falharia ao subir — e a mensagem diria "já existe um pipeline de voz
+# rodando", que é a explicação errada para o problema certo.
+#
+# Vizinhas de propósito: 8787 é a ponte da casa, 8788 a da voz, 8789 a tranca.
+PORTA_DA_TRANCA = 8789
 
 # A referência viva da tranca.
 #
