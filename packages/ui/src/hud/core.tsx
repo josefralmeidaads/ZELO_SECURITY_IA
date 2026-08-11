@@ -236,11 +236,20 @@ export function Core({
     // ela **respira**. Sobe rápido e desce devagar, como envelope de áudio —
     // é o que faz a bolha parecer reagir à voz em vez de piscar com ela.
     let suave = 0
+    // Quanto o Core está vivo agora, de 0 a 1.
+    //
+    // **Em repouso ele fica parado.** O relógio interno só anda multiplicado
+    // por isto, então com atividade zero nada gira, nada pulsa e nada se
+    // estica: o objeto congela onde está, e volta a andar de onde parou. Um
+    // Core que se mexe sozinho o dia todo não reflete nada — só chama atenção
+    // para si num momento em que não há o que ver.
+    let atividade = 0
 
     const desenhar = (agora: number): void => {
       const dt = Math.min((agora - anterior) / 1000, 0.05)
       anterior = agora
-      if (!reduzido) tempo += dt
+      // O relógio anda com a atividade, não com o mundo.
+      if (!reduzido) tempo += dt * atividade
 
       const config = ESTADOS[estadoRef.current]
       const cor = cores.get(config.token) ?? [255, 195, 0]
@@ -248,6 +257,15 @@ export function Core({
       const subindo = alvo > suave
       suave += (alvo - suave) * Math.min(1, dt * (subindo ? 18 : 5))
       const forca = suave
+
+      // Durante a volta há sempre um mínimo de vida, mesmo em silêncio: entre
+      // transcrever e pensar ninguém fala, e congelar ali pareceria travamento.
+      // Fora dela, zero.
+      const alvoDeAtividade =
+        estadoRef.current === 'parado' ? 0 : Math.max(0.3, forca)
+      atividade +=
+        (alvoDeAtividade - atividade) *
+        Math.min(1, dt * (alvoDeAtividade > atividade ? 6 : 2.2))
 
       const cx = largura / 2
       const cy = altura / 2
@@ -318,7 +336,9 @@ export function Core({
       }
 
       // --- raios ------------------------------------------------------------
-      const energia = config.energia + forca * 0.9
+      // A energia é quase toda do som. A parcela do estado é o piso que
+      // impede o objeto de parecer morto no meio de uma volta silenciosa.
+      const energia = (config.energia * 0.35 + forca * 1.5) * atividade
       for (const [i, dir] of raios.entries()) {
         const fase = (fases[i] ?? 0) + tempo * (1.1 + (i % 5) * 0.23)
         // Nunca some por completo: raio que zera pisca, e piscar num objeto
@@ -370,7 +390,7 @@ export function Core({
       // percorrendo-a de polo a polo. É o que transforma "bolha luminosa" em
       // "coisa que responde ao som" — o Jose pediu que refletisse a onda, e
       // uma onda que atravessa o corpo é o que se vê num alto-falante.
-      const inflado = 1 + forca * 0.22
+      const inflado = 1 + forca * 0.34
       for (const ponto of pontos) {
         const onda =
           1 + Math.sin(ponto.y * 5.2 - tempo * 6) * 0.07 * (0.25 + forca)
@@ -392,9 +412,9 @@ export function Core({
       }
 
       // --- núcleo -----------------------------------------------------------
-      const pulso =
-        1 + Math.sin(tempo * (estadoRef.current === 'parado' ? 1.6 : 4)) * 0.08
-      const raioNucleo = R * (0.4 + forca * 0.26) * pulso
+      // O pulso do núcleo também nasce da atividade: parado, ele fica firme.
+      const pulso = 1 + Math.sin(tempo * 4) * 0.08 * atividade
+      const raioNucleo = R * (0.38 + forca * 0.32) * pulso
       const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, raioNucleo)
       halo.addColorStop(0, 'rgba(255, 248, 232, 0.95)')
       halo.addColorStop(
@@ -465,6 +485,7 @@ function AnelDeHud({
   confianca: number | undefined
 }): React.JSX.Element {
   const escutando = estado === 'ouvindo'
+  const parado = estado === 'parado'
   const forca = Math.min(Math.max(nivel, 0), 1)
   const cor = `var(${ESTADOS[estado].token})`
 
@@ -515,7 +536,10 @@ function AnelDeHud({
         strokeWidth="2"
         strokeDasharray="22 14"
         className="anima-girar-inverso giro-centro"
-        style={{ ['--giro' as string]: '95s' }}
+        style={{
+          ['--giro' as string]: '95s',
+          animationPlayState: parado ? 'paused' : 'running',
+        }}
       />
 
       {/* Trilho do arco. Diz que existe uma escala ali mesmo sem valor. */}
