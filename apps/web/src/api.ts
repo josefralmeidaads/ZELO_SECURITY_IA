@@ -143,5 +143,12 @@ export async function criarRotina(nova: NovaRotina): Promise<void> {
 }
 
 export async function esquecerRotina(id: string): Promise<void> {
-  await fetch(`${API}/rotinas/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  const resposta = await fetch(`${API}/rotinas/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+  // Sem esta checagem a falha some: a tela recarregava a lista, a frase
+  // continuava lá, e não havia nada dizendo por quê.
+  if (!resposta.ok) {
+    throw new Error(`falha ao apagar a frase (${String(resposta.status)})`)
+  }
 }

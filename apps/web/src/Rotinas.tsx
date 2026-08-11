@@ -71,7 +71,16 @@ export function Rotinas(): React.JSX.Element {
   }
 
   async function remover(id: string): Promise<void> {
-    await esquecerRotina(id)
+    setErro(undefined)
+    try {
+      await esquecerRotina(id)
+    } catch {
+      // Um botão que não faz nada é pior que um que explica: o navegador
+      // bloqueia o pedido antes de sair quando o CORS não anuncia o método, e
+      // sem isto a tela só recarregava a mesma lista.
+      setErro('Não consegui apagar. A API está no ar?')
+      return
+    }
     setRecarga((n) => n + 1)
   }
 

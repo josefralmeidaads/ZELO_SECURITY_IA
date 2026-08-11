@@ -50,7 +50,14 @@ export async function criarServidor(
       void resposta.header('vary', 'origin')
     }
     void resposta.header('access-control-allow-headers', 'content-type')
-    void resposta.header('access-control-allow-methods', 'GET,POST,OPTIONS')
+    // DELETE precisa estar aqui: o navegador manda um preflight antes dele, e
+    // um método não anunciado é bloqueado **antes** de a requisição sair. O
+    // sintoma não é um erro de servidor, é botão que não faz nada — foi o que
+    // aconteceu com "apagar frase" e com "esquecer" da memória pessoal.
+    void resposta.header(
+      'access-control-allow-methods',
+      'GET,POST,DELETE,OPTIONS',
+    )
     if (requisicao.method === 'OPTIONS') {
       void resposta.status(204).send()
       return

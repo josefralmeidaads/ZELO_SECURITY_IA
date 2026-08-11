@@ -275,6 +275,36 @@ test('devolve a origem que pediu, não uma fixa', async () => {
   await servidor.close()
 })
 
+test('o preflight anuncia DELETE, senão apagar e esquecer não saem do navegador', async () => {
+  const servidor = await servidorCom(new ConversadorFalso(['ok']))
+
+  // O navegador manda este OPTIONS antes de qualquer DELETE. Se o método não
+  // estiver na lista, ele bloqueia **antes** de a requisição sair — e o
+  // sintoma é botão que não faz nada, sem erro no servidor nem no console da
+  // API. Foi assim que "apagar frase" e "esquecer" ficaram quebrados.
+  const preflight = await servidor.inject({
+    method: 'OPTIONS',
+    url: '/rotinas/qualquer-id',
+    headers: {
+      origin: 'http://127.0.0.1:5173',
+      'access-control-request-method': 'DELETE',
+    },
+  })
+
+  assert.equal(preflight.statusCode, 204)
+  const permitidos = String(
+    preflight.headers['access-control-allow-methods'],
+  ).split(',')
+  for (const metodo of ['GET', 'POST', 'DELETE', 'OPTIONS']) {
+    assert.ok(
+      permitidos.includes(metodo),
+      `${metodo} precisa estar em access-control-allow-methods`,
+    )
+  }
+
+  await servidor.close()
+})
+
 test('texto vazio é recusado antes de chegar ao LLM', async () => {
   const servidor = await servidorCom(new ConversadorFalso(['nunca']))
 

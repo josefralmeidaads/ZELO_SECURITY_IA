@@ -42,7 +42,17 @@ export function Memoria(): React.JSX.Element {
   }, [busca, recarga])
 
   async function aoEsquecer(fato: FatoPessoal): Promise<void> {
-    const { payloadsApagados } = await esquecerFato(fato.id)
+    let payloadsApagados: number
+    try {
+      ;({ payloadsApagados } = await esquecerFato(fato.id))
+    } catch {
+      // Esquecer é a promessa mais séria desta tela. Falhar em silêncio faz o
+      // usuário acreditar que o fato sumiu quando ele continua no banco — a
+      // pior forma possível de errar aqui.
+      setAviso('Não consegui esquecer. O fato continua guardado.')
+      return
+    }
+
     setAviso(
       payloadsApagados > 0
         ? `Esquecido. ${String(payloadsApagados)} registro(s) de envio perderam o conteúdo junto.`
