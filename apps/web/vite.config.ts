@@ -23,5 +23,20 @@ export default defineConfig({
   server: {
     host: process.env['VITE_HOST'] ?? '127.0.0.1',
     port: 5173,
+    /**
+     * Os nomes pelos quais o painel pode ser chamado.
+     *
+     * O Vite recusa requisição cujo `Host` ele não reconhece — proteção contra
+     * DNS rebinding, e correta. Mas atrás do `tailscale serve` o cabeçalho
+     * chega como `<host>.ts.net`, e sem esta linha o celular recebe "Blocked
+     * request. This host is not allowed" em vez do painel.
+     *
+     * Vem de variável em vez de lista fixa: o nome do tailnet é de quem
+     * instala, não do repositório.
+     */
+    allowedHosts: (process.env['VITE_HOSTS_PERMITIDOS'] ?? '')
+      .split(',')
+      .map((nome) => nome.trim())
+      .filter((nome) => nome !== ''),
   },
 })
