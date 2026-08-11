@@ -10,6 +10,8 @@ O corpo da resposta é NDJSON: uma linha JSON por evento, chegando aos poucos.
 from __future__ import annotations
 
 import json
+import queue
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -46,6 +48,12 @@ class Erro:
 Evento = Pedaco | Fim | Erro
 
 
+# Quantos avisos podem esperar para sair. Pequeno de propósito: se a fila
+# encheu, o painel está mais lento que o pipeline, e aviso velho de estado ao
+# vivo não vale nada — o mais novo já o substituiu.
+FILA_DE_AVISOS = 24
+
+
 class Cerebro:
     def __init__(self, url: str, timeout: float = 120.0) -> None:
         try:
@@ -59,19 +67,51 @@ class Cerebro:
         self._url = url.rstrip("/")
         self._timeout = timeout
 
+        # Conexão viva para os avisos. `httpx.post` no nível do módulo abre e
+        # fecha um TCP a cada chamada; com o nível de áudio saindo sete vezes
+        # por segundo, isso é um aperto de mão por aviso.
+        self._cliente = httpx.Client(timeout=1.0)
+
+        self._avisos: queue.Queue[dict[str, object]] = queue.Queue(
+            maxsize=FILA_DE_AVISOS
+        )
+        self._carteiro = threading.Thread(target=self._entregar, daemon=True)
+        self._carteiro.start()
+
     def reportar(self, **evento: object) -> None:
-        """Avisa o painel do que está acontecendo agora.
+        """Avisa o painel do que está acontecendo agora. **Não bloqueia.**
+
+        Enfileira e volta na hora. É o ponto que mais importa deste arquivo: os
+        três lugares que chamam isto são quentes — o laço que lê o microfone, a
+        thread que escreve no alto-falante, e o `enfileirar` que fica dentro do
+        caminho crítico de D6. Um POST síncrono ali soma latência ao orçamento
+        de 300ms da primeira amostra e engasga o áudio na reprodução.
+
+        Descarta o mais velho quando a fila enche, em vez de esperar por uma
+        vaga: aviso de estado ao vivo perde o valor em milissegundos, e travar
+        a captura para entregar um nível de áudio de meio segundo atrás seria o
+        pior dos dois mundos.
 
         Melhor esforço, de propósito: painel fechado, API caindo ou rede lenta
         não podem atrasar a escuta. O indicador ao vivo é conveniência; o
         pipeline de voz é a função.
         """
         try:
-            self._httpx.post(
-                f"{self._url}/pipeline", json=evento, timeout=1.0
-            )
-        except Exception:  # noqa: BLE001 — ver docstring
-            pass
+            self._avisos.put_nowait(evento)
+        except queue.Full:
+            try:
+                self._avisos.get_nowait()
+                self._avisos.put_nowait(evento)
+            except (queue.Empty, queue.Full):  # pragma: no cover
+                pass
+
+    def _entregar(self) -> None:
+        while True:
+            evento = self._avisos.get()
+            try:
+                self._cliente.post(f"{self._url}/pipeline", json=evento)
+            except Exception:  # noqa: BLE001 — ver docstring de `reportar`
+                pass
 
     def escolha_de_audio(self) -> dict[str, str | None] | None:
         """O dispositivo que o painel escolheu, ou `None` se não deu para saber.
@@ -84,7 +124,7 @@ class Cerebro:
         vigia de áudio, que roda numa thread do pipeline.
         """
         try:
-            resposta = self._httpx.get(f"{self._url}/audio/escolha", timeout=1.0)
+            resposta = self._cliente.get(f"{self._url}/audio/escolha")
             if resposta.status_code != 200:
                 return None
             dado = resposta.json()
