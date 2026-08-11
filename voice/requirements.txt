@@ -37,3 +37,10 @@ piper-tts>=1.6.0
 # Cliente do orquestrador. Precisa de streaming de verdade (NDJSON chegando
 # aos poucos), que `iter_lines` entrega.
 httpx>=0.28.0
+
+# Relato de estado para o painel por WebSocket.
+#
+# O nível de áudio sai sete a oito vezes por segundo, e por POST cada um custa
+# um aperto de mão TCP. Sem esta biblioteca o pipeline continua funcionando
+# pelo HTTP — ela otimiza o transporte, não habilita a função.
+websocket-client>=1.8.0

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import queue
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -72,6 +73,9 @@ class Cerebro:
         # por segundo, isso é um aperto de mão por aviso.
         self._cliente = httpx.Client(timeout=1.0)
 
+        self._socket: object | None = None
+        self._proxima_tentativa = 0.0
+
         self._avisos: queue.Queue[dict[str, object]] = queue.Queue(
             maxsize=FILA_DE_AVISOS
         )
@@ -108,10 +112,82 @@ class Cerebro:
     def _entregar(self) -> None:
         while True:
             evento = self._avisos.get()
+            if self._enviar_pelo_socket(evento):
+                continue
             try:
                 self._cliente.post(f"{self._url}/pipeline", json=evento)
             except Exception:  # noqa: BLE001 — ver docstring de `reportar`
                 pass
+
+    def _enviar_pelo_socket(self, evento: dict[str, object]) -> bool:
+        """Tenta pelo WebSocket. Devolve se conseguiu.
+
+        **Por que WebSocket.** O nível de áudio sai daqui sete a oito vezes por
+        segundo; por POST, cada um custa um aperto de mão TCP para mover alguns
+        pixels. Um socket aberto troca isso por um quadro com dois bytes de
+        cabeçalho.
+
+        **Por que o HTTP continua.** Este método devolve `False` e quem chamou
+        cai no POST — na partida (antes de o socket abrir), na queda (se ele
+        morrer) e quando o `websocket-client` não estiver instalado. O relato ao
+        painel é conveniência; nada aqui pode depender de uma conexão a mais
+        para o pipeline de voz funcionar.
+        """
+        socket = self._socket
+        if socket is None:
+            socket = self._abrir_socket()
+            if socket is None:
+                return False
+
+        try:
+            socket.send(json.dumps(evento, ensure_ascii=False))  # type: ignore[attr-defined]
+            return True
+        except Exception:  # noqa: BLE001 — ver docstring
+            self._fechar_socket()
+            return False
+
+    def _abrir_socket(self) -> object | None:
+        """Abre a conexão, com espera entre tentativas.
+
+        A espera importa: sem ela, com a API fora do ar, cada aviso tentaria um
+        `connect` — e o pior caso vira sete tentativas de conexão por segundo
+        numa thread que deveria estar quieta.
+        """
+        agora = time.monotonic()
+        if agora < self._proxima_tentativa:
+            return None
+        self._proxima_tentativa = agora + 3.0
+
+        try:
+            from websocket import create_connection
+        except ImportError:
+            # Sem a biblioteca, o caminho é o HTTP e ponto. Não é erro: o
+            # `requirements.txt` a traz, mas um ambiente antigo continua
+            # funcionando.
+            self._proxima_tentativa = agora + 3600.0
+            return None
+
+        endereco = self._url.replace("http://", "ws://").replace(
+            "https://", "wss://"
+        )
+        try:
+            socket = create_connection(f"{endereco}/pipeline/eventos", timeout=2)
+            socket.settimeout(2)
+        except Exception:  # noqa: BLE001 — ver docstring de `reportar`
+            return None
+
+        self._socket = socket
+        return socket
+
+    def _fechar_socket(self) -> None:
+        socket = self._socket
+        self._socket = None
+        if socket is None:
+            return
+        try:
+            socket.close()  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            pass
 
     def escolha_de_audio(self) -> dict[str, str | None] | None:
         """O dispositivo que o painel escolheu, ou `None` se não deu para saber.

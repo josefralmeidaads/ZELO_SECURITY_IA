@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import type { z } from 'zod'
 
 import {
   EscolhaDeAudioSchema,
@@ -58,6 +59,12 @@ const PAGINA = 50
  */
 interface SocketDoPainel {
   send(dados: string): void
+  on(evento: 'close' | 'error', ouvinte: () => void): void
+}
+
+/** O mesmo socket, do lado que **recebe** — o pipeline de voz reportando. */
+interface SocketDoPipeline {
+  on(evento: 'message', ouvinte: (dados: unknown) => void): void
   on(evento: 'close' | 'error', ouvinte: () => void): void
 }
 
@@ -122,10 +129,15 @@ export function registrarRotasDoPainel(
     }
   })
 
-  /** O pipeline de voz reporta o que está acontecendo; o painel vê ao vivo. */
-  servidor.post('/pipeline', (requisicao) => {
-    const evento = EventoDoPipelineSchema.parse(requisicao.body)
-
+  /**
+   * O que fazer com um relato do pipeline, venha por POST ou por WebSocket.
+   *
+   * Num lugar só de propósito: dois caminhos de entrada com dois tratamentos
+   * divergiriam no dia em que alguém acrescentasse um evento em apenas um.
+   */
+  function aplicarEventoDoPipeline(
+    evento: z.infer<typeof EventoDoPipelineSchema>,
+  ): void {
     if (evento.tipo === 'pronto') {
       voz = {
         ...voz,
@@ -141,10 +153,15 @@ export function registrarRotasDoPainel(
     if (evento.tipo === 'audio') {
       audio = evento.audio
       hub.transmitir({ tipo: 'audio', audio, escolha: escolha() })
-      return { ok: true }
+      return
     }
 
     hub.transmitir({ tipo: 'pipeline', evento })
+  }
+
+  /** O pipeline de voz reporta o que está acontecendo; o painel vê ao vivo. */
+  servidor.post('/pipeline', (requisicao) => {
+    aplicarEventoDoPipeline(EventoDoPipelineSchema.parse(requisicao.body))
     return { ok: true }
   })
 
@@ -183,6 +200,33 @@ export function registrarRotasDoPainel(
     socket.on('close', cancelar)
     socket.on('error', cancelar)
   })
+
+  /**
+   * O mesmo `/pipeline`, por WebSocket.
+   *
+   * O nível de áudio sai do pipeline de voz sete a oito vezes por segundo, e
+   * por POST cada um custava um aperto de mão TCP para mover alguns pixels. Um
+   * socket aberto troca isso por um quadro de dois bytes de cabeçalho.
+   *
+   * A rota HTTP continua existindo, e não é redundância: é o caminho de
+   * partida (antes de o socket abrir), o de queda (se ele cair) e o que
+   * qualquer `curl` usa para depurar sem cliente de WebSocket.
+   */
+  servidor.get(
+    '/pipeline/eventos',
+    { websocket: true },
+    (socket: SocketDoPipeline) => {
+      socket.on('message', (dados: unknown) => {
+        try {
+          const evento = EventoDoPipelineSchema.parse(JSON.parse(String(dados)))
+          aplicarEventoDoPipeline(evento)
+        } catch {
+          // Quadro malformado não derruba o socket: o pipeline continuaria
+          // mandando, e a reconexão custaria mais que ignorar um quadro.
+        }
+      })
+    },
+  )
 }
 
 /**
