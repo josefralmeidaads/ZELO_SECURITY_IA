@@ -2,21 +2,17 @@ import type {
   AudioDoPipeline,
   Diagnostico,
   EscolhaDeAudio,
+  FatoPessoal,
   Interacao,
+  NovaRotina,
   PedidoDeAutorizacao,
+  Rotina,
   VozAtiva,
 } from '@iron/contracts'
 import type { EstadoDoReator } from '@iron/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import {
-  assinarEventos,
-  buscarAudio,
-  buscarDiagnostico,
-  buscarInteracoes,
-  escolherAudio,
-  responderAutorizacao,
-} from './api.js'
+import { ligar, type Ligacao } from './api.js'
 
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
 const ESCUTA_EXPIRA_MS = 15_000
@@ -32,19 +28,12 @@ export interface EstadoDoPainel {
   readonly escuta: EstadoDoReator
   readonly confianca: number | undefined
   /**
-   * Nível do microfone agora, de 0 a 1.
-   *
-   * Enquanto ele escuta, confiança ainda não existe — é este o dado que o anel
-   * do Core reflete nesse instante.
+   * Nível do som agora, de 0 a 1 — a sua voz enquanto ele escuta, a dele
+   * enquanto responde. Enquanto ele escuta, confiança ainda não existe; é este
+   * o dado que o Core reflete nesse instante.
    */
   readonly nivel: number
-  /**
-   * Os últimos níveis, para a forma de onda.
-   *
-   * Uma janela curta e de tamanho fixo: guardar o histórico inteiro faria a
-   * lista crescer sem fim numa aba que fica aberta o dia todo, para desenhar
-   * quarenta barras.
-   */
+  /** Os últimos níveis, para a forma de onda. Janela curta e de tamanho fixo. */
   readonly ondas: readonly number[]
   /** Quanto da máquina o agente está usando. Campo ausente = não medido. */
   readonly maquina: {
@@ -60,10 +49,9 @@ export interface EstadoDoPainel {
   /**
    * Pedido de abertura vindo por voz, com o instante em que chegou.
    *
-   * O instante não é enfeite: é o que deixa o painel decidir entre o pedido
-   * falado e o clique **comparando qual veio depois**, sem precisar de efeito
-   * para sincronizar dois estados. Pedir "abra o histórico" duas vezes também
-   * produz instantes diferentes, então a segunda vez reage.
+   * O instante deixa o painel decidir entre o pedido falado e o clique
+   * **comparando qual veio depois**, sem precisar de efeito para sincronizar
+   * dois estados.
    */
   readonly painelPedido: { nome: string; em: number } | undefined
   /** "Esconda a interface", dito em voz alta. Mesmo esquema de instante. */
@@ -72,30 +60,34 @@ export interface EstadoDoPainel {
    * Se o pipeline de voz deu sinal de vida.
    *
    * Não é o mesmo que `conectado`: aquele é o socket do painel com a API, e
-   * fica verde mesmo com o processo de voz desligado. Confundir os dois fazia
-   * o painel dizer que o wake word estava no ar quando não estava.
+   * fica verde mesmo com o processo de voz desligado.
    */
   readonly pipelineVivo: boolean
   readonly erro: string | undefined
   readonly autorizacao: PedidoDeAutorizacao | undefined
-  readonly responder: (concedida: boolean) => void
   readonly audio: AudioDoPipeline | undefined
   readonly escolhaDeAudio: EscolhaDeAudio | undefined
+  readonly fatos: readonly FatoPessoal[]
+  readonly rotinas: readonly Rotina[]
+
+  readonly responder: (concedida: boolean) => void
   readonly escolherDispositivo: (escolha: EscolhaDeAudio) => void
+  readonly buscarNaMemoria: (termo: string) => void
+  readonly esquecerFato: (id: string) => void
+  readonly criarRotina: (nova: NovaRotina) => void
+  readonly esquecerRotina: (id: string) => void
 }
 
 /**
  * Todo o estado do painel, num lugar só.
  *
  * `use` em inglês, `Painel` em português: hook é construto do React, e o
- * CLAUDE.md da raiz separa domínio (português) de infraestrutura e libs
+ * `CLAUDE.md` da raiz separa domínio (português) de infraestrutura e libs
  * (inglês). O `react-hooks/rules-of-hooks` também exige o prefixo.
  *
- * O histórico chega por HTTP na abertura e por WebSocket depois — as duas
- * fontes existem porque o painel precisa mostrar o passado ao abrir e o
- * presente enquanto fica aberto. Interação nova entra na frente da lista em
- * vez de disparar um refetch: recarregar cinquenta itens para acrescentar um
- * pisca a tela inteira.
+ * **Tudo por um socket.** A API empurra a primeira tela inteira quando ele
+ * abre, e os comandos voltam pelo mesmo canal — não há mais `fetch` aqui. Ver
+ * `api.ts` para o porquê.
  */
 export function usePainel(): EstadoDoPainel {
   const [conectado, setConectado] = useState(false)
@@ -131,84 +123,85 @@ export function usePainel(): EstadoDoPainel {
   const [escolhaDeAudio, setEscolhaDeAudio] = useState<
     EscolhaDeAudio | undefined
   >()
+  const [fatos, setFatos] = useState<readonly FatoPessoal[]>([])
+  const [rotinas, setRotinas] = useState<readonly Rotina[]>([])
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const ligacao = useRef<Ligacao | undefined>(undefined)
 
   useEffect(() => {
-    let vivo = true
-
-    async function carregar(): Promise<void> {
-      try {
-        const [historico, diag, som] = await Promise.all([
-          buscarInteracoes(),
-          buscarDiagnostico(),
-          buscarAudio(),
-        ])
-        if (!vivo) return
-        setInteracoes(historico)
-        setDiagnostico(diag)
-        setVoz(diag.voz)
-        setAudio(som.audio)
-        setEscolhaDeAudio(som.escolha)
-        setErro(undefined)
-      } catch (falha) {
-        if (!vivo) return
-        setErro(
-          falha instanceof Error
-            ? falha.message
-            : 'Não consegui falar com o orquestrador.',
-        )
-      }
-    }
-
-    void carregar()
-
-    const cancelar = assinarEventos(
+    const atual = ligar(
       (evento) => {
-        if (evento.tipo === 'voz') {
-          setVoz(evento.voz)
-          return
-        }
+        switch (evento.tipo) {
+          case 'inicial':
+            setInteracoes(evento.interacoes)
+            setDiagnostico(evento.diagnostico)
+            setVoz(evento.diagnostico.voz)
+            setAudio(evento.audio)
+            setEscolhaDeAudio(evento.escolha)
+            setRotinas(evento.rotinas)
+            setFatos(evento.memoria)
+            setErro(undefined)
+            return
 
-        if (evento.tipo === 'interacao') {
-          setInteracoes((atuais) => [
-            evento.interacao,
-            ...atuais.filter((i) => i.id !== evento.interacao.id),
-          ])
-          // A interação terminou; o agente parou de escutar mesmo que o
-          // pipeline não tenha mandado `silencio`.
-          setEscuta('parado')
-          setConfianca(undefined)
-          // O diagnóstico depende do histórico inteiro, então vale um refetch
-          // — mas só quando algo mudou de verdade.
-          void buscarDiagnostico().then(setDiagnostico, () => undefined)
-          return
-        }
+          case 'diagnostico':
+            setDiagnostico(evento.diagnostico)
+            return
 
-        if (evento.tipo === 'abrir') {
-          setPainelPedido({ nome: evento.painel, em: Date.now() })
-          return
-        }
+          case 'memoria':
+            setFatos(evento.fatos)
+            return
 
-        if (evento.tipo === 'interface') {
-          setInterfacePedida({ mostrar: evento.mostrar, em: Date.now() })
-          return
-        }
+          case 'rotinas':
+            setRotinas(evento.rotinas)
+            return
 
-        if (evento.tipo === 'audio') {
-          // A lista chega do pipeline, não de uma consulta daqui: quem fala
-          // com o PortAudio é ele, e duas leituras do sistema divergiriam
-          // justamente quando um aparelho entra.
-          setAudio(evento.audio)
-          setEscolhaDeAudio(evento.escolha)
-          return
-        }
+          case 'falha':
+            setErro(`${evento.acao}: ${evento.mensagem}`)
+            return
 
-        if (evento.tipo === 'autorizacao') {
-          // Não empilha: um pedido por vez. Dois diálogos abertos ao mesmo
-          // tempo fariam a pessoa aprovar o de cima sem ler o de baixo.
-          setAutorizacao(evento.pedido)
-          return
+          case 'voz':
+            setVoz(evento.voz)
+            return
+
+          case 'interacao':
+            setInteracoes((atuais) => [
+              evento.interacao,
+              ...atuais.filter((i) => i.id !== evento.interacao.id),
+            ])
+            // A interação terminou; o agente parou de escutar mesmo que o
+            // pipeline não tenha mandado `silencio`.
+            setEscuta('parado')
+            setConfianca(undefined)
+            // O diagnóstico depende do histórico inteiro, então vale pedir de
+            // novo — mas só quando algo mudou de verdade.
+            ligacao.current?.enviar({ tipo: 'diagnostico.pedir' })
+            return
+
+          case 'abrir':
+            setPainelPedido({ nome: evento.painel, em: Date.now() })
+            return
+
+          case 'interface':
+            setInterfacePedida({ mostrar: evento.mostrar, em: Date.now() })
+            return
+
+          case 'audio':
+            // A lista chega do pipeline, não de uma consulta daqui: quem fala
+            // com o PortAudio é ele, e duas leituras do sistema divergiriam
+            // justamente quando um aparelho entra.
+            setAudio(evento.audio)
+            setEscolhaDeAudio(evento.escolha)
+            return
+
+          case 'autorizacao':
+            // Não empilha: um pedido por vez. Dois diálogos abertos ao mesmo
+            // tempo fariam a pessoa aprovar o de cima sem ler o de baixo.
+            setAutorizacao(evento.pedido)
+            return
+
+          case 'pipeline':
+            break
         }
 
         const pipeline = evento.evento
@@ -229,8 +222,7 @@ export function usePainel(): EstadoDoPainel {
           setOndas((atuais) => [...atuais.slice(1), pipeline.valor])
         } else if (pipeline.tipo === 'maquina') {
           // Substitui em vez de mesclar: o pipeline manda a leitura inteira, e
-          // mesclar deixaria a GPU de uma máquina antiga presa na tela depois
-          // de trocar de hardware.
+          // mesclar deixaria a GPU de uma máquina antiga presa na tela.
           setMaquina({
             ...(pipeline.cpu === undefined ? {} : { cpu: pipeline.cpu }),
             ...(pipeline.ram === undefined ? {} : { ram: pipeline.ram }),
@@ -265,13 +257,14 @@ export function usePainel(): EstadoDoPainel {
       },
       (ligado) => {
         setConectado(ligado)
-        if (ligado) void carregar()
+        setErro(ligado ? undefined : 'Sem conexão com o orquestrador.')
       },
     )
 
+    ligacao.current = atual
     return () => {
-      vivo = false
-      cancelar()
+      atual.encerrar()
+      ligacao.current = undefined
       if (expiracao.current !== undefined) clearTimeout(expiracao.current)
     }
   }, [])
@@ -280,13 +273,17 @@ export function usePainel(): EstadoDoPainel {
    * Fecha o diálogo antes de a resposta chegar.
    *
    * O portão já registrou o pedido do lado da API; deixar o modal aberto
-   * esperando o HTTP daria a impressão de que o clique não pegou, e o segundo
-   * clique chegaria como pedido expirado.
+   * esperando a confirmação daria a impressão de que o clique não pegou, e o
+   * segundo clique chegaria como pedido expirado.
    */
   const responder = useCallback((concedida: boolean) => {
     setAutorizacao((pedido) => {
       if (pedido !== undefined) {
-        void responderAutorizacao(pedido.interacaoId, concedida)
+        ligacao.current?.enviar({
+          tipo: 'autorizacao.responder',
+          interacaoId: pedido.interacaoId,
+          concedida,
+        })
       }
       return undefined
     })
@@ -295,16 +292,32 @@ export function usePainel(): EstadoDoPainel {
   /**
    * Aplica a escolha na hora, sem esperar o eco do servidor.
    *
-   * O caminho completo passa por HTTP, banco, WebSocket e ainda pela vigia do
-   * pipeline — até dois segundos. Um `select` que só se mexe no fim disso
-   * parece quebrado, e a pessoa clica de novo.
+   * O caminho completo passa por socket, banco e ainda pela vigia do pipeline
+   * — até dois segundos. Um `select` que só se mexe no fim disso parece
+   * quebrado, e a pessoa clica de novo.
    */
   const escolherDispositivo = useCallback((escolha: EscolhaDeAudio) => {
     setEscolhaDeAudio((atual) => ({
       entrada: escolha.entrada ?? atual?.entrada ?? null,
       saida: escolha.saida ?? atual?.saida ?? null,
     }))
-    void escolherAudio(escolha)
+    ligacao.current?.enviar({ tipo: 'audio.escolher', escolha })
+  }, [])
+
+  const buscarNaMemoria = useCallback((termo: string) => {
+    ligacao.current?.enviar({ tipo: 'memoria.buscar', termo })
+  }, [])
+
+  const esquecerFato = useCallback((id: string) => {
+    ligacao.current?.enviar({ tipo: 'memoria.esquecer', id })
+  }, [])
+
+  const criarRotina = useCallback((nova: NovaRotina) => {
+    ligacao.current?.enviar({ tipo: 'rotina.criar', nova })
+  }, [])
+
+  const esquecerRotina = useCallback((id: string) => {
+    ligacao.current?.enviar({ tipo: 'rotina.esquecer', id })
   }, [])
 
   return {
@@ -314,9 +327,6 @@ export function usePainel(): EstadoDoPainel {
     voz,
     escuta,
     confianca,
-    erro,
-    autorizacao,
-    responder,
     nivel,
     ondas,
     maquina,
@@ -325,8 +335,17 @@ export function usePainel(): EstadoDoPainel {
     painelPedido,
     interfacePedida,
     pipelineVivo,
+    erro,
+    autorizacao,
     audio,
     escolhaDeAudio,
+    fatos,
+    rotinas,
+    responder,
     escolherDispositivo,
+    buscarNaMemoria,
+    esquecerFato,
+    criarRotina,
+    esquecerRotina,
   }
 }

@@ -2,13 +2,17 @@ import type { FastifyInstance } from 'fastify'
 import type { z } from 'zod'
 
 import {
+  ComandoDoPainelSchema,
   EscolhaDeAudioSchema,
   EventoDoPipelineSchema,
   type AudioDoPipeline,
   type Diagnostico,
   type EscolhaDeAudio,
   type EtapaMedida,
+  type EventoDoPainel,
+  type FatoPessoal as FatoPessoalDTO,
   type Interacao as InteracaoDTO,
+  type Rotina as RotinaDTO,
   type VozAtiva,
 } from '@iron/contracts'
 
@@ -19,6 +23,11 @@ import {
 } from '../../../domain/value-objects/orcamento-de-latencia.js'
 import type { Ambiente } from '../../../infrastructure/config/ambiente.js'
 import type { ConsultaDeInteracoes } from '../../../infrastructure/painel/consulta-de-interacoes.js'
+import type { EsquecerFatoPessoal } from '../../../application/use-cases/gerenciar-memoria.js'
+import { Rotina } from '../../../domain/entities/rotina.js'
+import type { RepositorioDeMemoria } from '../../../domain/ports/repositorio-de-memoria.js'
+import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-rotinas.js'
+import type { AutorizacaoPeloPainel } from '../../../infrastructure/autorizacao/pelo-painel.js'
 import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 
 /**
@@ -40,6 +49,13 @@ export interface DependenciasDoPainel {
   readonly modeloLocal: string
   readonly apresentadorDeAutorizacao: string
   readonly preferencias: Preferencias
+  // Daqui para baixo, o que o socket precisa para atender os comandos do
+  // painel sem que ele abra uma rota HTTP (ver `ComandoDoPainelSchema`).
+  readonly memoria: RepositorioDeMemoria
+  readonly esquecerFato: EsquecerFatoPessoal
+  readonly rotinas: RepositorioDeRotinas
+  readonly novoId: () => string
+  readonly autorizacaoPeloPainel: AutorizacaoPeloPainel | undefined
 }
 
 const CHAVE_ENTRADA = 'audio.entrada'
@@ -60,6 +76,7 @@ const PAGINA = 50
 interface SocketDoPainel {
   send(dados: string): void
   on(evento: 'close' | 'error', ouvinte: () => void): void
+  on(evento: 'message', ouvinte: (dados: unknown) => void): void
 }
 
 /** O mesmo socket, do lado que **recebe** — o pipeline de voz reportando. */
@@ -78,6 +95,11 @@ export function registrarRotasDoPainel(
     modeloLocal,
     apresentadorDeAutorizacao,
     preferencias,
+    memoria,
+    esquecerFato,
+    rotinas,
+    novoId,
+    autorizacaoPeloPainel,
   }: DependenciasDoPainel,
 ): void {
   /**
@@ -112,7 +134,7 @@ export function registrarRotasDoPainel(
     return historico.listar(PAGINA)
   })
 
-  servidor.get('/diagnostico', (): Diagnostico => {
+  function diagnosticoAgora(): Diagnostico {
     const recentes = historico.listar(PAGINA)
     return {
       fase: 6,
@@ -127,7 +149,9 @@ export function registrarRotasDoPainel(
       // precisa ser revisto — não o portão.
       taxaComFatoPessoal: taxaComFato(recentes),
     }
-  })
+  }
+
+  servidor.get('/diagnostico', (): Diagnostico => diagnosticoAgora())
 
   /**
    * O que fazer com um relato do pipeline, venha por POST ou por WebSocket.
@@ -195,10 +219,164 @@ export function registrarRotasDoPainel(
     return { ok: true, escolha: atual }
   })
 
+  /** Empurra um evento para um socket só, sem passar pelo hub. */
+  function responder(socket: SocketDoPainel, evento: EventoDoPainel): void {
+    try {
+      socket.send(JSON.stringify(evento))
+    } catch {
+      // Socket que fechou no meio. Quem fecha, cancela a assinatura.
+    }
+  }
+
+  function paraDTO(fato: {
+    id: string
+    texto: string
+    origem: string
+    sensibilidade: string
+    registradoEm: Date
+  }): FatoPessoalDTO {
+    return {
+      id: fato.id,
+      texto: fato.texto,
+      origem: fato.origem as FatoPessoalDTO['origem'],
+      sensibilidade: fato.sensibilidade as FatoPessoalDTO['sensibilidade'],
+      registradoEm: fato.registradoEm.toISOString(),
+    }
+  }
+
+  function rotinaParaDTO(rotina: Rotina): RotinaDTO {
+    return {
+      id: rotina.id,
+      nome: rotina.nome,
+      frases: [...rotina.frases],
+      acoes: rotina.acoes.map((acao) => ({ ...acao })),
+      ...(rotina.resposta === undefined ? {} : { resposta: rotina.resposta }),
+    }
+  }
+
+  async function listarRotinas(): Promise<RotinaDTO[]> {
+    return (await rotinas.listar()).map(rotinaParaDTO)
+  }
+
+  async function buscarFatos(termo: string): Promise<FatoPessoalDTO[]> {
+    const guardada = await memoria.carregar()
+    return guardada.procurar(termo).map(paraDTO)
+  }
+
+  /**
+   * O que o painel manda de volta pelo mesmo socket.
+   *
+   * Pedido do Jose: **WebSocket em vez de fetch**. Não é preferência de
+   * estilo — os dois defeitos que quebraram o acesso pelo celular eram
+   * exclusivos do fetch (um 401 sem cabeçalho de origem, e um preflight que
+   * não autorizava `Authorization`), e o socket seguia funcionando ao lado,
+   * escondendo a causa. WebSocket não faz preflight e não passa por CORS:
+   * menos superfície de configuração é menos lugar para errar.
+   */
+  async function atender(
+    socket: SocketDoPainel,
+    comando: z.infer<typeof ComandoDoPainelSchema>,
+  ): Promise<void> {
+    switch (comando.tipo) {
+      case 'diagnostico.pedir':
+        responder(socket, {
+          tipo: 'diagnostico',
+          diagnostico: diagnosticoAgora(),
+        })
+        return
+
+      case 'memoria.buscar':
+        responder(socket, {
+          tipo: 'memoria',
+          fatos: await buscarFatos(comando.termo),
+        })
+        return
+
+      case 'memoria.esquecer': {
+        await esquecerFato.executar(comando.id)
+        // Devolve a lista inteira em vez de um "ok": o painel não precisa
+        // adivinhar o que sobrou, e some a chance de as duas visões
+        // divergirem depois de uma cascata (D4).
+        responder(socket, { tipo: 'memoria', fatos: await buscarFatos('') })
+        return
+      }
+
+      case 'rotina.criar':
+        await rotinas.guardar(Rotina.de({ id: novoId(), ...comando.nova }))
+        hub.transmitir({ tipo: 'rotinas', rotinas: await listarRotinas() })
+        return
+
+      case 'rotina.esquecer':
+        await rotinas.esquecer(comando.id)
+        hub.transmitir({ tipo: 'rotinas', rotinas: await listarRotinas() })
+        return
+
+      case 'audio.escolher': {
+        const nova = comando.escolha
+        if (nova.entrada !== null)
+          preferencias.gravar(CHAVE_ENTRADA, nova.entrada)
+        if (nova.saida !== null) preferencias.gravar(CHAVE_SAIDA, nova.saida)
+        hub.transmitir({ tipo: 'audio', audio, escolha: escolha() })
+        return
+      }
+
+      case 'autorizacao.responder':
+        // Sem apresentador do painel, o veredito não tem para onde ir — e
+        // ignorar é o certo: o pedido expira, e expirar **nega** (D1).
+        autorizacaoPeloPainel?.responder(comando.interacaoId, {
+          concedida: comando.concedida,
+          motivo: comando.concedida
+            ? 'autorizado no painel'
+            : 'negado no painel',
+        })
+        return
+    }
+  }
+
   servidor.get('/eventos', { websocket: true }, (socket: SocketDoPainel) => {
     const cancelar = hub.assinar(socket)
     socket.on('close', cancelar)
     socket.on('error', cancelar)
+
+    // A primeira tela inteira numa mensagem, assim que o socket abre. Quatro
+    // buscas viravam quatro viagens e quatro oportunidades de erro de CORS.
+    void (async () => {
+      responder(socket, {
+        tipo: 'inicial',
+        interacoes: [...historico.listar(PAGINA)],
+        diagnostico: diagnosticoAgora(),
+        audio,
+        escolha: escolha(),
+        rotinas: await listarRotinas(),
+        memoria: await buscarFatos(''),
+      })
+    })()
+
+    socket.on('message', (dados: unknown) => {
+      void (async () => {
+        let comando: z.infer<typeof ComandoDoPainelSchema>
+        try {
+          comando = ComandoDoPainelSchema.parse(JSON.parse(String(dados)))
+        } catch {
+          // Quadro malformado não derruba o socket: reconectar custaria mais
+          // que ignorar um quadro.
+          return
+        }
+
+        try {
+          await atender(socket, comando)
+        } catch (erro) {
+          // Ação que falha em silêncio é a pior espécie: o usuário clica em
+          // "esquecer", nada acontece, e nada explica por quê.
+          responder(socket, {
+            tipo: 'falha',
+            acao: comando.tipo,
+            mensagem:
+              erro instanceof Error ? erro.message : 'Falha inesperada.',
+          })
+        }
+      })()
+    })
   })
 
   /**

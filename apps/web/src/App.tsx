@@ -385,7 +385,11 @@ export function App(): React.JSX.Element {
         aoFechar={fechar}
         origem={origemDaCamada}
       >
-        <Rotinas />
+        <Rotinas
+          rotinas={painel.rotinas}
+          aoCriar={painel.criarRotina}
+          aoEsquecer={painel.esquecerRotina}
+        />
       </Camada>
 
       <Camada
@@ -394,7 +398,11 @@ export function App(): React.JSX.Element {
         aoFechar={fechar}
         origem={origemDaCamada}
       >
-        <Memoria />
+        <Memoria
+          fatos={painel.fatos}
+          aoBuscar={painel.buscarNaMemoria}
+          aoEsquecer={painel.esquecerFato}
+        />
       </Camada>
     </div>
   )

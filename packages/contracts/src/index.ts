@@ -425,6 +425,66 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('abrir'), painel: z.string() }),
   /** "Esconda a interface" — a moldura de instrumentos sai ou volta. */
   z.object({ tipo: z.literal('interface'), mostrar: z.boolean() }),
+  /**
+   * Tudo o que o painel precisa para desenhar a primeira tela.
+   *
+   * Empurrado quando o socket abre, em vez de o painel buscar quatro rotas.
+   * Além de uma viagem em vez de quatro, fecha a porta de uma classe inteira
+   * de defeito: o WebSocket não faz preflight nem passa por CORS, e foi
+   * justamente aí que o acesso pelo celular quebrou duas vezes seguidas.
+   */
+  z.object({
+    tipo: z.literal('inicial'),
+    interacoes: z.array(InteracaoSchema),
+    diagnostico: DiagnosticoSchema,
+    audio: AudioDoPipelineSchema,
+    escolha: EscolhaDeAudioSchema,
+    rotinas: z.array(RotinaSchema),
+    memoria: z.array(FatoPessoalSchema),
+  }),
+  z.object({ tipo: z.literal('diagnostico'), diagnostico: DiagnosticoSchema }),
+  z.object({ tipo: z.literal('memoria'), fatos: z.array(FatoPessoalSchema) }),
+  z.object({ tipo: z.literal('rotinas'), rotinas: z.array(RotinaSchema) }),
+  /** Uma ação do painel não deu certo. Sem isto ela falharia em silêncio. */
+  z.object({
+    tipo: z.literal('falha'),
+    acao: z.string(),
+    mensagem: z.string(),
+  }),
 ])
+
+/**
+ * O que o painel manda de volta pelo mesmo socket.
+ *
+ * Pedido do Jose: **WebSocket em vez de fetch**. As rotas HTTP continuam
+ * existindo como caminho de partida e para depurar com `curl` — o que não
+ * existe mais é o painel dependendo delas.
+ */
+export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
+  /**
+   * Pedido de diagnóstico atualizado.
+   *
+   * O painel manda depois de cada interação, em vez de a API empurrar sozinha:
+   * quem sabe que o número mudou é o servidor, mas quem sabe se **está
+   * olhando** é o painel. Uma ida e volta num socket já aberto custa menos que
+   * empurrar a tabela inteira para todo mundo a cada volta do agente.
+   */
+  z.object({ tipo: z.literal('diagnostico.pedir') }),
+  z.object({ tipo: z.literal('memoria.buscar'), termo: z.string() }),
+  z.object({ tipo: z.literal('memoria.esquecer'), id: z.string() }),
+  z.object({ tipo: z.literal('rotina.criar'), nova: NovaRotinaSchema }),
+  z.object({ tipo: z.literal('rotina.esquecer'), id: z.string() }),
+  z.object({
+    tipo: z.literal('audio.escolher'),
+    escolha: EscolhaDeAudioSchema,
+  }),
+  z.object({
+    tipo: z.literal('autorizacao.responder'),
+    interacaoId: z.string(),
+    concedida: z.boolean(),
+  }),
+])
+
+export type ComandoDoPainel = z.infer<typeof ComandoDoPainelSchema>
 
 export type EventoDoPainel = z.infer<typeof EventoDoPainelSchema>

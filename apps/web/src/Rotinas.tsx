@@ -1,7 +1,5 @@
-import type { Rotina } from '@iron/contracts'
-import { useEffect, useState } from 'react'
-
-import { buscarRotinas, criarRotina, esquecerRotina } from './api.js'
+import type { NovaRotina, Rotina } from '@iron/contracts'
+import { useState } from 'react'
 
 /**
  * As frases que o usuário ensina ao agente.
@@ -14,32 +12,24 @@ import { buscarRotinas, criarRotina, esquecerRotina } from './api.js'
  * ("cheguei", "boa noite") vieram da configuração da casa. Ensinar uma
  * resposta falada é o caso que o usuário pediu, e uma tela que faz uma coisa
  * bem vale mais que uma que faz duas pela metade.
+ *
+ * **Sem estado de dados próprio**: a lista chega pelo socket e os pedidos
+ * voltam por ele.
  */
-export function Rotinas(): React.JSX.Element {
-  const [rotinas, setRotinas] = useState<readonly Rotina[]>([])
-  const [recarga, setRecarga] = useState(0)
+export function Rotinas({
+  rotinas,
+  aoCriar,
+  aoEsquecer,
+}: {
+  rotinas: readonly Rotina[]
+  aoCriar: (nova: NovaRotina) => void
+  aoEsquecer: (id: string) => void
+}): React.JSX.Element {
   const [frases, setFrases] = useState('')
   const [resposta, setResposta] = useState('')
   const [erro, setErro] = useState<string | undefined>()
 
-  useEffect(() => {
-    let vivo = true
-    void buscarRotinas().then(
-      (lista) => {
-        if (vivo) setRotinas(lista)
-      },
-      () => {
-        if (vivo) setRotinas([])
-      },
-    )
-    return () => {
-      vivo = false
-    }
-  }, [recarga])
-
-  async function adicionar(
-    evento: React.SyntheticEvent<HTMLFormElement>,
-  ): Promise<void> {
+  function adicionar(evento: React.SyntheticEvent<HTMLFormElement>): void {
     evento.preventDefault()
     setErro(undefined)
 
@@ -53,35 +43,16 @@ export function Rotinas(): React.JSX.Element {
       return
     }
 
-    try {
-      await criarRotina({
-        // O nome sai da primeira frase: pedir um rótulo separado seria um
-        // campo a mais para dizer o que a frase já diz.
-        nome: lista[0] ?? 'nova',
-        frases: lista,
-        acoes: [],
-        resposta: resposta.trim(),
-      })
-      setFrases('')
-      setResposta('')
-      setRecarga((n) => n + 1)
-    } catch {
-      setErro('Não consegui salvar. A API está no ar?')
-    }
-  }
-
-  async function remover(id: string): Promise<void> {
-    setErro(undefined)
-    try {
-      await esquecerRotina(id)
-    } catch {
-      // Um botão que não faz nada é pior que um que explica: o navegador
-      // bloqueia o pedido antes de sair quando o CORS não anuncia o método, e
-      // sem isto a tela só recarregava a mesma lista.
-      setErro('Não consegui apagar. A API está no ar?')
-      return
-    }
-    setRecarga((n) => n + 1)
+    aoCriar({
+      // O nome sai da primeira frase: pedir um rótulo separado seria um campo
+      // a mais para dizer o que a frase já diz.
+      nome: lista[0] ?? 'nova',
+      frases: lista,
+      acoes: [],
+      resposta: resposta.trim(),
+    })
+    setFrases('')
+    setResposta('')
   }
 
   return (
@@ -91,10 +62,7 @@ export function Rotinas(): React.JSX.Element {
         a mesma resposta.
       </p>
 
-      <form
-        onSubmit={(e) => void adicionar(e)}
-        className="mb-3 flex flex-col gap-2"
-      >
+      <form onSubmit={adicionar} className="mb-3 flex flex-col gap-2">
         <textarea
           value={frases}
           onChange={(evento) => {
@@ -138,7 +106,7 @@ export function Rotinas(): React.JSX.Element {
                   {rotina.frases.map((frase) => (
                     <span
                       key={frase}
-                      className="rounded-sm bg-surface-muted px-1.5 py-0.5 text-2xs"
+                      className="bg-surface-muted px-1.5 py-0.5 text-2xs"
                     >
                       {frase}
                     </span>
@@ -159,8 +127,10 @@ export function Rotinas(): React.JSX.Element {
 
               <button
                 type="button"
-                onClick={() => void remover(rotina.id)}
-                className="cursor-pointer rounded-sm border border-border-strong px-2 py-1 text-2xs transition-colors duration-150 hover:border-state-error hover:text-state-error"
+                onClick={() => {
+                  aoEsquecer(rotina.id)
+                }}
+                className="rotulo-hud cursor-pointer border border-border-strong px-2 py-1 transition-colors duration-150 hover:border-state-error hover:text-state-error"
                 aria-label={`Apagar a frase ${rotina.nome}`}
               >
                 apagar
