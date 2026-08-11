@@ -126,6 +126,20 @@ export function registrarRotasDoPainel(
    */
   const pipelines = new Set<SocketDeComandos>()
 
+  /**
+   * Os satélites — cada painel aberto, em cada cômodo (fase 9).
+   *
+   * Um mapa e não um conjunto porque a fala precisa ser **endereçada**. Com um
+   * aparelho só, transmitir a todos dava certo por acidente; com dois, a
+   * resposta de uma pergunta feita na cozinha sairia também no quarto, e
+   * defasada, porque cada navegador tem sua própria fila de áudio.
+   *
+   * A identidade é gerada aqui, e não escolhida pelo cliente: nome de cliente
+   * pode repetir, e endereçar dois aparelhos com a mesma chave é o mesmo que
+   * não endereçar.
+   */
+  const satelites = new Map<string, SocketDoPainel>()
+
   /** Devolve a quantos pipelines a ordem chegou. Zero é resposta legítima. */
   function mandarAoPipeline(ordem: Record<string, unknown>): number {
     let entregues = 0
@@ -207,6 +221,21 @@ export function registrarRotasDoPainel(
       audio = evento.audio
       hub.transmitir({ tipo: 'audio', audio, escolha: escolha() })
       return
+    }
+
+    // Fala endereçada vai só para quem perguntou. Sem destino, vai para
+    // todos — é o que mantém o painel do PC recebendo tudo como antes.
+    if (evento.tipo.startsWith('fala.') && 'destino' in evento) {
+      const destino = evento.destino
+      if (destino !== undefined) {
+        const satelite = satelites.get(destino)
+        // Satélite que fechou a aba no meio da resposta: o áudio morre aqui.
+        // Cair para transmissão geral faria a frase sair no cômodo errado.
+        if (satelite !== undefined) {
+          responder(satelite, { tipo: 'pipeline', evento })
+        }
+        return
+      }
     }
 
     hub.transmitir({ tipo: 'pipeline', evento })
@@ -305,6 +334,7 @@ export function registrarRotasDoPainel(
   async function atender(
     socket: SocketDoPainel,
     comando: z.infer<typeof ComandoDoPainelSchema>,
+    idDoSocket: string,
   ): Promise<void> {
     switch (comando.tipo) {
       case 'diagnostico.pedir':
@@ -364,13 +394,26 @@ export function registrarRotasDoPainel(
         // Reencaixado campo a campo, e não repassado inteiro: o objeto que
         // sai daqui é o que o pipeline vai ler, e um `...comando` carregaria
         // junto qualquer coisa que o schema venha a ganhar depois.
+        // `origem` é o que o pipeline devolve como `destino` na resposta.
+        // Sem ela, dois satélites escutando ao mesmo tempo seriam um fluxo de
+        // áudio só, com dois wake words disputando o mesmo detector.
         let ordem: Record<string, unknown>
         if (comando.tipo === 'ouvir.trecho') {
-          ordem = { tipo: 'ouvir.trecho', pcm: comando.pcm }
+          ordem = {
+            tipo: 'ouvir.trecho',
+            pcm: comando.pcm,
+            continuo: comando.continuo,
+            origem: idDoSocket,
+          }
         } else if (comando.tipo === 'ouvir.abrir') {
-          ordem = { tipo: 'ouvir.abrir', continuo: comando.continuo }
+          ordem = {
+            tipo: 'ouvir.abrir',
+            continuo: comando.continuo,
+            origem: idDoSocket,
+            nome: comando.nome ?? '',
+          }
         } else {
-          ordem = { tipo: 'ouvir.fim' }
+          ordem = { tipo: 'ouvir.fim', origem: idDoSocket }
         }
 
         if (mandarAoPipeline(ordem) === 0) {
@@ -403,8 +446,24 @@ export function registrarRotasDoPainel(
 
   servidor.get('/eventos', { websocket: true }, (socket: SocketDoPainel) => {
     const cancelar = hub.assinar(socket)
-    socket.on('close', cancelar)
-    socket.on('error', cancelar)
+    const id = novoId()
+    satelites.set(id, socket)
+
+    const sair = (): void => {
+      cancelar()
+      satelites.delete(id)
+      // O pipeline segura um detector de wake word por satélite. Sem este
+      // aviso, um modelo ficaria na memória para um cômodo que não existe
+      // mais — o tipo de vazamento que só aparece depois de um dia ligado.
+      mandarAoPipeline({ tipo: 'ouvir.fechar', origem: id })
+    }
+    socket.on('close', sair)
+    socket.on('error', sair)
+
+    // Quem ele é, antes de qualquer outra coisa. O roteamento é do servidor,
+    // mas o navegador precisa reconhecer o próprio nome para descartar fala
+    // endereçada a outro cômodo.
+    responder(socket, { tipo: 'identidade', id })
 
     // A primeira tela inteira numa mensagem, assim que o socket abre. Quatro
     // buscas viravam quatro viagens e quatro oportunidades de erro de CORS.
@@ -432,7 +491,7 @@ export function registrarRotasDoPainel(
         }
 
         try {
-          await atender(socket, comando)
+          await atender(socket, comando, id)
         } catch (erro) {
           // Ação que falha em silêncio é a pior espécie: o usuário clica em
           // "esquecer", nada acontece, e nada explica por quê.

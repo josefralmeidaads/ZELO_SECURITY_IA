@@ -383,6 +383,30 @@ O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` po
 
 ---
 
+## D27 — O satélite é um navegador, e o roteamento é por socket
+
+_Fase 9, decidida em 2026-08-11 depois que o celular virou entrada e saída de áudio._
+
+**Contexto.** O roadmap previa "satélites de áudio em outros cômodos" dependendo de hardware — um Raspberry Pi com microfone e caixa por cômodo, cada um rodando um pedaço do pipeline. Quando D25 e D26 deixaram o navegador capturando e reproduzindo, o hardware deixou de ser o caminho mais curto: qualquer aparelho com navegador e HTTPS já é um satélite completo.
+
+**Decisão.** O satélite é uma aba aberta. Cada painel conectado ganha uma **identidade gerada pelo servidor**, e a fala sintetizada é **endereçada** a ela.
+
+**Por quê.**
+
+- **Roteamento por socket, não por nome.** O nome do cômodo é escolhido por quem instala e pode repetir; endereçar dois aparelhos com a mesma chave é o mesmo que não endereçar. O nome fica para o humano ler no console; quem endereça é o id do socket.
+- **Um detector de wake word por satélite.** O openWakeWord guarda estado entre quadros — intercalar o áudio da cozinha com o do quarto na mesma instância faria o "ei" de uma e o "jarvis" da outra virarem uma ativação que ninguém fez. Custa cerca de um segundo de carga e nasce sob demanda.
+- **Destino ausente quer dizer "todos".** É o que mantém o caminho antigo vivo sem ramificação: o painel do PC continua recebendo tudo, e nada precisou de um caso especial.
+- **A API avisa o pipeline quando um socket fecha.** Sem isso um detector ficaria na memória para um cômodo que não existe mais — vazamento que só aparece depois de um dia ligado. Há um teto de seis satélites como rede embaixo disso, para a aba que fecha sem avisar.
+- **O navegador descarta fala endereçada a outro.** Segunda tranca. Se o roteamento errar um dia, o sintoma seria a resposta saindo em dois aparelhos ao mesmo tempo — difícil de atribuir e fácil de confundir com eco.
+
+**Nomear é `?comodo=cozinha`.** Abrir uma vez com o parâmetro basta; o nome fica guardado no aparelho. É a alternativa a uma tela de configuração para um campo que se preenche uma vez na vida do satélite.
+
+**O que isto não resolve.** O limite continua sendo o do aparelho, não do código: no iOS a aba precisa ficar em primeiro plano, porque o sistema suspende o áudio de aba em segundo plano ou tela bloqueada. Para um cômodo com uso de verdade — um tablet velho de parede, sempre aceso — isso funciona. Para um satélite que deva escutar com a tela apagada, aí sim entra hardware dedicado, e aí a decisão é outra.
+
+**Muda.** `destino` em `fala.inicio`/`fala.pedaco`/`fala.fim`; `origem` e `nome` nas ordens de escuta; `ouvir.fechar`; evento `identidade`; o estado do pipeline vira um dicionário por satélite.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

@@ -38,11 +38,15 @@ class FalanteRemoto:
     corta uma sílaba fora e vira outra palavra.
     """
 
-    def __init__(self, cerebro: Reportador, taxa: int) -> None:
+    def __init__(
+        self, cerebro: Reportador, taxa: int, destino: str = ""
+    ) -> None:
         self._cerebro = cerebro
         self._taxa = taxa
+        # Em qual satélite esta fala deve sair (fase 9). Vazio = todos, que é
+        # o comportamento de quando havia um aparelho só.
+        self._destino = destino
         self._abriu = False
-        self._descartados = 0
 
     def enfileirar(self, audio: np.ndarray) -> None:
         if audio.size == 0:
@@ -52,13 +56,16 @@ class FalanteRemoto:
             # A taxa depende do sintetizador carregado — 22050 no Piper, 24000
             # no XTTS — e o navegador não tem como adivinhar. Vai uma vez, no
             # primeiro pedaço, para não custar bytes em todos os outros.
-            self._cerebro.reportar_em_ordem(tipo="fala.inicio", taxa=self._taxa)
+            self._cerebro.reportar_em_ordem(
+                tipo="fala.inicio", taxa=self._taxa, **self._para_quem()
+            )
             self._abriu = True
 
         pedaco = np.ascontiguousarray(audio, dtype="<i2")
         self._cerebro.reportar_em_ordem(
             tipo="fala.pedaco",
             pcm=base64.b64encode(pedaco.tobytes()).decode("ascii"),
+            **self._para_quem(),
         )
 
     def calar(self) -> int:
@@ -85,5 +92,14 @@ class FalanteRemoto:
     def _encerrar(self) -> None:
         if not self._abriu:
             return
-        self._cerebro.reportar_em_ordem(tipo="fala.fim")
+        self._cerebro.reportar_em_ordem(tipo="fala.fim", **self._para_quem())
         self._abriu = False
+
+    def _para_quem(self) -> dict[str, str]:
+        """O campo de destino, ou nada.
+
+        Omitido quando vazio, e não mandado como string vazia: o contrato
+        trata ausente como "todos", e uma string vazia seria um endereço que
+        não existe — a fala não sairia em lugar nenhum.
+        """
+        return {"destino": self._destino} if self._destino else {}

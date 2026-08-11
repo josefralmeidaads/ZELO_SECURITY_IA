@@ -308,10 +308,25 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('fala.inicio'),
     taxa: z.number().int().positive(),
+    /**
+     * Em qual satélite esta fala deve sair.
+     *
+     * Fase 9. Com um aparelho só, transmitir a todos dava certo por acidente;
+     * com dois, a resposta de uma pergunta feita na cozinha sairia também no
+     * quarto — e defasada, porque cada navegador tem sua própria fila.
+     *
+     * Ausente quer dizer "todos", e é o que mantém o caminho antigo vivo: o
+     * painel aberto no PC continua recebendo tudo.
+     */
+    destino: z.string().optional(),
   }),
   /** Um pedaço de PCM 16 bits mono, base64 — o mesmo formato da ida. */
-  z.object({ tipo: z.literal('fala.pedaco'), pcm: z.string() }),
-  z.object({ tipo: z.literal('fala.fim') }),
+  z.object({
+    tipo: z.literal('fala.pedaco'),
+    pcm: z.string(),
+    destino: z.string().optional(),
+  }),
+  z.object({ tipo: z.literal('fala.fim'), destino: z.string().optional() }),
   /**
    * A volta acabou. Ele não está mais ouvindo, pensando nem falando.
    *
@@ -458,6 +473,15 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
     audio: AudioDoPipelineSchema,
     escolha: EscolhaDeAudioSchema,
   }),
+  /**
+   * Quem este painel é, para o servidor.
+   *
+   * Empurrado assim que o socket abre. O navegador usa para descartar fala
+   * endereçada a outro satélite — a decisão de rota é do servidor, mas cada
+   * aparelho precisa reconhecer o próprio nome para não tocar o que não é
+   * dele.
+   */
+  z.object({ tipo: z.literal('identidade'), id: z.string() }),
   /** "Abra o histórico" — o domínio resolveu, o painel obedece. */
   z.object({ tipo: z.literal('abrir'), painel: z.string() }),
   /** "Esconda a interface" — a moldura de instrumentos sai ou volta. */
@@ -576,7 +600,19 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
    * `onnxruntime-web` e três modelos por cima de uma bateria de celular, para
    * chegar a um resultado pior que o que já existe.
    */
-  z.object({ tipo: z.literal('ouvir.abrir'), continuo: z.boolean() }),
+  z.object({
+    tipo: z.literal('ouvir.abrir'),
+    continuo: z.boolean(),
+    /**
+     * Como este aparelho se chama — "cozinha", "quarto", "escritório".
+     *
+     * Só para o humano: aparece no console do pipeline e no painel, para dar
+     * para saber qual cômodo ativou. A identidade que o roteamento usa é o
+     * socket, gerada pelo servidor, porque um nome escolhido pelo cliente pode
+     * repetir e não serve para endereçar.
+     */
+    nome: z.string().max(40).optional(),
+  }),
   /** Fecha a escuta. No modo do botão, é também "transcreva o que chegou". */
   z.object({ tipo: z.literal('ouvir.fim') }),
 ])

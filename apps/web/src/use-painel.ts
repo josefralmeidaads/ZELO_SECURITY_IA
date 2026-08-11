@@ -22,6 +22,40 @@ import {
 } from './microfone.js'
 
 /**
+ * Como este aparelho se chama — "cozinha", "quarto".
+ *
+ * Fica no navegador, e não no servidor: é uma propriedade do **lugar onde o
+ * aparelho está**, e só quem está lá sabe. Guardado localmente para sobreviver
+ * ao recarregamento; ausente vira o nome que o navegador der de si.
+ *
+ * Serve para o humano ler no console e no painel. A identidade que o
+ * roteamento usa é a do socket, gerada pelo servidor — nome escolhido pelo
+ * usuário pode repetir, e endereçar dois aparelhos com a mesma chave é o mesmo
+ * que não endereçar.
+ */
+function nomeDoAparelho(): string {
+  try {
+    // `?comodo=cozinha` batiza e guarda. Abrir uma vez com o parâmetro basta:
+    // da próxima vez o nome já está aqui. É a alternativa a uma tela de
+    // configuração para um campo que se preenche uma vez na vida do aparelho.
+    const pedido = new URLSearchParams(window.location.search)
+      .get('comodo')
+      ?.trim()
+    if (pedido !== undefined && pedido !== '') {
+      window.localStorage.setItem('iron:satelite', pedido.slice(0, 40))
+      return pedido.slice(0, 40)
+    }
+
+    const guardado = window.localStorage.getItem('iron:satelite')
+    if (guardado !== null && guardado.trim() !== '') return guardado.trim()
+  } catch {
+    // Navegação privada bloqueia o armazenamento. Sem nome o agente funciona
+    // igual; só o console do pipeline fica menos legível.
+  }
+  return ''
+}
+
+/**
  * O painel está aberto de outro aparelho, e não da máquina que roda o agente?
  *
  * Decide sozinho se a escuta contínua sobe: em `localhost` o microfone desta
@@ -217,6 +251,14 @@ export function usePainel(): EstadoDoPainel {
   const pararDeProposito = useRef(false)
 
   /**
+   * Quem este painel é, para o servidor (fase 9).
+   *
+   * Num ref e não em estado: nada na tela depende disso, e mudá-lo redesenharia
+   * a árvore inteira por um dado que só serve para comparar endereços.
+   */
+  const identidade = useRef<string | undefined>(undefined)
+
+  /**
    * A própria `iniciarEscuta`, alcançável de dentro de si mesma.
    *
    * O `aoFim` precisa religar chamando a função que o criou. Uma referência
@@ -309,6 +351,10 @@ export function usePainel(): EstadoDoPainel {
             setAutorizacao(evento.pedido)
             return
 
+          case 'identidade':
+            identidade.current = evento.id
+            return
+
           case 'pipeline':
             break
         }
@@ -316,6 +362,21 @@ export function usePainel(): EstadoDoPainel {
         const pipeline = evento.evento
         // Qualquer relato do pipeline prova que ele está de pé.
         setPipelineVivo(true)
+
+        // Fala endereçada a outro cômodo não toca aqui.
+        //
+        // O servidor já roteia, e este descarte é a segunda tranca: se um dia
+        // o roteamento errar, o sintoma seria a resposta saindo em dois
+        // aparelhos ao mesmo tempo — difícil de atribuir e fácil de confundir
+        // com eco.
+        if (
+          pipeline.tipo.startsWith('fala.') &&
+          'destino' in pipeline &&
+          pipeline.destino !== undefined &&
+          pipeline.destino !== identidade.current
+        ) {
+          return
+        }
 
         if (pipeline.tipo === 'ouvindo') {
           setEscuta('ouvindo')
@@ -490,7 +551,11 @@ export function usePainel(): EstadoDoPainel {
     // Dentro do toque, e não quando a resposta chegar: o iPhone só libera o
     // áudio de saída durante um gesto do usuário.
     altoFalante.current.preparar()
-    ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: false })
+    ligacao.current?.enviar({
+      tipo: 'ouvir.abrir',
+      continuo: false,
+      nome: nomeDoAparelho(),
+    })
 
     void capturar({
       aoPedaco: (pcm) => {
@@ -540,7 +605,11 @@ export function usePainel(): EstadoDoPainel {
     // Dentro da mesma pilha do gesto, quando houve gesto: o iPhone só libera o
     // áudio de saída assim.
     altoFalante.current.preparar()
-    ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: true })
+    ligacao.current?.enviar({
+      tipo: 'ouvir.abrir',
+      continuo: true,
+      nome: nomeDoAparelho(),
+    })
 
     void capturar({
       aoPedaco: (pcm) => {
@@ -631,7 +700,11 @@ export function usePainel(): EstadoDoPainel {
     // escuta viva. O pipeline pode ter perdido o `ouvir.abrir`; reafirmar
     // custa uma mensagem e evita o telefone transmitir para o vazio.
     if (captura.current !== undefined) {
-      ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: true })
+      ligacao.current?.enviar({
+        tipo: 'ouvir.abrir',
+        continuo: true,
+        nome: nomeDoAparelho(),
+      })
       return
     }
     iniciarEscuta()
