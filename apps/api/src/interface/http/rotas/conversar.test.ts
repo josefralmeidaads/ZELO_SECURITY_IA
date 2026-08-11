@@ -26,6 +26,7 @@ import { RepositorioDeInteracoesEmMemoria } from '../../../infrastructure/intera
 import { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 import { RepositorioDeSessoesEmMemoria } from '../../../infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from '../servidor.js'
+import { AvisoDeEscuta } from '../../../infrastructure/painel/aviso-de-escuta.js'
 
 class RelogioFalso implements Relogio {
   agora(): Date {
@@ -117,6 +118,7 @@ function servidorCom(
     preferencias: preferenciasDeTeste,
     novoId: () => `rotina-${String(++contador)}`,
     autorizacaoPeloPainel: undefined,
+    avisoDeEscuta: new AvisoDeEscuta(),
   })
 }
 

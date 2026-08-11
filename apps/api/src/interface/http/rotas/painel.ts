@@ -29,6 +29,7 @@ import type { RepositorioDeMemoria } from '../../../domain/ports/repositorio-de-
 import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-rotinas.js'
 import type { AutorizacaoPeloPainel } from '../../../infrastructure/autorizacao/pelo-painel.js'
 import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
+import type { AvisoDeEscuta } from '../../../infrastructure/painel/aviso-de-escuta.js'
 
 /**
  * O pedaço do armazenamento de preferências que esta rota usa.
@@ -56,6 +57,7 @@ export interface DependenciasDoPainel {
   readonly rotinas: RepositorioDeRotinas
   readonly novoId: () => string
   readonly autorizacaoPeloPainel: AutorizacaoPeloPainel | undefined
+  readonly avisoDeEscuta: AvisoDeEscuta
 }
 
 const CHAVE_ENTRADA = 'audio.entrada'
@@ -106,6 +108,7 @@ export function registrarRotasDoPainel(
     rotinas,
     novoId,
     autorizacaoPeloPainel,
+    avisoDeEscuta,
   }: DependenciasDoPainel,
 ): void {
   /**
@@ -153,6 +156,12 @@ export function registrarRotasDoPainel(
     }
     return entregues
   }
+
+  // O ditado ligou ou desligou: o pipeline precisa saber se captura direto ou
+  // se volta a esperar "ei jarvis".
+  avisoDeEscuta.aoMudar((ligado) => {
+    mandarAoPipeline({ tipo: 'escuta.ditando', ligado })
+  })
 
   function escolha(): EscolhaDeAudio {
     return {

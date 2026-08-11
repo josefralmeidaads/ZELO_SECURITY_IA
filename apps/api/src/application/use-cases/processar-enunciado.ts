@@ -1,6 +1,7 @@
 import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
+import type { AvisadorDeEscuta } from '../../domain/ports/avisador-de-escuta.js'
 import {
   ProgramaEsperandoSalvar,
   type ControladorDoComputador,
@@ -64,6 +65,8 @@ export interface DependenciasDeProcessamento {
   readonly registrarFato: GravadorDeFato
   /** D20. Ausente = o agente não abre programa nenhum. */
   readonly computador?: ControladorDoComputador
+  /** Avisa o pipeline para capturar sem palavra de ativação (ditado). */
+  readonly escuta?: AvisadorDeEscuta
   readonly relogio: Relogio
   readonly novoId: () => string
 }
@@ -130,6 +133,7 @@ export class ProcessarEnunciado {
         await this.deps.computador?.digitar(escrevendoEm, `${enunciado.texto} `)
       } catch {
         this.#ditando.delete(sessaoId)
+        this.deps.escuta?.ditando(false)
         const texto = `Perdi o ${escrevendoEm.nome} de vista, senhor. Parei.`
         interacao.registrarResposta(texto)
         interacao.concluir('falha')
@@ -168,6 +172,9 @@ export class ProcessarEnunciado {
     if (intencao.tipo === 'ditado') {
       if (!intencao.ligado) {
         const parou = this.#ditando.delete(sessaoId)
+        // Devolve o wake word ao pipeline. Sem isto ele continuaria capturando
+        // tudo que fosse dito na sala, sem ninguém ter pedido.
+        this.deps.escuta?.ditando(false)
         const texto = parou
           ? 'Parei de escrever, senhor.'
           : 'Não estava escrevendo, senhor.'
@@ -196,6 +203,9 @@ export class ProcessarEnunciado {
       }
 
       this.#ditando.set(sessaoId, alvo)
+      // O pipeline passa a capturar direto, sem "ei jarvis" a cada frase —
+      // que é o que separa ditar de repetir a palavra de ativação vinte vezes.
+      this.deps.escuta?.ditando(true)
       const texto = `Pode falar, senhor. Escrevendo no ${alvo.nome}.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')

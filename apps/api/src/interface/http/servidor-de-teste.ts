@@ -21,6 +21,7 @@ import { RepositorioDeMemoriaEmMemoria } from '../../infrastructure/memoria/repo
 import { HubDeEventos } from '../../infrastructure/painel/hub-de-eventos.js'
 import { RepositorioDeSessoesEmMemoria } from '../../infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './servidor.js'
+import { AvisoDeEscuta } from '../../infrastructure/painel/aviso-de-escuta.js'
 
 class RelogioFixo implements Relogio {
   agora(): Date {
@@ -112,5 +113,6 @@ export function servidorDeTeste(
     },
     novoId,
     autorizacaoPeloPainel: undefined,
+    avisoDeEscuta: new AvisoDeEscuta(),
   })
 }

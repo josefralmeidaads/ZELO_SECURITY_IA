@@ -218,9 +218,21 @@ def escutar(config: Config, dispositivo: int | None) -> int:
             quadros = microfone.quadros()
             while True:
                 quadro = next(quadros)
-                ativacao = detector.alimentar(quadro)
-                if ativacao is None:
-                    continue
+                if ditando["ligado"]:
+                    # Ditando, quem abre a captura é a **voz**, não a palavra
+                    # de ativação. O VAD já sabe reconhecer fala; usar o mesmo
+                    # limiar aqui evita um segundo critério para a mesma
+                    # pergunta — "tem alguém falando agora?".
+                    energia = float(
+                        np.sqrt(np.mean(quadro.astype(np.float32) ** 2))
+                    )
+                    if energia < fim_da_fala.limiar_rms:
+                        continue
+                    ativacao = None
+                else:
+                    ativacao = detector.alimentar(quadro)
+                    if ativacao is None:
+                        continue
 
                 ativacoes += 1
                 cronometro = Cronometro()
@@ -833,6 +845,15 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # entrar, e calar o errado é o mesmo que não calar.
     em_uso: dict[str, Falante | None] = {"falante": None}
 
+    # O ditado está ligado?
+    #
+    # Enquanto estiver, este pipeline captura **sem esperar "ei jarvis"**:
+    # ditar exigindo a palavra de ativação antes de cada frase é mais lento que
+    # escrever à mão, e foi a primeira coisa que o uso mostrou. Quem sabe que
+    # ligou é a API, que resolve a intenção; quem tem o microfone é este
+    # processo. O aviso chega pelo canal de comandos.
+    ditando: dict[str, bool] = {"ligado": False}
+
     # A fala vinda dos satélites, esperando o laço do microfone pegá-la.
     #
     # Carrega a **origem** junto: com dois cômodos escutando, saber o que foi
@@ -952,6 +973,22 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
         for quadro in _quadros_remotos(estado, bloco):
             if not estado["capturando"]:
+                if ditando["ligado"]:
+                    # Ditando pelo satélite: quem abre é a voz, como no laço
+                    # local. Sem isto, ditar do celular exigiria "ei jarvis"
+                    # antes de cada frase.
+                    energia = float(
+                        np.sqrt(np.mean(quadro.astype(np.float32) ** 2))
+                    )
+                    if energia < estado["fim"].limiar_rms:
+                        continue
+                    estado["capturando"] = True
+                    estado["trechos"] = [quadro]
+                    estado["fim"].reiniciar()
+                    cerebro.reportar(tipo="ouvindo")
+                    print(f"{AMBAR}● {_rotulo(estado).upper()} DITANDO{FIM}")
+                    continue
+
                 ativacao = detector_remoto.alimentar(quadro)
                 if ativacao is None:
                     continue
@@ -1005,6 +1042,12 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     def atender_ordem(ordem: dict[str, object]) -> None:
         """Ordens do painel: calar, e os microfones dos satélites."""
         tipo = ordem.get("tipo")
+
+        if tipo == "escuta.ditando":
+            ditando["ligado"] = bool(ordem.get("ligado"))
+            estado = "sem wake word" if ditando["ligado"] else "com wake word"
+            print(f"{CINZA}ditado: escutando {estado}{FIM}")
+            return
 
         if tipo == "calar":
             falante = em_uso["falante"]
@@ -1169,8 +1212,16 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 # A saudação primeiro, antes de qualquer I/O: é a única coisa
                 # aqui que o usuário percebe, e é ela que evita ele repetir
                 # "hey jarvis" achando que não pegou.
-                falante.enfileirar(saudacao)
-                print(f"{AMBAR}● ESCUTANDO{FIM}  {CINZA}({ativacao.confianca:.2f}){FIM}")
+                if ativacao is not None:
+                    falante.enfileirar(saudacao)
+                    print(
+                        f"{AMBAR}● ESCUTANDO{FIM}"
+                        f"  {CINZA}({ativacao.confianca:.2f}){FIM}"
+                    )
+                else:
+                    # Sem saudação no ditado: uma frase falada entre cada frase
+                    # ditada transformaria a transcrição num diálogo.
+                    print(f"{AMBAR}● DITANDO{FIM}")
                 cronometro.encerrar("captura")
 
                 # Espera a saudação terminar e joga fora o que o microfone
@@ -1186,9 +1237,17 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
                 # Antes da captura, não depois: o valor deste evento é acender
                 # o indicador no momento em que ele te ouviu.
-                cerebro.reportar(
-                    tipo="ouvindo", confianca=round(float(ativacao.confianca), 3)
-                )
+                #
+                # Sem confiança no ditado: não houve palavra de ativação para
+                # pontuar, e inventar 1.0 seria afirmar uma certeza que ninguém
+                # mediu — o painel exibe esse número.
+                if ativacao is None:
+                    cerebro.reportar(tipo="ouvindo")
+                else:
+                    cerebro.reportar(
+                        tipo="ouvindo",
+                        confianca=round(float(ativacao.confianca), 3),
+                    )
 
                 # Eco não deve custar um "hey jarvis" novo: se o que voltou foi
                 # a própria fala do agente, ele descarta e **continua ouvindo**
@@ -1236,7 +1295,11 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 if transcricao is None or audio is None:
                     print(f"{CINZA}  nada foi dito{FIM}\n")
                     cerebro.reportar(tipo="silencio")
-                    _falar(falante, sintetizador, "Não ouvi nada, senhor.")
+                    # Calado no ditado. Um "não ouvi nada, senhor" a cada
+                    # respiração entre frases tornaria o modo insuportável — e
+                    # aqui o silêncio é o caso comum, não o excepcional.
+                    if not ditando["ligado"]:
+                        _falar(falante, sintetizador, "Não ouvi nada, senhor.")
                     cerebro.reportar(tipo="ocioso")
                     microfone.descartar_acumulado()
                     continue

@@ -35,6 +35,7 @@ import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
 import { ControladorDoComputadorPermitido } from './infrastructure/computador/controlador-do-computador-permitido.js'
+import { AvisoDeEscuta } from './infrastructure/painel/aviso-de-escuta.js'
 
 /**
  * Rotinas que a casa já nasce sabendo.
@@ -112,6 +113,10 @@ async function principal(): Promise<void> {
   // seriam duas cópias da mesma regra esperando divergir.
   const registrarFato = new RegistrarFatoPessoal(dependenciasDeMemoria)
 
+  // Nasce antes do servidor porque o caso de uso precisa dele no construtor;
+  // as rotas se inscrevem depois, quando existem.
+  const avisoDeEscuta = new AvisoDeEscuta()
+
   const servidor = await criarServidor(ambiente, {
     conversar: new Conversar(conversador),
     processar: new ProcessarEnunciado({
@@ -122,6 +127,7 @@ async function principal(): Promise<void> {
       computador: new ControladorDoComputadorPermitido(
         ambiente.PROGRAMAS_PERMITIDOS,
       ),
+      escuta: avisoDeEscuta,
       relogio,
       novoId,
     }),
@@ -151,6 +157,7 @@ async function principal(): Promise<void> {
     preferencias,
     novoId,
     autorizacaoPeloPainel,
+    avisoDeEscuta,
   })
 
   await servidor.listen({ host: ambiente.API_HOST, port: ambiente.API_PORT })
