@@ -55,7 +55,7 @@ test('recupera só o que o enunciado justifica', () => {
 test('enunciado sem relação não carrega fato nenhum', () => {
   // É esta a mitigação que faz a autorização não virar fadiga.
   const memoria = MemoriaPessoal.com([fato('tenho alergia a camarão')])
-  assert.equal(memoria.relevantesPara('que horas são?').length, 0)
+  assert.equal(memoria.relevantesPara('como foi seu dia?').length, 0)
 })
 
 test('D10: no máximo cinco fatos por enunciado', () => {

@@ -21,6 +21,7 @@ export type Intencao =
   | FatoDitado
   | PainelPedido
   | InterfacePedida
+  | HoraPedida
   | Conversa
 
 /**
@@ -71,6 +72,25 @@ export interface PainelPedido {
 export interface InterfacePedida {
   readonly tipo: 'interface'
   readonly mostrar: boolean
+}
+
+/**
+ * "Que horas são?" — e o domínio responde, sem passar pelo modelo.
+ *
+ * Pelo mesmo motivo do comando de dispositivo (fase 4) e do painel: a
+ * resposta é determinística, e um modelo de 8B **reescreve**. O prompt já
+ * entregava a hora por extenso com a instrução de repetir literalmente, e
+ * ainda assim "quinze horas e quatro minutos" voltou como "três da tarde" —
+ * a hora errada em quatro minutos, dita com toda a confiança.
+ *
+ * Perguntar as horas a um gerador de texto é pedir uma paráfrase de um
+ * número. O relógio continua indo ao prompt como contexto, para o modelo
+ * saber em que dia vive; o que sai daqui é a resposta à pergunta direta.
+ */
+export interface HoraPedida {
+  readonly tipo: 'hora'
+  /** Se o usuário pediu o dia junto: "que dia é hoje". */
+  readonly comData: boolean
 }
 
 /**

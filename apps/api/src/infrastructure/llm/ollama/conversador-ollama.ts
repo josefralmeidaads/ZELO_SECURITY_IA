@@ -6,7 +6,11 @@ import type {
 } from '../../../domain/ports/conversador.js'
 import type { Relogio } from '../../../domain/ports/relogio.js'
 import type { Turno } from '../../../domain/value-objects/turno.js'
-import { dataPorExtenso, horaPorExtenso } from '../persona/hora-por-extenso.js'
+import {
+  dataPorExtenso,
+  FUSO_DA_CASA,
+  horaPorExtenso,
+} from '../../../domain/services/hora-por-extenso.js'
 import { PERSONA_JARVIS } from '../persona/jarvis.js'
 import { OllamaIndisponivel, OllamaRecusou } from './erros.js'
 
@@ -44,7 +48,7 @@ export interface OpcoesDoOllama {
 }
 
 /** O fuso da casa. O agente é doméstico e a casa não viaja. */
-const FUSO = 'America/Sao_Paulo'
+const FUSO = FUSO_DA_CASA
 
 /**
  * A hora chega ao modelo **já por extenso**.

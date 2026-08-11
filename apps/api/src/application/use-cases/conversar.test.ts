@@ -52,17 +52,17 @@ async function juntar(pedacos: AsyncIterable<string>): Promise<string> {
 test('transmite em pedaços e fecha o turno com a resposta inteira', async () => {
   const sessao = novaSessao()
   const conversar = new Conversar(
-    new ConversadorFalso(['Meio', '-dia, ', 'senhor.']),
+    new ConversadorFalso(['Produ', 'tivo, ', 'senhor.']),
   )
 
   const texto = await juntar(
-    conversar.executar(sessao, Enunciado.de('que horas são?')),
+    conversar.executar(sessao, Enunciado.de('como foi seu dia?')),
   )
 
-  assert.equal(texto, 'Meio-dia, senhor.')
+  assert.equal(texto, 'Produtivo, senhor.')
   assert.deepEqual(
     sessao.turnos.map((turno) => turno.texto),
-    ['que horas são?', 'Meio-dia, senhor.'],
+    ['como foi seu dia?', 'Produtivo, senhor.'],
   )
 })
 
@@ -83,11 +83,11 @@ test('o port recebe o enunciado já dentro da janela de contexto', async () => {
 test('conversa interrompida não deixa meia resposta virando contexto', async () => {
   const sessao = novaSessao()
   const conversar = new Conversar(
-    new ConversadorFalso(['Meio', '-dia, ', 'senhor.'], 1),
+    new ConversadorFalso(['Produ', 'tivo, ', 'senhor.'], 1),
   )
 
   await assert.rejects(() =>
-    juntar(conversar.executar(sessao, Enunciado.de('que horas são?'))),
+    juntar(conversar.executar(sessao, Enunciado.de('como foi seu dia?'))),
   )
 
   assert.deepEqual(

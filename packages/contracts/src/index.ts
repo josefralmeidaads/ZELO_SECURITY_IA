@@ -312,6 +312,16 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   /** Um pedaço de PCM 16 bits mono, base64 — o mesmo formato da ida. */
   z.object({ tipo: z.literal('fala.pedaco'), pcm: z.string() }),
   z.object({ tipo: z.literal('fala.fim') }),
+  /**
+   * A volta acabou. Ele não está mais ouvindo, pensando nem falando.
+   *
+   * Sem este evento o painel só descobria pelo tempo — havia uma expiração de
+   * 15 segundos como rede de segurança, e ela virou o caminho normal: o agente
+   * terminava a frase e o Core continuava dizendo "RESPONDENDO" por um quarto
+   * de minuto. Quem sabe a hora exata é o pipeline, que acabou de esperar o
+   * alto-falante esvaziar.
+   */
+  z.object({ tipo: z.literal('ocioso') }),
   z.object({
     tipo: z.literal('pronto'),
     /** Identificador do sintetizador realmente carregado. */

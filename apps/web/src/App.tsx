@@ -290,6 +290,7 @@ export function App(): React.JSX.Element {
               aoAlternar={painel.alternarMicrofone}
               escutandoSempre={painel.escutandoSempre}
               aoAlternarEscuta={painel.alternarEscutaContinua}
+              precisaDeToque={painel.precisaDeToque}
             />
           )}
 

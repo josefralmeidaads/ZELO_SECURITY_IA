@@ -96,6 +96,15 @@ export function horaPorExtenso(quando: Date, fuso: string): string {
   return `${nomeDaHora} e ${nomeDoMinuto}`
 }
 
+/**
+ * Onde o agente mora.
+ *
+ * Constante do domínio e não configuração: este agente é de uma casa só, e um
+ * fuso vindo de variável de ambiente seria uma alavanca a mais para deixar
+ * errada. Vira `port` no dia em que houver uma segunda casa.
+ */
+export const FUSO_DA_CASA = 'America/Sao_Paulo'
+
 /** Data por extenso, sem a hora — o `dateStyle` do Intl já acerta o português. */
 export function dataPorExtenso(quando: Date, fuso: string): string {
   return quando.toLocaleDateString('pt-BR', {

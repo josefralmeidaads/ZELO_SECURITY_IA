@@ -131,7 +131,7 @@ test('nuvem sem fato pessoal passa direto e não vira registro', async () => {
     interacaoId: 'i-1',
     destino: 'nuvem',
     fatos: [],
-    payload: 'Pergunta: que horas são?',
+    payload: 'Pergunta: como foi seu dia?',
   })
 
   assert.equal(veredicto.concedida, true)

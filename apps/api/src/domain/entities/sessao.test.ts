@@ -33,13 +33,13 @@ function conversar(sessao: Sessao, pergunta: string, resposta: string): void {
 
 test('guarda o par pergunta e resposta na ordem', () => {
   const sessao = nova(new RelogioFalso())
-  conversar(sessao, 'que horas são?', 'Meio-dia, senhor.')
+  conversar(sessao, 'como foi seu dia?', 'Produtivo, senhor.')
 
   assert.deepEqual(
     sessao.turnos.map((turno) => [turno.papel, turno.texto]),
     [
-      ['usuario', 'que horas são?'],
-      ['agente', 'Meio-dia, senhor.'],
+      ['usuario', 'como foi seu dia?'],
+      ['agente', 'Produtivo, senhor.'],
     ],
   )
 })

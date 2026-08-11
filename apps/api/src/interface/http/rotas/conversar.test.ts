@@ -129,13 +129,13 @@ function eventos(corpo: string): EventoDeConversa[] {
 
 test('responde NDJSON com os pedaços e um fim', async () => {
   const servidor = await servidorCom(
-    new ConversadorFalso(['Meio', '-dia, ', 'senhor.']),
+    new ConversadorFalso(['Produ', 'tivo, ', 'senhor.']),
   )
 
   const resposta = await servidor.inject({
     method: 'POST',
     url: '/conversar',
-    payload: { texto: 'que horas são?' },
+    payload: { texto: 'como foi seu dia?' },
   })
 
   assert.equal(resposta.statusCode, 200)
@@ -144,12 +144,12 @@ test('responde NDJSON com os pedaços e um fim', async () => {
   const linhas = eventos(resposta.body)
   assert.deepEqual(
     linhas.filter((e) => e.tipo === 'pedaco').map((e) => e.texto),
-    ['Meio', '-dia, ', 'senhor.'],
+    ['Produ', 'tivo, ', 'senhor.'],
   )
 
   const fim = linhas.at(-1)
   assert.equal(fim?.tipo, 'fim')
-  assert.equal(fim.resposta, 'Meio-dia, senhor.')
+  assert.equal(fim.resposta, 'Produtivo, senhor.')
   assert.ok(fim.sessaoId.length > 0)
 
   await servidor.close()
@@ -188,7 +188,7 @@ test('falha no meio do stream vira evento de erro, não status HTTP', async () =
   const resposta = await servidor.inject({
     method: 'POST',
     url: '/conversar',
-    payload: { texto: 'que horas são?' },
+    payload: { texto: 'como foi seu dia?' },
   })
 
   assert.equal(resposta.statusCode, 200)
@@ -225,19 +225,19 @@ test('comando de dispositivo não chega ao LLM', async () => {
 
 test('conversa continua indo para o LLM', async () => {
   const servidor = await servidorCom(
-    new ConversadorFalso(['Meio-dia, senhor.']),
+    new ConversadorFalso(['Produtivo, senhor.']),
   )
 
   const resposta = await servidor.inject({
     method: 'POST',
     url: '/conversar',
-    payload: { texto: 'que horas são?' },
+    payload: { texto: 'como foi seu dia?' },
   })
 
   const fim = eventos(resposta.body).at(-1)
   assert.equal(fim?.tipo, 'fim')
   assert.equal(fim.intencao, 'conversa')
-  assert.equal(fim.resposta, 'Meio-dia, senhor.')
+  assert.equal(fim.resposta, 'Produtivo, senhor.')
 
   await servidor.close()
 })

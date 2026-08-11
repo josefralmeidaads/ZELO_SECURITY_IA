@@ -2,6 +2,11 @@ import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
+import {
+  dataPorExtenso,
+  FUSO_DA_CASA,
+  horaPorExtenso,
+} from '../../domain/services/hora-por-extenso.js'
 import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 import type { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import type { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
@@ -108,6 +113,17 @@ export class ProcessarEnunciado {
       // Quem abre é o painel, ao receber o evento; aqui só se confirma em voz.
       // A confirmação é curta de propósito: o usuário já está olhando a tela.
       const texto = `Abrindo ${NOME_DO_PAINEL[intencao.painel]}, senhor.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    if (intencao.tipo === 'hora') {
+      // O domínio responde, e o LLM não vê a pergunta. Ver `HoraPedida`.
+      const agora = this.deps.relogio.agora()
+      const texto = intencao.comData
+        ? `Hoje é ${dataPorExtenso(agora, FUSO_DA_CASA)}, senhor. São ${horaPorExtenso(agora, FUSO_DA_CASA)}.`
+        : `São ${horaPorExtenso(agora, FUSO_DA_CASA)}, senhor.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }

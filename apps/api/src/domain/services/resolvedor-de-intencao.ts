@@ -9,6 +9,7 @@ import type { Rotina } from '../entities/rotina.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
 import type {
   FatoDitado,
+  HoraPedida,
   Intencao,
   InterfacePedida,
   NomeDePainel,
@@ -81,6 +82,37 @@ const VERBOS_DE_ABRIR: readonly string[] = [
  * eles não abrem camada nenhuma, e sim ligam e desligam o que fica ao redor do
  * Core.
  */
+/**
+ * Como se pergunta a hora.
+ *
+ * Casa por expressão inteira, não por palavra solta: "hora" sozinha aparece em
+ * "na hora certa" e "hora de dormir", e responder o relógio ali seria o agente
+ * atropelando a conversa.
+ */
+const PEDIDOS_DE_HORA: readonly string[] = [
+  'que horas sao',
+  'que hora e',
+  'que horas e',
+  'qual a hora',
+  'qual e a hora',
+  'qual o horario',
+  'qual e o horario',
+  'me diga as horas',
+  'diga as horas',
+  'me diz as horas',
+  'as horas',
+]
+
+/** "Que dia é hoje" — mesma pergunta, outra unidade. */
+const PEDIDOS_DE_DATA: readonly string[] = [
+  'que dia e hoje',
+  'que dia e',
+  'qual a data',
+  'qual e a data',
+  'que data e hoje',
+  'em que dia estamos',
+]
+
 const ALVOS_DA_INTERFACE: readonly string[] = [
   'interface',
   'instrumentos',
@@ -203,6 +235,13 @@ export class ResolvedorDeIntencao {
     // rotina em vez de abrir a camada de áudio.
     // Antes do painel: "mostre os instrumentos" tem verbo de abrir, e sem
     // esta ordem cairia na busca de camada e não acharia nada.
+    // Antes da interface e do painel: "que horas são" não tem verbo de abrir,
+    // mas a checagem é barata e a resposta é a mais determinística que existe
+    // aqui — quanto mais cedo sai do caminho do LLM, menos chance de virar
+    // paráfrase.
+    const hora = this.horaPedida(texto)
+    if (hora !== undefined) return hora
+
     const interface_ = this.interfacePedida(texto)
     if (interface_ !== undefined) return interface_
 
@@ -331,6 +370,24 @@ export class ResolvedorDeIntencao {
    *
    * Exige verbo e alvo, como o painel: "a interface está boa" é conversa.
    */
+  /**
+   * "Que horas são?" → o domínio responde, e o modelo não vê a pergunta.
+   *
+   * Não é preciosismo de arquitetura: o prompt já mandava a hora por extenso
+   * com a instrução de repetir literalmente, e o modelo devolveu "três da
+   * tarde" para as quinze horas e quatro minutos. Errou por quatro minutos,
+   * com toda a confiança, num dado que a máquina sabe exatamente.
+   */
+  private horaPedida(texto: string): HoraPedida | undefined {
+    if (PEDIDOS_DE_HORA.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'hora', comData: false }
+    }
+    if (PEDIDOS_DE_DATA.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'hora', comData: true }
+    }
+    return undefined
+  }
+
   private interfacePedida(texto: string): InterfacePedida | undefined {
     const falaDaInterface = ALVOS_DA_INTERFACE.some((alvo) =>
       contemExpressao(texto, alvo),

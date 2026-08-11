@@ -684,6 +684,7 @@ def _turno_remoto(
         print(f"{CINZA}  nada foi dito{FIM}\n")
         cerebro.reportar(tipo="silencio")
         _falar(falante, sintetizador, "Não ouvi nada, senhor.")
+        cerebro.reportar(tipo="ocioso")
         return None
 
     cerebro.reportar(
@@ -703,6 +704,11 @@ def _turno_remoto(
         transcricao.confianca,
     )
     falante.aguardar_silencio()
+    # O painel volta ao repouso agora, e não daqui a quinze segundos.
+    # `aguardar_silencio` do `FalanteRemoto` não espera o navegador terminar de
+    # tocar — quem sabe quanto áudio ainda falta é o navegador, e é lá que a
+    # espera acontece.
+    cerebro.reportar(tipo="ocioso")
     if desfecho is not None:
         print(f"{CINZA}  entendido como: {desfecho.intencao}{FIM}")
     print(cronometro.relatorio())
@@ -1146,6 +1152,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     print(f"{CINZA}  nada foi dito{FIM}\n")
                     cerebro.reportar(tipo="silencio")
                     _falar(falante, sintetizador, "Não ouvi nada, senhor.")
+                    cerebro.reportar(tipo="ocioso")
                     microfone.descartar_acumulado()
                     continue
 
@@ -1185,6 +1192,10 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 # Só volta a escutar depois de calar: o wake word não deve
                 # concorrer com a própria resposta ainda tocando.
                 falante.aguardar_silencio()
+                # Aqui o alto-falante já esvaziou de verdade — `aguardar_silencio`
+                # do `Falante` local espera a fila drenar. O painel pode voltar
+                # ao repouso sem margem.
+                cerebro.reportar(tipo="ocioso")
                 microfone.descartar_acumulado()
 
                 if desfecho is not None:

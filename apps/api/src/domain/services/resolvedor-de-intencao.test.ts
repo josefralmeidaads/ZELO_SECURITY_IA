@@ -138,7 +138,7 @@ test('4. sotaque do STT não impede o comando', () => {
 
 test('5. sem verbo de controle, é conversa', () => {
   assert.equal(resolver('bom dia, quem é você?').tipo, 'conversa')
-  assert.equal(resolver('que horas são?').tipo, 'conversa')
+  assert.equal(resolver('como foi seu dia?').tipo, 'conversa')
 })
 
 test('5. verbo de controle sem aparelho é conversa, não erro', () => {
@@ -158,4 +158,36 @@ test('não casa pedaço de palavra', () => {
   const intencao = resolver('acenda a luz da cozinha para fazer salada')
   assert.equal(intencao.tipo, 'comando')
   assert.equal(intencao.alvo.id, 'luz-cozinha')
+})
+
+test('pergunta de hora é resolvida pelo domínio, nunca pelo LLM', () => {
+  // O modelo devolveu "três da tarde" para as quinze horas e quatro minutos,
+  // mesmo com a hora por extenso no prompt e a instrução de repetir literal.
+  // Perguntar as horas a um gerador de texto é pedir paráfrase de um número.
+  for (const pedido of [
+    'que horas são',
+    'que horas são?',
+    'jarvis, qual o horário de agora?',
+    'me diga as horas',
+  ]) {
+    assert.equal(resolver(pedido).tipo, 'hora', pedido)
+  }
+
+  const comData = resolver('que dia é hoje?')
+  // O `assert.equal` acima já estreitou o tipo para o compilador; repetir a
+  // comparação viraria condição sempre verdadeira.
+  assert.equal(comData.tipo, 'hora')
+  assert.equal((comData as { comData: boolean }).comData, true)
+})
+
+test('hora só casa como pergunta, não como palavra solta', () => {
+  // "na hora certa" e "hora de dormir" são conversa. Responder o relógio ali
+  // seria o agente atropelando a frase do usuário.
+  for (const frase of [
+    'chegou na hora certa',
+    'já é hora de dormir',
+    'essa hora do dia é boa',
+  ]) {
+    assert.equal(resolver(frase).tipo, 'conversa', frase)
+  }
 })

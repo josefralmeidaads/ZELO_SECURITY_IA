@@ -37,7 +37,7 @@ test('1. comando de dispositivo é sempre local', () => {
 
 test('2. conversa comum é local — este é o caminho normal', () => {
   assert.equal(decidir('bom dia, tudo bem?').destino, 'local')
-  assert.equal(decidir('que horas são?').destino, 'local')
+  assert.equal(decidir('como foi seu dia?').destino, 'local')
 })
 
 test('3. pedido explícito do usuário manda para a nuvem', () => {

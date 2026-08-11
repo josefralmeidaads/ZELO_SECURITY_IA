@@ -14,7 +14,24 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AltoFalante } from './alto-falante.js'
 import { ligar, type Ligacao } from './api.js'
-import { capturar, microfoneDisponivel, type Captura } from './microfone.js'
+import {
+  capturar,
+  MicrofoneNegado,
+  microfoneDisponivel,
+  type Captura,
+} from './microfone.js'
+
+/**
+ * O painel está aberto de outro aparelho, e não da máquina que roda o agente?
+ *
+ * Decide sozinho se a escuta contínua sobe: em `localhost` o microfone desta
+ * sala já é escutado pelo pipeline, e abrir um segundo caminho para o mesmo
+ * áudio faria os dois detectores dispararem no mesmo "hey jarvis".
+ */
+function ehOutroAparelho(): boolean {
+  const local = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
+  return !local.has(window.location.hostname)
+}
 
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
 const ESCUTA_EXPIRA_MS = 15_000
@@ -102,6 +119,13 @@ export interface EstadoDoPainel {
   readonly escutandoSempre: boolean
   /** Liga ou desliga o "ei jarvis" por este navegador. */
   readonly alternarEscutaContinua: () => void
+  /**
+   * O navegador quer um toque antes de abrir o microfone.
+   *
+   * Acontece uma vez por origem, e é regra do navegador — não há como abrir
+   * microfone sem gesto na primeira vez. Depois disso a escuta sobe sozinha.
+   */
+  readonly precisaDeToque: boolean
 }
 
 /**
@@ -170,6 +194,16 @@ export function usePainel(): EstadoDoPainel {
 
   /** Se o microfone deve voltar a mandar áudio quando a fala terminar. */
   const retomarApos = useRef(false)
+
+  /**
+   * O navegador exigiu um toque antes de abrir o microfone.
+   *
+   * Não é escolha de interface: nenhum navegador entrega microfone sem um
+   * gesto do usuário na primeira vez, e o iPhone continua exigindo o gesto
+   * para o áudio de saída. Depois da primeira autorização a permissão fica
+   * guardada para a origem, e as próximas aberturas são automáticas.
+   */
+  const [precisaDeToque, setPrecisaDeToque] = useState(false)
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const ligacao = useRef<Ligacao | undefined>(undefined)
@@ -285,6 +319,19 @@ export function usePainel(): EstadoDoPainel {
           captura.current?.silenciar(true)
         } else if (pipeline.tipo === 'fala.pedaco') {
           altoFalante.current.tocar(pipeline.pcm)
+        } else if (pipeline.tipo === 'ocioso') {
+          // O pipeline terminou. Mas o áudio dele pode ainda estar tocando
+          // AQUI: `fala.fim` diz que pararam de mandar, não que parou de sair
+          // som — entre os dois está a fila do navegador inteira. Voltar ao
+          // repouso agora deixaria o Core parado com a voz ainda falando.
+          const restante = altoFalante.current.restanteS() * 1_000
+          if (restante <= 0) {
+            setEscuta('parado')
+          } else {
+            setTimeout(() => {
+              setEscuta('parado')
+            }, restante)
+          }
         } else if (pipeline.tipo === 'fala.fim') {
           // Espera o que já está agendado terminar de tocar, e só então
           // reabre. O evento diz que o pipeline parou de mandar, não que o
@@ -441,7 +488,7 @@ export function usePainel(): EstadoDoPainel {
   }, [])
 
   /**
-   * O "ei jarvis" por este navegador.
+   * Abre a escuta contínua — o "ei jarvis" por este aparelho.
    *
    * O microfone fica aberto e o áudio sobe continuamente; quem decide se
    * alguém chamou é o **detector do pipeline**, o mesmo que escuta o microfone
@@ -449,18 +496,16 @@ export function usePainel(): EstadoDoPainel {
    * significaria `onnxruntime-web` e três modelos sobre uma bateria de
    * celular, para chegar a um resultado pior que o que já existe.
    *
-   * O preço é honesto e vale dizer: sobem uns 43KB/s enquanto está ligado, e
-   * a aba precisa continuar em primeiro plano — o iPhone suspende o áudio de
-   * uma aba em segundo plano ou de tela bloqueada, e a escuta morre junto.
+   * **Nenhum `setState` síncrono aqui.** Esta função é chamada de dentro de um
+   * efeito para a escuta subir sozinha, e o `react-hooks/set-state-in-effect`
+   * proíbe — com razão. O estado muda quando o microfone abre de verdade, que
+   * é também quando ele passa a ser verdade.
    */
-  const alternarEscutaContinua = useCallback(() => {
-    if (captura.current !== undefined) {
-      captura.current.parar()
-      return
-    }
+  const iniciarEscuta = useCallback(() => {
+    if (captura.current !== undefined) return
 
-    setErro(undefined)
-    setEscutandoSempre(true)
+    // Dentro da mesma pilha do gesto, quando houve gesto: o iPhone só libera o
+    // áudio de saída assim.
     altoFalante.current.preparar()
     ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: true })
 
@@ -478,16 +523,54 @@ export function usePainel(): EstadoDoPainel {
     })
       .then((aberta) => {
         captura.current = aberta
+        setEscutandoSempre(true)
+        setPrecisaDeToque(false)
+        setErro(undefined)
       })
       .catch((erro: unknown) => {
         setEscutandoSempre(false)
-        setErro(
-          erro instanceof Error
-            ? erro.message
-            : 'Não consegui abrir o microfone.',
-        )
+        // Falhou por falta de gesto ou de permissão: some o automático,
+        // aparece o convite de um toque. Qualquer outra causa vira erro na
+        // barra, porque um toque não resolveria.
+        setPrecisaDeToque(erro instanceof MicrofoneNegado)
+        if (!(erro instanceof MicrofoneNegado)) {
+          setErro(
+            erro instanceof Error
+              ? erro.message
+              : 'Não consegui abrir o microfone.',
+          )
+        }
       })
   }, [])
+
+  const alternarEscutaContinua = useCallback(() => {
+    if (captura.current !== undefined) {
+      captura.current.parar()
+      return
+    }
+    iniciarEscuta()
+  }, [iniciarEscuta])
+
+  /**
+   * A escuta sobe sozinha, como sobe no PC.
+   *
+   * O agente não tem botão de ligar na máquina — o pipeline escuta desde o
+   * boot. Pedir um toque a cada vez que a página abre no celular seria uma
+   * cerimônia que a máquina não cobra.
+   *
+   * **Só fora da máquina.** Aberto em `localhost`, este painel está na mesma
+   * sala do microfone que o pipeline já escuta: subir a captura aqui mandaria
+   * o mesmo áudio duas vezes, os dois detectores disparariam no mesmo "hey
+   * jarvis" e ele responderia em dobro. É o mesmo motivo da tranca de
+   * instância única em `voice/principal.py`.
+   *
+   * Depende de `conectado` porque sem socket não há para onde mandar o áudio,
+   * e porque a reconexão é o gatilho natural para tentar de novo.
+   */
+  useEffect(() => {
+    if (!podeFalar || !conectado || !ehOutroAparelho()) return
+    iniciarEscuta()
+  }, [podeFalar, conectado, iniciarEscuta])
 
   const calar = useCallback(() => {
     ligacao.current?.enviar({ tipo: 'calar' })
@@ -537,5 +620,6 @@ export function usePainel(): EstadoDoPainel {
     alternarMicrofone,
     escutandoSempre,
     alternarEscutaContinua,
+    precisaDeToque,
   }
 }

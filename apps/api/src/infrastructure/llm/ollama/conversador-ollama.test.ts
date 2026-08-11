@@ -6,7 +6,7 @@ import { ConversadorOllama } from './conversador-ollama.js'
 import { OllamaIndisponivel, OllamaRecusou } from './erros.js'
 
 const EM = new Date('2026-08-10T12:00:00.000Z')
-const TURNOS = [Turno.de('usuario', 'que horas são?', EM)]
+const TURNOS = [Turno.de('usuario', 'como foi seu dia?', EM)]
 
 /** Devolve os blocos exatamente como listados — inclusive linhas partidas. */
 function respostaEmBlocos(blocos: string[], status = 200): typeof fetch {
@@ -47,37 +47,37 @@ async function juntar(pedacos: AsyncIterable<string>): Promise<string> {
 
 test('remonta linhas NDJSON partidas entre blocos da rede', async () => {
   // O caso que quebra parser ingênuo: o bloco termina no meio do JSON.
-  const inteiro = pedaco('Meio') + pedaco('-dia, ') + pedaco('senhor.')
+  const inteiro = pedaco('Produ') + pedaco('tivo, ') + pedaco('senhor.')
   const meio = Math.floor(inteiro.length / 2)
   const llm = conversador(
     respostaEmBlocos([inteiro.slice(0, meio), inteiro.slice(meio)]),
   )
 
-  assert.equal(await juntar(llm.conversar(TURNOS)), 'Meio-dia, senhor.')
+  assert.equal(await juntar(llm.conversar(TURNOS)), 'Produtivo, senhor.')
 })
 
 test('para no done e ignora o que vier depois', async () => {
   const llm = conversador(
     respostaEmBlocos([
-      pedaco('Meio-dia'),
+      pedaco('Produtivo'),
       `${JSON.stringify({ message: { content: ', senhor.' }, done: true })}\n`,
       pedaco(' ISSO NÃO DEVE SAIR'),
     ]),
   )
 
-  assert.equal(await juntar(llm.conversar(TURNOS)), 'Meio-dia, senhor.')
+  assert.equal(await juntar(llm.conversar(TURNOS)), 'Produtivo, senhor.')
 })
 
 test('linha corrompida não derruba a conversa', async () => {
   const llm = conversador(
     respostaEmBlocos([
-      pedaco('Meio-dia'),
+      pedaco('Produtivo'),
       '{ isto não é json }\n',
       pedaco(', senhor.'),
     ]),
   )
 
-  assert.equal(await juntar(llm.conversar(TURNOS)), 'Meio-dia, senhor.')
+  assert.equal(await juntar(llm.conversar(TURNOS)), 'Produtivo, senhor.')
 })
 
 test('erro declarado pelo Ollama vira OllamaRecusou', async () => {
