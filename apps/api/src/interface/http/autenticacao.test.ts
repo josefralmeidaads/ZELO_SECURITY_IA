@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { carregarAmbiente } from '../../infrastructure/config/ambiente.js'
+import { redigirUrl } from './autenticacao.js'
+
+/**
+ * O token só existe se for cobrado.
+ *
+ * Estes testes nasceram de um defeito real: `carregarAmbiente` abortava o boot
+ * sem `API_TOKEN`, a API anunciava "token exigido em toda requisição", e
+ * nenhuma rota conferia nada. A garantia estava escrita e não implementada.
+ */
+const TOKEN = 'a'.repeat(40)
+
+function ambienteExposto(): ReturnType<typeof carregarAmbiente> {
+  return carregarAmbiente({
+    NODE_ENV: 'test',
+    API_HOST: '0.0.0.0',
+    API_TOKEN: TOKEN,
+  })
+}
+
+test('expor sem token continua abortando o boot', () => {
+  assert.throws(
+    () => carregarAmbiente({ NODE_ENV: 'test', API_HOST: '0.0.0.0' }),
+    /API_TOKEN/,
+  )
+})
+
+test('exposto exige token de quem vem de fora', async () => {
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(ambienteExposto())
+
+  const sem = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '192.168.1.50',
+  })
+  assert.equal(sem.statusCode, 401)
+
+  const errado = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '192.168.1.50',
+    headers: { authorization: `Bearer ${'b'.repeat(40)}` },
+  })
+  assert.equal(errado.statusCode, 401)
+
+  const certo = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '192.168.1.50',
+    headers: { authorization: `Bearer ${TOKEN}` },
+  })
+  assert.equal(certo.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('o WebSocket aceita o token por parâmetro, porque o navegador não manda cabeçalho', async () => {
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(ambienteExposto())
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: `/diagnostico?token=${TOKEN}`,
+    remoteAddress: '192.168.1.50',
+  })
+  assert.equal(resposta.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('loopback passa sem token: o pipeline e o dev.mjs rodam na mesma máquina', async () => {
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(ambienteExposto())
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(resposta.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('`/saude` responde sem token, para o dev.mjs saber que a API subiu', async () => {
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(ambienteExposto())
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: '/saude',
+    remoteAddress: '192.168.1.50',
+  })
+  assert.equal(resposta.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('API fechada não exige nada — é o padrão e não pode mudar de comportamento', async () => {
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(carregarAmbiente({ NODE_ENV: 'test' }))
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '192.168.1.50',
+  })
+  assert.equal(resposta.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('o token some do log: URL com segredo acaba em arquivo', () => {
+  assert.equal(redigirUrl(`/eventos?token=${TOKEN}`), '/eventos?token=***')
+  assert.equal(redigirUrl('/diagnostico'), '/diagnostico')
+})

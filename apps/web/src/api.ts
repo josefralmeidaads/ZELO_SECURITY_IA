@@ -31,8 +31,39 @@ export const API =
   (import.meta.env['VITE_API_URL'] as string | undefined) ??
   `http://${window.location.hostname}:3333`
 
+/**
+ * O token, quando a API está exposta na rede (D5).
+ *
+ * Vazio no uso normal: com a API em `127.0.0.1` nada é exigido, e a variável
+ * nem precisa existir. Ela só entra em cena para acessar o painel de outro
+ * aparelho — o celular, por exemplo.
+ *
+ * Fica no bundle, e isso não é descuido: quem abre o painel já é quem pode
+ * usá-lo, e não há segundo nível de permissão aqui. O token protege a API de
+ * **quem não abriu o painel** — a TV, a câmera, o convidado no Wi-Fi.
+ */
+const TOKEN = (import.meta.env['VITE_API_TOKEN'] as string | undefined) ?? ''
+
+/** Cabeçalhos de uma chamada, com o token quando ele existe. */
+function cabecalhos(
+  extras: Record<string, string> = {},
+): Record<string, string> {
+  return TOKEN === '' ? extras : { ...extras, authorization: `Bearer ${TOKEN}` }
+}
+
+/**
+ * O endereço do WebSocket, com o token na URL.
+ *
+ * O navegador não deixa definir cabeçalho ao abrir um socket — a URL é o único
+ * canal que sobra. A API redige o parâmetro antes de a linha chegar ao log.
+ */
+function enderecoDoSocket(caminho: string): string {
+  const base = `${API.replace(/^http/, 'ws')}${caminho}`
+  return TOKEN === '' ? base : `${base}?token=${encodeURIComponent(TOKEN)}`
+}
+
 async function buscar<T>(caminho: string, esquema: z.ZodType<T>): Promise<T> {
-  const resposta = await fetch(`${API}${caminho}`)
+  const resposta = await fetch(`${API}${caminho}`, { headers: cabecalhos() })
   if (!resposta.ok) {
     throw new Error(`${caminho} respondeu ${String(resposta.status)}`)
   }
@@ -60,6 +91,7 @@ export async function esquecerFato(
 ): Promise<{ payloadsApagados: number }> {
   const resposta = await fetch(`${API}/memoria/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    headers: cabecalhos(),
   })
   if (!resposta.ok)
     throw new Error(`falha ao esquecer (${String(resposta.status)})`)
@@ -80,7 +112,7 @@ export async function responderAutorizacao(
   try {
     await fetch(`${API}/autorizacao`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: cabecalhos({ 'content-type': 'application/json' }),
       body: JSON.stringify({ interacaoId, concedida }),
     })
   } catch {
@@ -98,7 +130,7 @@ export function assinarEventos(
   aoReceber: (evento: EventoDoPainel) => void,
   aoMudarConexao: (conectado: boolean) => void,
 ): () => void {
-  const endereco = `${API.replace(/^http/, 'ws')}/eventos`
+  const endereco = enderecoDoSocket('/eventos')
   let socket: WebSocket | undefined
   let tentarDeNovo: ReturnType<typeof setTimeout> | undefined
   let encerrado = false
@@ -148,7 +180,7 @@ export function buscarAudio(): Promise<{
 export async function escolherAudio(escolha: EscolhaDeAudio): Promise<void> {
   const resposta = await fetch(`${API}/audio`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: cabecalhos({ 'content-type': 'application/json' }),
     body: JSON.stringify(escolha),
   })
   if (!resposta.ok) {
@@ -163,7 +195,7 @@ export function buscarRotinas(): Promise<Rotina[]> {
 export async function criarRotina(nova: NovaRotina): Promise<void> {
   const resposta = await fetch(`${API}/rotinas`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: cabecalhos({ 'content-type': 'application/json' }),
     body: JSON.stringify(nova),
   })
   if (!resposta.ok) {
@@ -174,6 +206,7 @@ export async function criarRotina(nova: NovaRotina): Promise<void> {
 export async function esquecerRotina(id: string): Promise<void> {
   const resposta = await fetch(`${API}/rotinas/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    headers: cabecalhos(),
   })
   // Sem esta checagem a falha some: a tela recarregava a lista, a frase
   // continuava lá, e não havia nada dizendo por quê.

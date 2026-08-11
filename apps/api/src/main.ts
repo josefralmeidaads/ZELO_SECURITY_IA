@@ -153,7 +153,7 @@ async function principal(): Promise<void> {
 
   servidor.log.info(
     ambiente.exposto
-      ? `API exposta na rede em ${ambiente.API_HOST} — token exigido em toda requisição.`
+      ? `API exposta na rede em ${ambiente.API_HOST} — token exigido de tudo que vem de fora desta máquina.`
       : `API ouvindo só nesta máquina (${ambiente.API_HOST}).`,
   )
   servidor.log.info(

@@ -6,6 +6,7 @@ import type { Saude } from '@iron/contracts'
 import { ErroDeDominio } from '@iron/domain-core'
 
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
+import { exigirToken, redigirUrl } from './autenticacao.js'
 import {
   registrarRotaDeConversa,
   type DependenciasDeConversa,
@@ -31,10 +32,24 @@ export async function criarServidor(
   dependencias: DependenciasDoServidor,
 ): Promise<FastifyInstance> {
   const servidor = Fastify({
-    logger: { level: ambiente.LOG_NIVEL },
+    logger: {
+      level: ambiente.LOG_NIVEL,
+      serializers: {
+        // O token do WebSocket viaja na URL, porque o navegador não deixa
+        // definir cabeçalho ao abrir um socket. Sem isto ele apareceria em
+        // toda linha de log de requisição.
+        req(requisicao: { method: string; url: string }) {
+          return { method: requisicao.method, url: redigirUrl(requisicao.url) }
+        },
+      },
+    },
   })
 
   await servidor.register(websocket)
+
+  // D5: com a API exposta fora da máquina, tudo que vem de fora apresenta o
+  // token. Sem efeito no padrão, que é fechada em 127.0.0.1.
+  exigirToken(servidor, ambiente)
 
   // O painel roda no Vite, em outra porta. Sem isto o navegador recusa a
   // chamada — e a API continua presa a 127.0.0.1 (D5), então liberar a origem
