@@ -6,7 +6,7 @@ import type {
   PedidoDeAutorizacao,
   VozAtiva,
 } from '@iron/contracts'
-import type { EstadoDeEscuta } from '@iron/ui'
+import type { EstadoDoReator } from '@iron/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
@@ -26,8 +26,28 @@ export interface EstadoDoPainel {
   readonly interacoes: readonly Interacao[]
   readonly diagnostico: Diagnostico | undefined
   readonly voz: VozAtiva | undefined
-  readonly escuta: EstadoDeEscuta
+  readonly escuta: EstadoDoReator
   readonly confianca: number | undefined
+  /**
+   * Nível do microfone agora, de 0 a 1.
+   *
+   * Enquanto ele escuta, confiança ainda não existe — é este o dado que o anel
+   * do Core reflete nesse instante.
+   */
+  readonly nivel: number
+  /** O que ele acabou de ouvir. Aparece antes de existir resposta. */
+  readonly ouviu: string | undefined
+  /** As frases da resposta, na ordem em que ele as diz. */
+  readonly legenda: readonly string[]
+  /**
+   * Pedido de abertura vindo por voz, com o instante em que chegou.
+   *
+   * O instante não é enfeite: é o que deixa o painel decidir entre o pedido
+   * falado e o clique **comparando qual veio depois**, sem precisar de efeito
+   * para sincronizar dois estados. Pedir "abra o histórico" duas vezes também
+   * produz instantes diferentes, então a segunda vez reage.
+   */
+  readonly painelPedido: { nome: string; em: number } | undefined
   readonly erro: string | undefined
   readonly autorizacao: PedidoDeAutorizacao | undefined
   readonly responder: (concedida: boolean) => void
@@ -54,7 +74,13 @@ export function usePainel(): EstadoDoPainel {
   const [interacoes, setInteracoes] = useState<readonly Interacao[]>([])
   const [diagnostico, setDiagnostico] = useState<Diagnostico | undefined>()
   const [voz, setVoz] = useState<VozAtiva | undefined>()
-  const [escuta, setEscuta] = useState<EstadoDeEscuta>('parado')
+  const [escuta, setEscuta] = useState<EstadoDoReator>('parado')
+  const [nivel, setNivel] = useState(0)
+  const [ouviu, setOuviu] = useState<string | undefined>()
+  const [legenda, setLegenda] = useState<readonly string[]>([])
+  const [painelPedido, setPainelPedido] = useState<
+    { nome: string; em: number } | undefined
+  >()
   const [confianca, setConfianca] = useState<number | undefined>()
   const [erro, setErro] = useState<string | undefined>()
   const [autorizacao, setAutorizacao] = useState<
@@ -118,6 +144,11 @@ export function usePainel(): EstadoDoPainel {
           return
         }
 
+        if (evento.tipo === 'abrir') {
+          setPainelPedido({ nome: evento.painel, em: Date.now() })
+          return
+        }
+
         if (evento.tipo === 'audio') {
           // A lista chega do pipeline, não de uma consulta daqui: quem fala
           // com o PortAudio é ele, e duas leituras do sistema divergiriam
@@ -138,8 +169,27 @@ export function usePainel(): EstadoDoPainel {
         if (pipeline.tipo === 'ouvindo') {
           setEscuta('ouvindo')
           setConfianca(pipeline.confianca)
+          // Volta nova: o que sobrou da anterior sai da tela agora, senão a
+          // legenda antiga fica embaixo do Core enquanto ele já ouve outra
+          // coisa — e passa a descrever algo que não está acontecendo.
+          setOuviu(undefined)
+          setLegenda([])
+          setNivel(0)
+        } else if (pipeline.tipo === 'nivel') {
+          setNivel(pipeline.valor)
         } else if (pipeline.tipo === 'transcrevendo') {
           setEscuta('transcrevendo')
+          // Parou de captar: o anel desincha em vez de congelar no último
+          // valor, que ficaria dizendo que ainda há voz entrando.
+          setNivel(0)
+        } else if (pipeline.tipo === 'transcrito') {
+          setOuviu(pipeline.texto)
+          setConfianca(pipeline.confianca)
+        } else if (pipeline.tipo === 'pensando') {
+          setEscuta('pensando')
+        } else if (pipeline.tipo === 'falando') {
+          setEscuta('falando')
+          setLegenda((atuais) => [...atuais, pipeline.texto])
         } else if (pipeline.tipo === 'silencio') {
           setEscuta('parado')
           setConfianca(undefined)
@@ -207,6 +257,10 @@ export function usePainel(): EstadoDoPainel {
     erro,
     autorizacao,
     responder,
+    nivel,
+    ouviu,
+    legenda,
+    painelPedido,
     audio,
     escolhaDeAudio,
     escolherDispositivo,

@@ -240,6 +240,9 @@ def escutar(config: Config, dispositivo: int | None) -> int:
                     print(f"{CINZA}  transcrição vazia{FIM}\n")
                     continue
 
+                # `--so-ouvir` é o modo da fase 1: transcreve no console e não
+                # fala com a API. Nada de reportar daqui — não há orquestrador
+                # do outro lado, e `cerebro` nem existe neste caminho.
                 print(f'  "{NEGRITO}{transcricao.texto}{FIM}"')
                 print(
                     f"{CINZA}  confiança {transcricao.confianca:.2f}"
@@ -452,6 +455,37 @@ def _reportar_audio(
     cerebro.reportar(tipo="audio", audio=audio)
 
 
+# Acima disto o anel satura. Não é chute: o piso de ruído deste microfone fica
+# em RMS 25 e o limiar do VAD em 350 (voice/CLAUDE.md); fala normal passeia
+# entre 400 e 2000. Saturar em 2000 deixa o anel quase parado na fala comum.
+NIVEL_MAXIMO = 1500.0
+
+# O quadro é de 80ms. Reportar todos daria doze requisições por segundo para
+# mover alguns pixels; a cada 150ms o anel ainda acompanha a voz de perto.
+INTERVALO_DE_NIVEL_S = 0.15
+
+
+def _reportar_nivel(
+    cerebro: Cerebro, quadro: np.ndarray, ultimo: float
+) -> float:
+    """Manda ao painel o quanto o microfone está captando agora.
+
+    Devolve o instante do último envio, para o chamador segurar o ritmo.
+
+    Melhor esforço como todo `reportar`: o anel é conveniência, a captura é a
+    função — e nada aqui pode atrasar o laço que lê o microfone.
+    """
+    agora = time.perf_counter()
+    if agora - ultimo < INTERVALO_DE_NIVEL_S:
+        return ultimo
+
+    rms = float(np.sqrt(np.mean(quadro.astype(np.float32) ** 2)))
+    cerebro.reportar(
+        tipo="nivel", valor=round(min(1.0, rms / NIVEL_MAXIMO), 3)
+    )
+    return agora
+
+
 def _falar(falante: Falante, sintetizador, texto: str) -> None:  # noqa: ANN001
     """Diz uma frase que não veio do LLM.
 
@@ -490,6 +524,7 @@ def _responder(
     evento de fim diz qual foi o caso, e é ele que vai para o relatório.
     """
     frases = AcumuladorDeFrases()
+    cerebro.reportar(tipo="pensando")
     cronometro.iniciar("resposta")
     ouviu_token = False
     enfileirou_audio = False
@@ -505,6 +540,11 @@ def _responder(
         fala de dois segundos levaria ~700ms).
         """
         nonlocal enfileirou_audio
+        # A legenda anda com a fala de verdade: é esta mesma fronteira que
+        # decide o que vai para o Piper, então a frase aparece na tela no
+        # instante em que ele começa a dizê-la — sem temporizador fingindo
+        # acompanhar. Sincronismo falso descola, e aí a interface mente.
+        cerebro.reportar(tipo="falando", texto=frase)
         for pedaco in sintetizador.sintetizar_em_pedacos(frase):
             falante.enfileirar(pedaco)
             if not enfileirou_audio:
@@ -761,8 +801,12 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 for tentativa in range(3):
                     fim_da_fala.reiniciar()
                     capturado: list[np.ndarray] = []
+                    ultimo_nivel = 0.0
                     for quadro_de_fala in quadros:
                         capturado.append(quadro_de_fala)
+                        ultimo_nivel = _reportar_nivel(
+                            cerebro, quadro_de_fala, ultimo_nivel
+                        )
                         if fim_da_fala.alimentar(quadro_de_fala):
                             break
 
@@ -797,6 +841,16 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     microfone.descartar_acumulado()
                     continue
 
+                # A tela mostra o que ele ouviu antes de a resposta existir:
+                # é o que transforma a espera em progresso, e o que deixa
+                # "entendeu errado" aparecer antes de a lâmpada se mexer.
+                cerebro.reportar(
+                    tipo="transcrito",
+                    texto=transcricao.texto,
+                    confianca=round(
+                        max(0.0, min(1.0, float(transcricao.confianca))), 3
+                    ),
+                )
                 print(f'  "{NEGRITO}{transcricao.texto}{FIM}"')
                 # A espera até falar não entra em `captura`: o alvo de 200ms de
                 # D6 é "wake word → início da captura", e somar o tempo em que

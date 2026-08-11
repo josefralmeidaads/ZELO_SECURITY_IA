@@ -18,9 +18,12 @@ import {
   Camada,
   DialogoDeAutorizacao,
   LeituraHud,
+  Legenda,
   LinhaDoTempo,
+  PilulaDeAtividade,
   Reator,
   brasasDoEstado,
+  rotuloDoEstado,
   type EstadoDoReator,
   type NoOrbital,
 } from '@iron/ui'
@@ -47,28 +50,42 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
 export function App(): React.JSX.Element {
   const painel = usePainel()
   const diagnostico = painel.diagnostico
-  const [camada, setCamada] = useState<NomeDeCamada | undefined>()
+  /**
+   * O último pedido feito **aqui** — clique ou tecla. Fechar também é pedido,
+   * com nome vazio: é o que permite comparar com o pedido falado por instante
+   * e saber qual dos dois vale, sem um efeito sincronizando dois estados.
+   */
+  const [local, setLocal] = useState<{
+    nome: NomeDeCamada | undefined
+    em: number
+  }>({ nome: undefined, em: 0 })
 
   // O Core conhece cinco estados; o pipeline reporta três. `pensando` e
   // `falando` entram quando o pipeline os reportar — o mapa já os aceita, em
   // vez de nascer com um `else` que engole o caso novo.
   const estado: EstadoDoReator = painel.escuta
 
-  /**
-   * Abre uma camada pelo nome.
-   *
-   * Exposto como função e não só como `onClick` porque é este o ponto em que
-   * o comando de voz vai entrar: "abra o histórico" resolve para uma intenção
-   * e chama isto. A UI já nasce com o gancho em vez de precisar ser desmontada
-   * depois para ganhá-lo.
-   */
   const abrirCamada = useCallback((nome: NomeDeCamada) => {
-    setCamada(nome)
+    setLocal({ nome, em: Date.now() })
   }, [])
 
   const fechar = useCallback(() => {
-    setCamada(undefined)
+    setLocal({ nome: undefined, em: Date.now() })
   }, [])
+
+  /**
+   * Qual camada está aberta: **o pedido mais recente ganha**.
+   *
+   * Derivado no render, e não sincronizado por efeito. Escrever estado dentro
+   * de um efeito provoca render em cascata (`react-hooks/set-state-in-effect`)
+   * — e aqui daria também um caso desagradável: eu fecho a camada que a voz
+   * abriu, o efeito reage ao mesmo pedido de novo, e ela reabre sozinha.
+   */
+  const porVoz = painel.painelPedido
+  const camada: NomeDeCamada | undefined =
+    porVoz !== undefined && porVoz.em > local.em
+      ? CAMADAS.find((item) => item.id === porVoz.nome)?.id
+      : local.nome
 
   /**
    * Ponte entre o `id: string` dos nós e o nome tipado da camada.
@@ -146,12 +163,37 @@ export function App(): React.JSX.Element {
           <Reator
             estado={estado}
             confianca={painel.confianca}
+            nivel={painel.nivel}
             tamanho="min(52vh, 520px)"
             className="anima-entrar"
           />
         </div>
 
-        <UltimaFala interacoes={painel.interacoes} />
+        {/* O rótulo fica FORA do círculo. Dentro, ele caía por cima do brilho
+            do núcleo e ficava ilegível justamente no estado que mais importa
+            ler — "escutando". */}
+        <div className="flex flex-col items-center gap-1">
+          <span
+            className="brilho-acento font-mono text-[clamp(13px,1.9vh,22px)] tracking-[0.3em] uppercase"
+            style={{ color: 'var(--color-accent)' }}
+            aria-live="polite"
+          >
+            {rotuloDoEstado(estado)}
+          </span>
+          {painel.confianca !== undefined && estado !== 'ouvindo' && (
+            <span className="text-2xs text-muted-foreground" data-numerico>
+              {(painel.confianca * 100).toFixed(0)}% de confiança na transcrição
+            </span>
+          )}
+        </div>
+
+        <PilulaDeAtividade estado={estado} />
+
+        <Legenda ouviu={painel.ouviu} frases={painel.legenda} />
+
+        {painel.ouviu === undefined && painel.legenda.length === 0 && (
+          <UltimaFala interacoes={painel.interacoes} />
+        )}
 
         <BarraOrbital nos={nos} aoAbrir={abrir} className="xl:hidden" />
       </main>

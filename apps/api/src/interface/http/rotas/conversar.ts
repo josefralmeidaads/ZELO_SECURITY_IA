@@ -10,6 +10,7 @@ import type { ProcessarEnunciado } from '../../../application/use-cases/processa
 import type { RegistrarInteracao } from '../../../application/use-cases/registrar-interacao.js'
 import type { Interacao } from '../../../domain/entities/interacao.js'
 import type { RepositorioDeSessoes } from '../../../domain/ports/repositorio-de-sessoes.js'
+import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 import type { NomeDeEtapa } from '../../../domain/value-objects/etapa-da-interacao.js'
 import { Enunciado } from '../../../domain/value-objects/enunciado.js'
 
@@ -19,6 +20,7 @@ export interface DependenciasDeConversa {
   readonly prepararContexto: PrepararContexto
   readonly registrar: RegistrarInteracao
   readonly sessoes: RepositorioDeSessoes
+  readonly hub: HubDeEventos
 }
 
 const ETAPAS: readonly NomeDeEtapa[] = [
@@ -62,6 +64,7 @@ export function registrarRotaDeConversa(
     prepararContexto,
     registrar,
     sessoes,
+    hub,
   }: DependenciasDeConversa,
 ): void {
   servidor.post('/conversar', (requisicao, resposta) => {
@@ -84,6 +87,14 @@ export function registrarRotaDeConversa(
 
       try {
         const desfecho = await processar.executar(sessao.id, enunciado)
+
+        // "Abra o histórico" já foi resolvido pelo domínio; o painel obedece
+        // por aqui. Antes de o texto sair, para a camada estar subindo
+        // enquanto ele fala "abrindo o histórico" — e não depois.
+        const intencao = desfecho.interacao.intencao
+        if (intencao?.tipo === 'abrir_painel') {
+          hub.transmitir({ tipo: 'abrir', painel: intencao.painel })
+        }
 
         if (desfecho.tipo === 'responder') {
           // Resposta determinística: sai inteira, num pedaço só. O corte em

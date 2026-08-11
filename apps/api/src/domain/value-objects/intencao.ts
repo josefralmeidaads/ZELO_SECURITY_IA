@@ -19,6 +19,7 @@ export type Intencao =
   | ComandoResolvido
   | RotinaResolvida
   | FatoDitado
+  | PainelPedido
   | Conversa
 
 /**
@@ -35,6 +36,28 @@ export interface FatoDitado {
   readonly tipo: 'registrar_fato'
   readonly texto: string
   readonly sensibilidade: Sensibilidade
+}
+
+/**
+ * Os painéis que o agente sabe abrir por voz.
+ *
+ * Lista fechada de propósito: o resolvedor precisa saber o que existe, e um
+ * nome livre viraria "abrindo o quê?" do lado do painel — que é onde não dá
+ * mais para perguntar.
+ */
+export type NomeDePainel =
+  'historico' | 'diagnostico' | 'latencia' | 'audio' | 'frases' | 'memoria'
+
+/**
+ * "Abra o histórico" — o usuário pediu uma camada do painel.
+ *
+ * Não passa pelo LLM pelo mesmo motivo que o comando de dispositivo não passa
+ * (fase 2): perguntado a um modelo, ele responderia "pronto, abri" sem que
+ * nada tivesse aberto. A resposta aqui é verdadeira porque o domínio resolveu.
+ */
+export interface PainelPedido {
+  readonly tipo: 'abrir_painel'
+  readonly painel: NomeDePainel
 }
 
 /**

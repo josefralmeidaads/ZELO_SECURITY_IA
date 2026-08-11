@@ -168,12 +168,6 @@ export const DiagnosticoSchema = z.object({
 export type Diagnostico = z.infer<typeof DiagnosticoSchema>
 
 /**
- * O que o pipeline de voz reporta ao orquestrador.
- *
- * `ouvindo` nasce no wake word e é o único evento que o painel precisa ver com
- * latência de dezenas de milissegundos — é o feedback de "ele te ouviu".
- */
-/**
  * Um dispositivo de áudio como o Windows o apresenta agora.
  *
  * `nome` é a chave de verdade, não `indice`: o índice do PortAudio muda toda
@@ -222,6 +216,15 @@ export const EscolhaDeAudioSchema = z.object({
 
 export type EscolhaDeAudio = z.infer<typeof EscolhaDeAudioSchema>
 
+/**
+ * O que o pipeline de voz reporta ao orquestrador.
+ *
+ * `ouvindo` nasce no wake word e é o único evento que o painel precisa ver com
+ * latência de dezenas de milissegundos — é o feedback de "ele te ouviu".
+ *
+ * Os demais existem para a interface **reagir enquanto ele trabalha**, em vez
+ * de só mostrar o resultado no fim: ver `docs/briefing-ui-reacao.md`.
+ */
 export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('ouvindo'),
@@ -231,6 +234,39 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('transcrevendo'),
   }),
+  /**
+   * O que ele ouviu, no instante em que a transcrição fica pronta.
+   *
+   * Vai para a tela antes de a resposta existir: é o que transforma a espera
+   * em progresso visível, e é o que deixa "ele entendeu errado" aparecer antes
+   * de a lâmpada se mexer.
+   */
+  z.object({
+    tipo: z.literal('transcrito'),
+    texto: z.string(),
+    confianca: z.number().min(0).max(1).optional(),
+  }),
+  /**
+   * Nível do microfone durante a captura, de 0 a 1.
+   *
+   * Existe porque **enquanto ele escuta, confiança ainda não existe** — e o
+   * anel mostrava a confiança da transcrição anterior, que é a interface
+   * mentindo. O nível é o único dado real desse instante, e é ele que faz o
+   * anel reagir à voz em vez de fingir.
+   *
+   * Chega no máximo a cada 150ms: o quadro é de 80ms, e reportar todos daria
+   * doze requisições por segundo para mover alguns pixels.
+   */
+  z.object({ tipo: z.literal('nivel'), valor: z.number().min(0).max(1) }),
+  z.object({ tipo: z.literal('pensando') }),
+  /**
+   * Uma frase da resposta, no momento em que é enfileirada para a voz.
+   *
+   * Frase a frase, e não palavra a palavra: é a mesma fronteira que o
+   * `AcumuladorDeFrases` usa para sintetizar, então a legenda anda junto com a
+   * fala de verdade em vez de com um temporizador que finge acompanhar.
+   */
+  z.object({ tipo: z.literal('falando'), texto: z.string() }),
   z.object({
     tipo: z.literal('pronto'),
     /** Identificador do sintetizador realmente carregado. */
@@ -367,6 +403,8 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
     audio: AudioDoPipelineSchema,
     escolha: EscolhaDeAudioSchema,
   }),
+  /** "Abra o histórico" — o domínio resolveu, o painel obedece. */
+  z.object({ tipo: z.literal('abrir'), painel: z.string() }),
 ])
 
 export type EventoDoPainel = z.infer<typeof EventoDoPainelSchema>

@@ -6,7 +6,10 @@ import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rot
 import type { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import type { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
 import type { Enunciado } from '../../domain/value-objects/enunciado.js'
-import type { Intencao } from '../../domain/value-objects/intencao.js'
+import type {
+  Intencao,
+  NomeDePainel,
+} from '../../domain/value-objects/intencao.js'
 import type {
   OrigemDoFato,
   Sensibilidade,
@@ -99,6 +102,15 @@ export class ProcessarEnunciado {
 
     if (intencao.tipo === 'registrar_fato') {
       return this.guardarFato(interacao, intencao)
+    }
+
+    if (intencao.tipo === 'abrir_painel') {
+      // Quem abre é o painel, ao receber o evento; aqui só se confirma em voz.
+      // A confirmação é curta de propósito: o usuário já está olhando a tela.
+      const texto = `Abrindo ${NOME_DO_PAINEL[intencao.painel]}, senhor.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
     }
 
     if (intencao.tipo !== 'comando') {
@@ -229,6 +241,21 @@ export class ProcessarEnunciado {
     interacao.concluir(falharam.length > 0 ? 'falha' : 'sucesso')
     return { tipo: 'responder', texto, interacao }
   }
+}
+
+/**
+ * Como cada painel se chama quando o agente fala dele.
+ *
+ * Com artigo, porque a frase é falada: "abrindo o histórico" soa como gente,
+ * "abrindo histórico" soa como sistema.
+ */
+const NOME_DO_PAINEL: Record<NomeDePainel, string> = {
+  historico: 'o histórico',
+  diagnostico: 'o diagnóstico',
+  latencia: 'a latência',
+  audio: 'o áudio',
+  frases: 'as frases',
+  memoria: 'a memória',
 }
 
 /**

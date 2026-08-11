@@ -417,3 +417,40 @@ test('rotina cujo dispositivo não responde não diz que deu certo', async () =>
   assert.match(desfecho.texto, /Não consegui/)
   assert.equal(desfecho.interacao.resultado, 'falha')
 })
+
+// --- abrir painel por voz ---
+
+test('"abra o histórico" resolve no domínio e não vai para o LLM', async () => {
+  const desfecho = await processar('abra o histórico')
+
+  assert.equal(desfecho.tipo, 'responder')
+  assert.equal(desfecho.interacao.intencao?.tipo, 'abrir_painel')
+  assert.match(desfecho.texto, /Abrindo o histórico, senhor/)
+  assert.equal(desfecho.interacao.resultado, 'sucesso')
+})
+
+test('"mostre o áudio" abre a camada de áudio', async () => {
+  const desfecho = await processar('mostre o áudio')
+
+  assert.equal(desfecho.interacao.intencao?.tipo, 'abrir_painel')
+  assert.match(desfecho.tipo === 'responder' ? desfecho.texto : '', /áudio/)
+})
+
+test('"abra o painel" sem nome cai no histórico', async () => {
+  // Quem diz só "abra o painel" quer ver o que aconteceu, não a configuração.
+  const desfecho = await processar('abra o painel')
+  assert.match(desfecho.tipo === 'responder' ? desfecho.texto : '', /histórico/)
+})
+
+test('verbo de abrir sem painel nenhum continua conversa', async () => {
+  // "abra a porta" não é painel, e responder "abrindo" seria mentira.
+  const desfecho = await processar('pode abrir a porta para mim?')
+  assert.equal(desfecho.tipo, 'conversar')
+})
+
+test('nome de painel sem verbo continua conversa', async () => {
+  // "o histórico está grande" é conversa; abrir a camada no meio dela seria o
+  // agente agindo por conta própria.
+  const desfecho = await processar('o histórico está grande hoje')
+  assert.equal(desfecho.tipo, 'conversar')
+})

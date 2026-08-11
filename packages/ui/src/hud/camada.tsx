@@ -96,13 +96,21 @@ export function Camada({
         className={cn(
           'relative my-auto w-full border border-border-strong bg-surface/95 shadow-[0_0_60px_-12px_rgb(229_56_59/0.35)]',
           largura === 'ampla' ? 'max-w-5xl' : 'max-w-2xl',
-          'transition-[opacity,transform]',
+          'transition-[opacity,transform,filter] [transform-style:preserve-3d]',
           // Entrada desacelerando (`ease-out`) e saída a ~60% da duração
           // (`exit-faster-than-enter`, da skill).
           aberta
-            ? 'translate-y-0 scale-100 opacity-100 duration-[260ms] ease-[cubic-bezier(0.16,1,0.3,1)]'
-            : 'translate-y-3 scale-[0.97] opacity-0 duration-[160ms] ease-[cubic-bezier(0.4,0,1,1)]',
+            ? 'blur-0 opacity-100 duration-[300ms] ease-[cubic-bezier(0.16,1,0.3,1)]'
+            : 'opacity-0 blur-[6px] duration-[180ms] ease-[cubic-bezier(0.4,0,1,1)]',
         )}
+        style={{
+          // Vem de trás e de baixo, inclinada, e endireita ao chegar — o
+          // "surgir" que o Jose pediu. `translateZ` + `rotateX` juntos, porque
+          // só escalar dá zoom, não profundidade.
+          transform: aberta
+            ? 'translateZ(0) rotateX(0deg) translateY(0)'
+            : 'translateZ(-220px) rotateX(12deg) translateY(28px)',
+        }}
       >
         <Cantoneiras />
 

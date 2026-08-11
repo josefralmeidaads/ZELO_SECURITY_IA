@@ -151,12 +151,15 @@ function arco(raio: number, fracao: number): string {
 export function Reator({
   estado,
   confianca,
+  nivel = 0,
   tamanho = 'min(74vh, 720px)',
   className,
 }: {
   estado: EstadoDoReator
-  /** 0 a 1. Preenche o arco externo. */
+  /** 0 a 1. Preenche o arco externo — só depois que a transcrição existe. */
   confianca?: number | undefined
+  /** 0 a 1. Nível do microfone agora. Move o anel enquanto ele escuta. */
+  nivel?: number
   /** Qualquer comprimento CSS. O Core acompanha a viewport, não um número fixo. */
   tamanho?: string
   className?: string
@@ -164,6 +167,13 @@ export function Reator({
   const config = ESTADOS[estado]
   const ativo = estado !== 'parado'
   const fracao = confianca ?? 0
+
+  // **Enquanto ele escuta, confiança ainda não existe.** Mostrar a da volta
+  // anterior era a interface mentindo: um arco branco parado em 43% enquanto o
+  // usuário fala. Escutando, o anel passa a refletir o único dado real desse
+  // instante — o quanto o microfone está captando.
+  const escutando = estado === 'ouvindo'
+  const forca = Math.min(Math.max(nivel, 0), 1)
 
   return (
     <div
@@ -290,7 +300,8 @@ export function Reator({
           style={{ ['--giro' as string]: '80s' }}
         />
 
-        {/* Trilho do arco de confiança. */}
+        {/* Trilho do arco. Sempre visível: é ele que diz que existe uma
+            escala ali, mesmo quando o valor ainda não chegou. */}
         <circle
           cx={CENTRO}
           cy={CENTRO}
@@ -300,25 +311,68 @@ export function Reator({
           strokeWidth="7"
         />
 
+        {/* Medidor de voz: o anel engorda e acende com o que entra pelo
+            microfone. `stroke-width` e `opacity` transicionam de verdade em
+            SVG, então os 150ms entre uma leitura e outra viram movimento
+            contínuo em vez de degraus. */}
+        {escutando && (
+          <>
+            <circle
+              cx={CENTRO}
+              cy={CENTRO}
+              r={RAIO_CONFIANCA}
+              fill="none"
+              stroke="var(--color-accent)"
+              strokeWidth={2 + forca * 13}
+              opacity={0.3 + forca * 0.7}
+              filter="url(#reator-brilho)"
+              style={{
+                transition:
+                  'stroke-width 160ms ease-out, opacity 160ms ease-out',
+              }}
+            />
+            {/* Graduação que respira junto: o anel sozinho fica liso demais
+                para se ler como medidor. */}
+            <g
+              className="giro-centro"
+              style={{
+                transform: `scale(${String(1 + forca * 0.05)})`,
+                transition: 'transform 160ms ease-out',
+              }}
+            >
+              <Graduacao
+                raio={132}
+                quantidade={72}
+                comprimento={4 + forca * 9}
+                largura={1.5}
+                cor="var(--color-core)"
+                opacidade={0.2 + forca * 0.6}
+              />
+            </g>
+          </>
+        )}
+
         {/* O arco de confiança. Transição no `d` não existe em SVG, então a
             animação vem do dasharray — que interpola. */}
-        <circle
-          cx={CENTRO}
-          cy={CENTRO}
-          r={RAIO_CONFIANCA}
-          fill="none"
-          stroke={config.cor}
-          strokeWidth="7"
-          strokeLinecap="round"
-          pathLength={1}
-          strokeDasharray={`${String(fracao)} 1`}
-          transform={`rotate(-90 ${String(CENTRO)} ${String(CENTRO)})`}
-          filter="url(#reator-brilho)"
-          style={{
-            transition:
-              'stroke-dasharray var(--duracao-estado) var(--curva-saida), stroke var(--duracao-estado) linear',
-          }}
-        />
+        {!escutando && confianca !== undefined && (
+          <circle
+            cx={CENTRO}
+            cy={CENTRO}
+            r={RAIO_CONFIANCA}
+            fill="none"
+            stroke={config.cor}
+            strokeWidth="7"
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${String(fracao)} 1`}
+            transform={`rotate(-90 ${String(CENTRO)} ${String(CENTRO)})`}
+            filter="url(#reator-brilho)"
+            style={{
+              transition:
+                'stroke-dasharray var(--duracao-estado) var(--curva-saida), stroke var(--duracao-estado) linear',
+            }}
+          />
+        )}
 
         {/* Varredura de radar. */}
         <g
@@ -440,28 +494,6 @@ export function Reator({
           </g>
         ))}
       </svg>
-
-      {/* Texto sobre o SVG, e não dentro: em `<text>` ele não herda a
-          tipografia do produto e vira um segundo sistema de fontes. */}
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
-        {/* Escapa do teto de 20px do produto de propósito: é o texto que se lê
-            do outro lado da sala, e 20px não faz isso (briefing §4). */}
-        <span
-          className="brilho-acento font-mono text-[clamp(13px,2vh,24px)] tracking-[0.28em] uppercase"
-          style={{
-            color: config.cor,
-            transition: 'color var(--duracao-estado) linear',
-          }}
-          aria-live="polite"
-        >
-          {config.rotulo}
-        </span>
-        {confianca !== undefined && (
-          <span className="text-xs text-muted-foreground" data-numerico>
-            {(fracao * 100).toFixed(0)}% confiança
-          </span>
-        )}
-      </div>
     </div>
   )
 }

@@ -10,6 +10,8 @@ import type { Enunciado } from '../value-objects/enunciado.js'
 import type {
   FatoDitado,
   Intencao,
+  NomeDePainel,
+  PainelPedido,
   RotinaResolvida,
 } from '../value-objects/intencao.js'
 import {
@@ -19,13 +21,6 @@ import {
 } from '../value-objects/texto.js'
 import { classificarSensibilidade } from './classificador-de-sensibilidade.js'
 
-/**
- * Como se pede cada ação em voz alta, em português do Brasil.
- *
- * Imperativo e infinitivo, porque as duas formas aparecem na fala natural
- * ("apague a luz" e "pode apagar a luz"). Terceira pessoa entra porque o STT
- * confunde "acenda" com "acende" o tempo todo.
- */
 /**
  * Como se manda o agente guardar algo, em voz alta.
  *
@@ -55,6 +50,51 @@ const GATILHOS_DE_FATO: readonly string[] = [
   'nao esquece que',
 ]
 
+/**
+ * Como se pede para abrir um painel, em voz alta.
+ *
+ * Os nomes vêm normalizados (sem acento, minúsculas) porque é assim que
+ * `contemExpressao` compara — "histórico" e "historico" casam pela mesma
+ * entrada, e o STT devolve as duas formas.
+ *
+ * "painel" sozinho abre o histórico: é a tela que o `apps/web/CLAUDE.md` chama
+ * de "a mais útil do projeto", e quem diz só "abra o painel" quer ver o que
+ * aconteceu, não a configuração de áudio.
+ */
+const VERBOS_DE_ABRIR: readonly string[] = [
+  'abra',
+  'abre',
+  'abrir',
+  'mostre',
+  'mostra',
+  'mostrar',
+  'exiba',
+  'exibe',
+  'exibir',
+]
+
+const PAINEIS: readonly {
+  readonly painel: NomeDePainel
+  readonly nomes: readonly string[]
+}[] = [
+  {
+    painel: 'historico',
+    nomes: ['historico', 'linha do tempo', 'painel', 'interacoes'],
+  },
+  { painel: 'diagnostico', nomes: ['diagnostico', 'status'] },
+  { painel: 'latencia', nomes: ['latencia', 'desempenho'] },
+  { painel: 'audio', nomes: ['audio', 'microfone', 'som', 'dispositivos'] },
+  { painel: 'frases', nomes: ['frases', 'rotinas'] },
+  { painel: 'memoria', nomes: ['memoria', 'fatos'] },
+]
+
+/**
+ * Como se pede cada ação em voz alta, em português do Brasil.
+ *
+ * Imperativo e infinitivo, porque as duas formas aparecem na fala natural
+ * ("apague a luz" e "pode apagar a luz"). Terceira pessoa entra porque o STT
+ * confunde "acenda" com "acende" o tempo todo.
+ */
 const VERBOS: readonly {
   readonly acao: Acao
   readonly formas: readonly string[]
@@ -120,6 +160,12 @@ export class ResolvedorDeIntencao {
     // sobre a casa, não um pedido para acender coisa alguma.
     const fato = this.fatoDitado(texto)
     if (fato !== undefined) return fato
+
+    // Antes de rotina pelo mesmo motivo do fato: gatilho de rotina casa por
+    // trecho, e quem ensinou a frase "som" veria "mostre o som" acionar a
+    // rotina em vez de abrir a camada de áudio.
+    const painel = this.painelPedido(texto)
+    if (painel !== undefined) return painel
 
     // Rotina antes de verbo: "boa noite" e "cheguei" não têm verbo de
     // controle, e sem esta checagem cairiam em `Conversa` — o LLM responderia
@@ -232,6 +278,28 @@ export class ResolvedorDeIntencao {
         tipo: 'registrar_fato',
         texto: dito,
         sensibilidade: classificarSensibilidade(dito),
+      }
+    }
+
+    return undefined
+  }
+
+  /**
+   * "Abra o histórico" → abrir a camada do histórico.
+   *
+   * Exige **verbo e nome juntos**. Só o nome não basta: "o histórico está
+   * grande" é conversa, e abrir a camada no meio dela seria o agente agindo
+   * por conta própria. Só o verbo também não: "abra a porta" não é painel.
+   */
+  private painelPedido(texto: string): PainelPedido | undefined {
+    const pediuAbrir = VERBOS_DE_ABRIR.some((verbo) =>
+      contemExpressao(texto, verbo),
+    )
+    if (!pediuAbrir) return undefined
+
+    for (const candidato of PAINEIS) {
+      if (candidato.nomes.some((nome) => contemExpressao(texto, nome))) {
+        return { tipo: 'abrir_painel', painel: candidato.painel }
       }
     }
 
