@@ -216,6 +216,13 @@ A lista de permissão é o mesmo mecanismo do `AutorizadorDeCompartilhamento`: o
 
 **Muda.** Nada agora. Quando a fase existir: `Aplicativo` e `ControladorDoComputador` em `apps/api`, entrada nova no vocabulário do resolvedor, e um teste que reprove qualquer caminho capaz de executar algo fora da lista — no mesmo espírito do teste que garante que nenhum fato pessoal sai sem passar pelo portão.
 
+> **Implementada em 2026-08-11**, a pedido do Jose, começando pelo bloco de notas. As três restrições valem como escritas. Duas notas do que a construção revelou:
+>
+> - **A garantia ficou estrutural, não procedural.** O adapter não tem caminho que receba texto e execute: `abrir` só aceita um `Aplicativo`, e a única fonte de `Aplicativo` é a lista que ele mesmo carregou. Uma checagem que alguém pudesse esquecer de fazer seria mais fraca que a ausência do caminho.
+> - **A restrição 3 precisou de vocabulário além da lista.** Para recusar "abra o navegador" em vez de deixar cair em `Conversa`, o resolvedor precisa reconhecer que aquilo _soa_ como programa — o que é diferente de estar permitido. São duas listas com papéis distintos: `PALAVRAS_DE_PROGRAMA` é vocabulário e vive no domínio; `PROGRAMAS_PERMITIDOS` é permissão e vive na configuração.
+>
+> Diferente do painel, **o nome sozinho não abre**. "Jarvis, histórico" abre uma camada; "bloco de notas" não abre nada, e exige verbo. O custo de errar não é o mesmo: lá é uma camada aparecendo na tela, aqui é um processo nascendo.
+
 ---
 
 ## D21 — Tuya direto na LAN, sem Home Assistant, com uma ponte Python mínima

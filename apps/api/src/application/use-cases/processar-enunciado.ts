@@ -1,6 +1,7 @@
 import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
+import type { ControladorDoComputador } from '../../domain/ports/controlador-do-computador.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
 import {
   dataPorExtenso,
@@ -55,6 +56,8 @@ export interface DependenciasDeProcessamento {
   readonly controlador: ControladorDeDispositivos
   readonly rotinas: RepositorioDeRotinas
   readonly registrarFato: GravadorDeFato
+  /** D20. Ausente = o agente não abre programa nenhum. */
+  readonly computador?: ControladorDoComputador
   readonly relogio: Relogio
   readonly novoId: () => string
 }
@@ -92,6 +95,10 @@ export class ProcessarEnunciado {
       enunciado,
       dispositivos,
       rotinas,
+      // A lista de permissão vai ao resolvedor a cada volta: é ele quem decide
+      // se o pedido é permitido, e a decisão precisa ser tomada com a lista à
+      // mão — não depois, no adapter, onde o teste de domínio não alcança.
+      this.deps.computador?.permitidos() ?? [],
     )
     interacao.encerrarEtapa('resolucao')
     interacao.registrarIntencao(intencao)
@@ -113,6 +120,29 @@ export class ProcessarEnunciado {
       // Quem abre é o painel, ao receber o evento; aqui só se confirma em voz.
       // A confirmação é curta de propósito: o usuário já está olhando a tela.
       const texto = `Abrindo ${NOME_DO_PAINEL[intencao.painel]}, senhor.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    if (intencao.tipo === 'abrir_programa') {
+      // Executa **antes** de responder, e a resposta conta o que aconteceu.
+      //
+      // É toda a razão de D20 existir: no teste que a originou, o agente disse
+      // ter aberto o bloco de notas duas vezes sem nada ter acontecido. Aqui a
+      // frase só é dita depois de o processo existir, e quando não existe ele
+      // admite.
+      const nome = intencao.aplicativo.nome
+      try {
+        await this.deps.computador?.abrir(intencao.aplicativo)
+      } catch {
+        const texto = `Não consegui abrir ${nome}, senhor.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      const texto = `Abrindo ${nome}, senhor.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }

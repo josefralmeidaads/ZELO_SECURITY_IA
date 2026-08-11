@@ -34,6 +34,7 @@ import { RepositorioDeRotinasSqlite } from './infrastructure/persistencia/reposi
 import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
+import { ControladorDoComputadorPermitido } from './infrastructure/computador/controlador-do-computador-permitido.js'
 
 /**
  * Rotinas que a casa já nasce sabendo.
@@ -118,6 +119,9 @@ async function principal(): Promise<void> {
       controlador,
       rotinas,
       registrarFato,
+      computador: new ControladorDoComputadorPermitido(
+        ambiente.PROGRAMAS_PERMITIDOS,
+      ),
       relogio,
       novoId,
     }),

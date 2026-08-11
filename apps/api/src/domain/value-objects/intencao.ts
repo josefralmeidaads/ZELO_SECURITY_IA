@@ -1,5 +1,6 @@
 import type { Dispositivo } from '../entities/dispositivo.js'
 import type { Rotina } from '../entities/rotina.js'
+import type { Aplicativo } from './aplicativo.js'
 import type { Comando } from './comando.js'
 import type { Sensibilidade } from './sensibilidade.js'
 
@@ -22,6 +23,7 @@ export type Intencao =
   | PainelPedido
   | InterfacePedida
   | HoraPedida
+  | ProgramaPedido
   | Conversa
 
 /**
@@ -94,6 +96,24 @@ export interface HoraPedida {
 }
 
 /**
+ * "Abra o bloco de notas" — e ele abre de verdade (D20).
+ *
+ * Nasceu de um teste em que o agente **mentiu**: disse ter aberto o bloco de
+ * notas, duas vezes, sem nada ter acontecido. É o mesmo defeito do comando de
+ * dispositivo na fase 2 — perguntado a um modelo, ele responde que fez.
+ *
+ * O `aplicativo` já vem da **lista de permissão**, resolvido. Uma intenção que
+ * carregasse texto livre transformaria cada falso positivo do wake word numa
+ * tentativa de execução, e este projeto já mediu que o reconhecimento de fala
+ * não é bom o bastante para ser a única barreira: no mesmo teste, transcrições
+ * reais saíram como "E já..." e "Ei, Javis!".
+ */
+export interface ProgramaPedido {
+  readonly tipo: 'abrir_programa'
+  readonly aplicativo: Aplicativo
+}
+
+/**
  * Uma frase que dispara vários comandos de uma vez — "cheguei", "boa noite".
  *
  * Fica ao lado de `ComandoResolvido` e não dentro dele porque a resposta é
@@ -128,7 +148,11 @@ export interface PedirDesambiguacao {
 export interface RespostaDeErro {
   readonly tipo: 'resposta_de_erro'
   readonly codigo:
-    'alvo_desconhecido' | 'alvo_sem_resposta' | 'acao_nao_suportada'
+    | 'alvo_desconhecido'
+    | 'alvo_sem_resposta'
+    | 'acao_nao_suportada'
+    /** D20: pediu um programa que não está na lista de permissão. */
+    | 'programa_nao_permitido'
   readonly mensagem: string
 }
 

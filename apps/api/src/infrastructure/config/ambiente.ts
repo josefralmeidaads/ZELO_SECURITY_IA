@@ -16,6 +16,17 @@ const EsquemaAmbiente = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3333),
   API_TOKEN: z.string().min(32).optional(),
   /**
+   * Os programas que o agente pode abrir por voz (D20).
+   *
+   * Formato: `bloco de notas=notepad.exe, calculadora=calc.exe`.
+   *
+   * **Vazio é o padrão, e é o padrão certo.** Sem esta variável o agente não
+   * abre programa nenhum e diz isso quando pedirem — "acender a luz errada é
+   * irritante; executar o programa errado é execução de código disparada por
+   * voz". Ligar é um ato deliberado fora da aplicação, como `VOICE_PROFILE`.
+   */
+  PROGRAMAS_PERMITIDOS: z.string().default(''),
+  /**
    * Se requisição vinda da própria máquina dispensa o token.
    *
    * `true` por padrão, e é o certo no uso normal: o pipeline de voz e o

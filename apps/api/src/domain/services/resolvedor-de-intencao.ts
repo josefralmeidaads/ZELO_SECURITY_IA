@@ -7,6 +7,7 @@ import { Comando } from '../value-objects/comando.js'
 import { Comodo } from '../value-objects/comodo.js'
 import type { Rotina } from '../entities/rotina.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
+import type { Aplicativo } from '../value-objects/aplicativo.js'
 import type {
   FatoDitado,
   HoraPedida,
@@ -14,6 +15,8 @@ import type {
   InterfacePedida,
   NomeDePainel,
   PainelPedido,
+  ProgramaPedido,
+  RespostaDeErro,
   RotinaResolvida,
 } from '../value-objects/intencao.js'
 import {
@@ -113,6 +116,35 @@ const PEDIDOS_DE_DATA: readonly string[] = [
   'em que dia estamos',
 ]
 
+/**
+ * Palavras que denunciam que o usuario esta falando de um **programa**.
+ *
+ * Isto NAO e a lista de permissao -- e vocabulario. A lista de permissao
+ * mora em configuracao (D20, restricao 2) e diz o que pode abrir; esta lista
+ * diz o que *soa* como pedido de programa, para o resolvedor poder recusar em
+ * vez de deixar cair em `Conversa`.
+ *
+ * A diferenca importa e e a restricao 3 de D20: sem ela, "abra o navegador"
+ * com o navegador fora da lista iria para o LLM, e o LLM responderia "pronto,
+ * abri" -- que e exatamente a mentira que originou a decisao.
+ */
+const PALAVRAS_DE_PROGRAMA: readonly string[] = [
+  'programa',
+  'aplicativo',
+  'aplicacao',
+  'app',
+  'bloco de notas',
+  'notepad',
+  'calculadora',
+  'navegador',
+  'explorador de arquivos',
+  'gerenciador de tarefas',
+  'terminal',
+  'prompt de comando',
+  'editor',
+  'planilha',
+]
+
 const ALVOS_DA_INTERFACE: readonly string[] = [
   'interface',
   'instrumentos',
@@ -207,6 +239,11 @@ export class ResolvedorDeIntencao {
     enunciado: Enunciado,
     dispositivos: readonly Dispositivo[],
     rotinas: readonly Rotina[] = [],
+    // A lista de permissão de D20 entra como argumento, e não como campo do
+    // resolvedor: ela é dado de configuração, e quem a carrega é a composition
+    // root. Um resolvedor que a guardasse precisaria ser recriado para a lista
+    // mudar.
+    aplicativos: readonly Aplicativo[] = [],
   ): Intencao {
     const texto = enunciado.texto
 
@@ -241,6 +278,12 @@ export class ResolvedorDeIntencao {
     // paráfrase.
     const hora = this.horaPedida(texto)
     if (hora !== undefined) return hora
+
+    // Antes da interface e do painel: "abra o bloco de notas" tem verbo de
+    // abrir, e sem esta ordem o pedido cairia na busca de camada, não acharia
+    // nada, e seguiria para o LLM — que responderia que abriu.
+    const programa = this.programaPedido(texto, aplicativos)
+    if (programa !== undefined) return programa
 
     const interface_ = this.interfacePedida(texto)
     if (interface_ !== undefined) return interface_
@@ -388,6 +431,48 @@ export class ResolvedorDeIntencao {
     return undefined
   }
 
+  /**
+   * "Abra o bloco de notas" → abre, se e somente se estiver na lista.
+   *
+   * As duas metades importam igualmente. A primeira executa o que é permitido;
+   * a segunda **recusa em voz alta** o que não é, em vez de deixar cair em
+   * `Conversa` e o modelo inventar que abriu (D20, restrição 3).
+   */
+  private programaPedido(
+    texto: string,
+    aplicativos: readonly Aplicativo[],
+  ): ProgramaPedido | RespostaDeErro | undefined {
+    if (!VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))) {
+      return undefined
+    }
+
+    const permitido = aplicativos.find((candidato) =>
+      contemExpressao(texto, candidato.chave),
+    )
+    if (permitido !== undefined) {
+      return { tipo: 'abrir_programa', aplicativo: permitido }
+    }
+
+    // Soou como programa, e não está na lista. Recusar é a resposta certa, e
+    // dizer o motivo é o que impede o usuário de repetir achando que não foi
+    // ouvido.
+    const soaComoPrograma = PALAVRAS_DE_PROGRAMA.some((palavra) =>
+      contemExpressao(texto, palavra),
+    )
+    if (!soaComoPrograma) return undefined
+
+    return {
+      tipo: 'resposta_de_erro',
+      codigo: 'programa_nao_permitido',
+      mensagem:
+        aplicativos.length === 0
+          ? 'Não tenho permissão para abrir programas, senhor.'
+          : `Não tenho permissão para abrir isso, senhor. Posso abrir ${listarNomes(
+              aplicativos.map((a) => a.nome),
+            )}.`,
+    }
+  }
+
   private interfacePedida(texto: string): InterfacePedida | undefined {
     const falaDaInterface = ALVOS_DA_INTERFACE.some((alvo) =>
       contemExpressao(texto, alvo),
@@ -482,4 +567,10 @@ export class ResolvedorDeIntencao {
 
     return encontrados
   }
+}
+
+/** "a, b ou c" — como se fala, não como se serializa. */
+function listarNomes(nomes: readonly string[]): string {
+  if (nomes.length <= 1) return nomes[0] ?? ''
+  return `${nomes.slice(0, -1).join(', ')} ou ${nomes[nomes.length - 1] ?? ''}`
 }
