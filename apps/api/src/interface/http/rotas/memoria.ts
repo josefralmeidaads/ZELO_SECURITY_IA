@@ -53,7 +53,7 @@ export function registrarRotasDeMemoria(
 
   servidor.post('/memoria', async (requisicao, resposta) => {
     const novo = NovoFatoSchema.parse(requisicao.body)
-    const fato = await deps.registrarFato.executar(novo)
+    const { fato } = await deps.registrarFato.executar(novo)
     return resposta.status(201).send(paraDTO(fato))
   })
 

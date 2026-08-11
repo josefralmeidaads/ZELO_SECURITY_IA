@@ -308,6 +308,30 @@ _Decidido em 2026-08-11, ao escrever o adapter da fase 8._
 
 ---
 
+## D24 — Fato por voz: um passo com releitura, e nunca `baixa` por omissão
+
+_Decidido em 2026-08-11, ao implementar a intenção `registrar_fato`._
+
+**Decisão 1 — um passo, com releitura.** "Lembre que eu odeio café" grava direto e o agente responde `Guardado, senhor: eu odeio café`. Não há pergunta de confirmação.
+
+**Por quê.** Confirmação existe para proteger de ação difícil de desfazer; guardar um fato não é uma delas — o painel apaga, e o apagar voltou a funcionar. E o gatilho já é explícito: perguntar "guardo isso?" é fricção sobre algo que a pessoa acabou de pedir, além de um turno a mais sobre o orçamento de D6. A **releitura resolve o mesmo problema depois em vez de antes**: se o STT ouviu errado, aparece na hora.
+
+**Só com gatilho explícito** (`lembre que`, `anote que`, `guarde que`, `grave que`, `não esqueça que`). Nada de extrair fato de conversa comum — isso construiria um banco de dado pessoal em silêncio, o oposto do que o `CLAUDE.md` da raiz promete. Enunciado com `?` não dispara: "lembra que eu te falei?" é pergunta, e o Whisper transcreve a interrogação.
+
+**Ordem no resolvedor: fato antes de rotina, e antes de verbo.** Gatilho de rotina casa por trecho — quem ensinou a frase "café" veria "lembre que eu gosto de café" acionar a rotina. E "lembre que eu deixo a luz da sala acesa" é um fato sobre a casa, não um pedido para acender nada.
+
+**Decisão 2 — `media` por padrão, `alta` por assunto, nunca `baixa`.**
+
+A recomendação inicial era "o mais restrito", ou seja `alta` para tudo. **Mudou ao ler o código**: a sensibilidade não controla nada no portão hoje. `AutorizarCompartilhamento` pede autorização para _qualquer_ fato pessoal que vá para a nuvem, classificado como for. Marcar tudo de `alta` não protegeria um bit a mais, e apagaria o único consumidor real da classificação — o destaque do painel que `apps/web/CLAUDE.md` pede. Tudo destacado é nada destacado.
+
+O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` por omissão**. `baixa` existe para o usuário atribuir olhando o fato; é o degrau que sobreviveria a uma mudança futura em que a sensibilidade passe a liberar saída sem perguntar.
+
+`alta` vem de uma lista curta e explícita — saúde, dinheiro, credenciais e qualquer menção a outra pessoa, exatamente as categorias que `value-objects/sensibilidade.ts` já nomeia. Errar para cima custa um destaque a mais no painel; errar para baixo não abre porta nenhuma, porque o portão continua perguntando. Por isso a lista é curta em vez de esperta.
+
+**Muda.** `FatoDitado` em `intencao.ts`, `classificador-de-sensibilidade.ts`, `fatoDitado` no `ResolvedorDeIntencao`, `guardarFato` no `ProcessarEnunciado`. `RegistrarFatoPessoal` passa a devolver `{ fato, novo }` — responder "guardado" a algo que já estava lá faria o usuário achar que ensinou duas coisas.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

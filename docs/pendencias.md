@@ -38,23 +38,6 @@ deveria recusar o pedido explicitamente antes de a lista de permissão existir.
 
 ---
 
-## Aprender fatos por voz
-
-`RegistrarFatoPessoal` existe e a tela funciona, mas nada extrai fato de
-conversa: "aprenda meu nome" não guarda nada. Falta uma intenção
-`registrar_fato` no `ResolvedorDeIntencao`.
-
-Duas decisões pendentes, discutidas e não fechadas:
-
-1. **Gatilho de um passo ou dois?** "Lembre que eu odeio café" grava direto, ou
-   o agente confirma antes?
-2. **Que sensibilidade um fato dito por voz recebe?** O portão de
-   compartilhamento (D1) decide por sensibilidade, e um fato que entrou sem
-   ninguém classificar precisa de um padrão. O padrão seguro é o mais restrito.
-
-É a lacuna entre o que o `CLAUDE.md` da raiz promete — "lembra informações
-sobre o usuário" — e o que o agente faz hoje.
-
 ---
 
 ## `integrations/CLAUDE.md` está desatualizado

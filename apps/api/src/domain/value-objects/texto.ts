@@ -29,6 +29,41 @@ export function palavras(texto: string): string[] {
  * Não é `includes`: "sala" está dentro de "salada", e "luz" dentro de
  * "luzidia". Casar pedaço de palavra acenderia a lâmpada errada.
  */
+/**
+ * O que vem depois da expressão, **no texto original**.
+ *
+ * Devolve o trecho cru — com acento, caixa e pontuação — porque quem chama
+ * quer guardar ou repetir o que o usuário disse, e devolver a forma
+ * normalizada gravaria "eu odeio cafe" para quem falou "eu odeio café".
+ *
+ * A comparação continua normalizada: casar token a token é o que faz "Lembre
+ * que..." encontrar o gatilho "lembre que".
+ */
+export function depoisDaExpressao(
+  texto: string,
+  expressao: string,
+): string | undefined {
+  const alvo = palavras(expressao)
+  if (alvo.length === 0) return undefined
+
+  const crus = texto.split(/\s+/).filter((token) => token !== '')
+  const normalizados = crus.map((token) => normalizar(token))
+
+  for (let inicio = 0; inicio + alvo.length <= crus.length; inicio++) {
+    const casa = alvo.every(
+      (palavra, deslocamento) =>
+        normalizados[inicio + deslocamento] === palavra,
+    )
+    if (!casa) continue
+
+    const resto = crus.slice(inicio + alvo.length).join(' ')
+    // Pontuação encostada no gatilho ("lembre que: eu...") não é conteúdo.
+    return resto.replace(/^[\s,;:.!?-]+/, '').trim()
+  }
+
+  return undefined
+}
+
 export function contemExpressao(texto: string, expressao: string): boolean {
   const alvo = palavras(expressao)
   if (alvo.length === 0) return false

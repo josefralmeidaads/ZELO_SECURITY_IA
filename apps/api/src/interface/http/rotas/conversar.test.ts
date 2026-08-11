@@ -84,6 +84,7 @@ function servidorCom(
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
       controlador: new ControladorFalso(),
       rotinas: rotinasDeTeste,
+      registrarFato: new RegistrarFatoPessoal(dependenciasDeMemoria),
       relogio,
       novoId: () => `interacao-${String(++contador)}`,
     }),

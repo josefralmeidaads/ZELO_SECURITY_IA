@@ -107,12 +107,17 @@ async function principal(): Promise<void> {
     novoId,
   }
 
+  // Um só: o painel e a voz gravam fato pelo mesmo caminho, e duas instâncias
+  // seriam duas cópias da mesma regra esperando divergir.
+  const registrarFato = new RegistrarFatoPessoal(dependenciasDeMemoria)
+
   const servidor = await criarServidor(ambiente, {
     conversar: new Conversar(conversador),
     processar: new ProcessarEnunciado({
       resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
       controlador,
       rotinas,
+      registrarFato,
       relogio,
       novoId,
     }),
@@ -135,7 +140,7 @@ async function principal(): Promise<void> {
     modeloLocal: conversador.identificador,
     apresentadorDeAutorizacao: apresentador.identificador,
     memoria,
-    registrarFato: new RegistrarFatoPessoal(dependenciasDeMemoria),
+    registrarFato,
     esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
     compartilhamentos,
     rotinas,

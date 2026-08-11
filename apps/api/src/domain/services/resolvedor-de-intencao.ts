@@ -7,8 +7,17 @@ import { Comando } from '../value-objects/comando.js'
 import { Comodo } from '../value-objects/comodo.js'
 import type { Rotina } from '../entities/rotina.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
-import type { Intencao, RotinaResolvida } from '../value-objects/intencao.js'
-import { contemExpressao } from '../value-objects/texto.js'
+import type {
+  FatoDitado,
+  Intencao,
+  RotinaResolvida,
+} from '../value-objects/intencao.js'
+import {
+  contemExpressao,
+  depoisDaExpressao,
+  palavras,
+} from '../value-objects/texto.js'
+import { classificarSensibilidade } from './classificador-de-sensibilidade.js'
 
 /**
  * Como se pede cada ação em voz alta, em português do Brasil.
@@ -17,6 +26,35 @@ import { contemExpressao } from '../value-objects/texto.js'
  * ("apague a luz" e "pode apagar a luz"). Terceira pessoa entra porque o STT
  * confunde "acenda" com "acende" o tempo todo.
  */
+/**
+ * Como se manda o agente guardar algo, em voz alta.
+ *
+ * **Só com gatilho explícito.** Extrair fato de conversa comum construiria um
+ * banco de dado pessoal em silêncio — o oposto do que o `CLAUDE.md` da raiz
+ * promete. Aqui o usuário sempre sabe que acabou de guardar algo, porque ele
+ * pediu e o agente repete o que guardou.
+ *
+ * "lembra que" entra apesar de ser também a forma interrogativa mais comum
+ * ("lembra que eu te falei?"). Na fala imperativa brasileira ela é frequente
+ * demais para ficar de fora, e o falso positivo é barato: o agente lê de volta
+ * o que guardou, e apagar é um clique. O ponto de interrogação, quando o
+ * Whisper o transcreve, já filtra a maior parte desses casos.
+ */
+const GATILHOS_DE_FATO: readonly string[] = [
+  'lembre que',
+  'lembra que',
+  'lembre se de que',
+  'anote que',
+  'anota que',
+  'anota ai que',
+  'guarde que',
+  'guarda que',
+  'grave que',
+  'grava que',
+  'nao esqueca que',
+  'nao esquece que',
+]
+
 const VERBOS: readonly {
   readonly acao: Acao
   readonly formas: readonly string[]
@@ -70,6 +108,18 @@ export class ResolvedorDeIntencao {
     ) {
       return { tipo: 'pedir_repeticao', confianca: enunciado.confianca }
     }
+
+    // Fato antes de rotina, e antes de verbo. As duas ordens têm motivo:
+    //
+    // Antes de rotina porque o gatilho de rotina casa por trecho: quem ensinou
+    // a frase "café" veria "lembre que eu gosto de café" acionar a rotina em
+    // vez de guardar o fato. O gatilho de fato é um verbo explícito no começo
+    // da intenção — ele ganha.
+    //
+    // Antes de verbo porque "lembre que a luz da sala fica acesa" é um fato
+    // sobre a casa, não um pedido para acender coisa alguma.
+    const fato = this.fatoDitado(texto)
+    if (fato !== undefined) return fato
 
     // Rotina antes de verbo: "boa noite" e "cheguei" não têm verbo de
     // controle, e sem esta checagem cairiam em `Conversa` — o LLM responderia
@@ -154,6 +204,38 @@ export class ResolvedorDeIntencao {
       gatilho: melhor.gatilho,
       alvos: [],
     }
+  }
+
+  /**
+   * "Lembre que eu odeio café" → guardar "eu odeio café".
+   *
+   * O trecho guardado sai do texto **original**, com acento e caixa: o painel
+   * mostra o que você disse, não uma versão normalizada dele.
+   *
+   * Pergunta não é pedido. "Lembra que eu te falei do café?" começa igual a um
+   * gatilho e não quer guardar nada; quando o Whisper transcreve o ponto de
+   * interrogação, dá para separar os dois sem custo nenhum.
+   */
+  private fatoDitado(texto: string): FatoDitado | undefined {
+    if (texto.includes('?')) return undefined
+
+    for (const gatilho of GATILHOS_DE_FATO) {
+      const dito = depoisDaExpressao(texto, gatilho)
+      if (dito === undefined) continue
+
+      // Gatilho sem conteúdo ("lembre que...") não é fato: vai para o LLM, que
+      // pergunta o que era. Guardar uma palavra solta encheria a memória de
+      // ruído que a busca depois recupera para tudo.
+      if (palavras(dito).length < 2) return undefined
+
+      return {
+        tipo: 'registrar_fato',
+        texto: dito,
+        sensibilidade: classificarSensibilidade(dito),
+      }
+    }
+
+    return undefined
   }
 
   private acaoPedida(texto: string): Acao | undefined {

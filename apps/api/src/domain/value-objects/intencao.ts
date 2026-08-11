@@ -1,11 +1,16 @@
 import type { Dispositivo } from '../entities/dispositivo.js'
 import type { Rotina } from '../entities/rotina.js'
 import type { Comando } from './comando.js'
+import type { Sensibilidade } from './sensibilidade.js'
 
 /**
- * O que o enunciado quer dizer. Os cinco resultados do `ResolvedorDeIntencao`
+ * O que o enunciado quer dizer. Os resultados do `ResolvedorDeIntencao`
  * (apps/api/CLAUDE.md), como união discriminada — assim o compilador cobra o
  * tratamento de cada caso em vez de deixar um cair no `else`.
+ *
+ * Os cinco caminhos do CLAUDE.md continuam valendo; `RotinaResolvida` e
+ * `FatoDitado` são especializações de "não é conversa" que ganharam resposta
+ * própria por precisarem de uma.
  */
 export type Intencao =
   | PedirRepeticao
@@ -13,7 +18,24 @@ export type Intencao =
   | RespostaDeErro
   | ComandoResolvido
   | RotinaResolvida
+  | FatoDitado
   | Conversa
+
+/**
+ * O usuário mandou guardar algo sobre ele: "lembre que eu odeio café".
+ *
+ * Só existe com **gatilho explícito**. Extrair fato de conversa comum
+ * construiria um banco de dado pessoal em silêncio, que é o oposto do que o
+ * `CLAUDE.md` da raiz promete — lá o usuário sabe o que o agente guarda.
+ *
+ * A sensibilidade viaja junto porque quem a decide é o domínio, no momento em
+ * que o fato nasce. Ver `services/classificador-de-sensibilidade.ts`.
+ */
+export interface FatoDitado {
+  readonly tipo: 'registrar_fato'
+  readonly texto: string
+  readonly sensibilidade: Sensibilidade
+}
 
 /**
  * Uma frase que dispara vários comandos de uma vez — "cheguei", "boa noite".

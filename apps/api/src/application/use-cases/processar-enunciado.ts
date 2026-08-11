@@ -4,8 +4,13 @@ import type { ControladorDeDispositivos } from '../../domain/ports/controlador-d
 import type { Relogio } from '../../domain/ports/relogio.js'
 import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 import type { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
+import type { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
 import type { Enunciado } from '../../domain/value-objects/enunciado.js'
 import type { Intencao } from '../../domain/value-objects/intencao.js'
+import type {
+  OrigemDoFato,
+  Sensibilidade,
+} from '../../domain/value-objects/sensibilidade.js'
 
 /**
  * O que fazer depois de processar o enunciado.
@@ -22,10 +27,26 @@ export type Desfecho =
     }
   | { readonly tipo: 'conversar'; readonly interacao: Interacao }
 
+/**
+ * O pedaço de `RegistrarFatoPessoal` que este caso de uso usa.
+ *
+ * Interface e não a classe: ISP (apps/api/CLAUDE.md) — e o efeito prático é
+ * que o teste escreve um dublê de três linhas em vez de montar repositório de
+ * memória e de compartilhamentos só para dizer "guardei".
+ */
+export interface GravadorDeFato {
+  executar(dados: {
+    texto: string
+    origem: OrigemDoFato
+    sensibilidade: Sensibilidade
+  }): Promise<{ fato: FatoPessoal; novo: boolean }>
+}
+
 export interface DependenciasDeProcessamento {
   readonly resolvedor: ResolvedorDeIntencao
   readonly controlador: ControladorDeDispositivos
   readonly rotinas: RepositorioDeRotinas
+  readonly registrarFato: GravadorDeFato
   readonly relogio: Relogio
   readonly novoId: () => string
 }
@@ -76,6 +97,10 @@ export class ProcessarEnunciado {
       return this.executarRotina(interacao, intencao, dispositivos)
     }
 
+    if (intencao.tipo === 'registrar_fato') {
+      return this.guardarFato(interacao, intencao)
+    }
+
     if (intencao.tipo !== 'comando') {
       const texto = frasear(intencao)
       interacao.registrarResposta(texto)
@@ -100,6 +125,42 @@ export class ProcessarEnunciado {
     const texto = estado.ligado
       ? 'Luz ligada, senhor.'
       : 'Luz desligada, senhor.'
+    interacao.registrarResposta(texto)
+    interacao.concluir('sucesso')
+    return { tipo: 'responder', texto, interacao }
+  }
+
+  /**
+   * Guarda o que o usuário mandou lembrar, e **lê de volta**.
+   *
+   * A releitura é o que substitui o passo de confirmação. Perguntar "guardo
+   * isso?" seria fricção sobre algo que a pessoa acabou de pedir, e um passo a
+   * mais em cima do orçamento de latência de D6. Repetir o que foi guardado
+   * resolve o mesmo problema depois em vez de antes: se o STT ouviu errado,
+   * aparece na hora, e apagar é um clique no painel.
+   *
+   * A escrita entra em `execucao` porque é isso que ela é — a ação que esta
+   * volta executou. Sem a etapa, a gravação some da tabela de latência.
+   */
+  private async guardarFato(
+    interacao: Interacao,
+    intencao: Extract<Intencao, { tipo: 'registrar_fato' }>,
+  ): Promise<Desfecho> {
+    interacao.iniciarEtapa('execucao')
+    const { fato, novo } = await this.deps.registrarFato.executar({
+      texto: intencao.texto,
+      // Dito, nunca inferido: só chega aqui com gatilho explícito, e a origem
+      // é o que permite ao usuário distinguir "eu disse isso" de "ele deduziu"
+      // na hora de esquecer.
+      origem: 'dito',
+      sensibilidade: intencao.sensibilidade,
+    })
+    interacao.encerrarEtapa('execucao')
+
+    const texto = novo
+      ? `Guardado, senhor: ${fato.texto}`
+      : `Disso eu já sabia, senhor.`
+
     interacao.registrarResposta(texto)
     interacao.concluir('sucesso')
     return { tipo: 'responder', texto, interacao }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { Dispositivo } from '../../domain/entities/dispositivo.js'
+import { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
 import { Rotina } from '../../domain/entities/rotina.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
@@ -9,7 +10,14 @@ import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intenc
 import type { Comando } from '../../domain/value-objects/comando.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
 import { EstadoDoDispositivo } from '../../domain/value-objects/estado-do-dispositivo.js'
-import { ProcessarEnunciado } from './processar-enunciado.js'
+import type {
+  OrigemDoFato,
+  Sensibilidade,
+} from '../../domain/value-objects/sensibilidade.js'
+import {
+  ProcessarEnunciado,
+  type GravadorDeFato,
+} from './processar-enunciado.js'
 
 class RelogioFalso implements Relogio {
   agora(): Date {
@@ -97,7 +105,33 @@ const ROTINAS = [
   }),
 ]
 
-function processador(): ProcessarEnunciado {
+/** Dublê do gravador: guarda em memória e recusa duplicata, como o de verdade. */
+class MemoriaDeTeste implements GravadorDeFato {
+  readonly guardados: FatoPessoal[] = []
+
+  executar(dados: {
+    texto: string
+    origem: OrigemDoFato
+    sensibilidade: Sensibilidade
+  }): Promise<{ fato: FatoPessoal; novo: boolean }> {
+    const fato = FatoPessoal.de({
+      id: `fato-${String(this.guardados.length + 1)}`,
+      texto: dados.texto,
+      origem: dados.origem,
+      sensibilidade: dados.sensibilidade,
+      registradoEm: new Date('2026-08-10T12:00:00.000Z'),
+    })
+
+    const repetido = this.guardados.some(
+      (guardado) => guardado.texto.toLowerCase() === fato.texto.toLowerCase(),
+    )
+    if (!repetido) this.guardados.push(fato)
+
+    return Promise.resolve({ fato, novo: !repetido })
+  }
+}
+
+function processador(memoria = new MemoriaDeTeste()): ProcessarEnunciado {
   let contador = 0
   return new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(0.5),
@@ -107,6 +141,7 @@ function processador(): ProcessarEnunciado {
       guardar: () => Promise.resolve(),
       esquecer: () => Promise.resolve(false),
     },
+    registrarFato: memoria,
     relogio: new RelogioFalso(),
     novoId: () => `interacao-${String(++contador)}`,
   })
@@ -237,6 +272,132 @@ test('frase parecida sem ser o gatilho continua conversa', async () => {
   assert.equal(desfecho.tipo, 'conversar')
 })
 
+// --- aprender fatos por voz ---
+
+test('"lembre que..." guarda o fato e lê de volta o que guardou', async () => {
+  const memoria = new MemoriaDeTeste()
+  const desfecho = await processador(memoria).executar(
+    'sessao-1',
+    Enunciado.de('Lembre que eu odeio café com açúcar'),
+  )
+
+  assert.equal(desfecho.tipo, 'responder')
+  assert.equal(desfecho.interacao.intencao?.tipo, 'registrar_fato')
+  assert.equal(memoria.guardados.length, 1)
+
+  // O texto guardado é o **original**, com acento e caixa: o painel mostra o
+  // que a pessoa disse, não uma versão normalizada.
+  assert.equal(memoria.guardados[0]?.texto, 'eu odeio café com açúcar')
+  // A releitura é o que substitui a confirmação: erro de STT aparece na hora.
+  assert.match(desfecho.texto, /Guardado, senhor: eu odeio café com açúcar/)
+  assert.equal(desfecho.interacao.resultado, 'sucesso')
+})
+
+test('fato dito por voz nasce com origem `dito`, nunca `inferido`', async () => {
+  const memoria = new MemoriaDeTeste()
+  await processador(memoria).executar(
+    'sessao-1',
+    Enunciado.de('anote que eu acordo às seis'),
+  )
+
+  assert.equal(memoria.guardados[0]?.origem, 'dito')
+})
+
+test('a sensibilidade padrão é `media`, nunca `baixa`', async () => {
+  // `baixa` existe para o usuário atribuir olhando o fato. Nada que entrou sem
+  // ninguém classificar deve cair no degrau mais permissivo.
+  const memoria = new MemoriaDeTeste()
+  await processador(memoria).executar(
+    'sessao-1',
+    Enunciado.de('lembre que eu gosto de correr de manhã'),
+  )
+
+  assert.equal(memoria.guardados[0]?.sensibilidade, 'media')
+})
+
+test('assunto sensível sobe para `alta` sozinho', async () => {
+  const memoria = new MemoriaDeTeste()
+  const usado = processador(memoria)
+
+  await usado.executar('s', Enunciado.de('lembre que tomo remedio às oito'))
+  await usado.executar(
+    's',
+    Enunciado.de('anote que minha esposa é vegetariana'),
+  )
+
+  assert.equal(memoria.guardados[0]?.sensibilidade, 'alta')
+  assert.equal(memoria.guardados[1]?.sensibilidade, 'alta')
+})
+
+test('repetir o mesmo fato não finge que guardou de novo', async () => {
+  const memoria = new MemoriaDeTeste()
+  const usado = processador(memoria)
+
+  await usado.executar('s', Enunciado.de('lembre que eu odeio café'))
+  const segundo = await usado.executar(
+    's',
+    Enunciado.de('lembre que eu odeio café'),
+  )
+
+  assert.equal(memoria.guardados.length, 1)
+  assert.equal(segundo.tipo, 'responder')
+  assert.match(segundo.texto, /já sabia/)
+})
+
+test('o gatilho de fato ganha da rotina que casa por trecho', async () => {
+  // "boa noite" é gatilho de rotina e aparece inteiro no enunciado. Sem a
+  // ordem certa, mandar guardar isso apagaria a luz da cozinha.
+  const memoria = new MemoriaDeTeste()
+  const desfecho = await processador(memoria).executar(
+    'sessao-1',
+    Enunciado.de('lembre que eu detesto acordar de boa noite mal dormida'),
+  )
+
+  assert.equal(desfecho.interacao.intencao?.tipo, 'registrar_fato')
+  assert.equal(desfecho.interacao.comandos.length, 0)
+})
+
+test('o gatilho de fato ganha do verbo de controle', async () => {
+  // "lembre que a luz da sala fica acesa" é um fato sobre a casa, não um
+  // pedido para acender coisa alguma.
+  const memoria = new MemoriaDeTeste()
+  const desfecho = await processador(memoria).executar(
+    'sessao-1',
+    Enunciado.de('lembre que eu deixo a luz da sala acesa à noite'),
+  )
+
+  assert.equal(desfecho.interacao.intencao?.tipo, 'registrar_fato')
+  assert.equal(desfecho.interacao.comandos.length, 0)
+})
+
+test('pergunta que começa como gatilho não guarda nada', async () => {
+  // "lembra que eu te falei?" é pergunta, não pedido. O Whisper transcreve a
+  // interrogação, e ela separa os dois sem custo.
+  const memoria = new MemoriaDeTeste()
+  const desfecho = await processar('lembra que eu te falei do café?')
+
+  assert.equal(desfecho.tipo, 'conversar')
+  assert.equal(memoria.guardados.length, 0)
+})
+
+test('gatilho sem conteúdo vai para o LLM em vez de guardar ruído', async () => {
+  const desfecho = await processar('lembre que sim')
+  assert.equal(desfecho.tipo, 'conversar')
+})
+
+test('conversa comum não vira fato — só com gatilho explícito', async () => {
+  // Extrair fato de conversa construiria um banco de dado pessoal em
+  // silêncio, que é o oposto do que o CLAUDE.md da raiz promete.
+  const memoria = new MemoriaDeTeste()
+  const desfecho = await processador(memoria).executar(
+    'sessao-1',
+    Enunciado.de('eu odeio café com açúcar'),
+  )
+
+  assert.equal(desfecho.tipo, 'conversar')
+  assert.equal(memoria.guardados.length, 0)
+})
+
 test('rotina cujo dispositivo não responde não diz que deu certo', async () => {
   const morta = new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(0.2),
@@ -246,6 +407,7 @@ test('rotina cujo dispositivo não responde não diz que deu certo', async () =>
       guardar: () => Promise.resolve(),
       esquecer: () => Promise.resolve(false),
     },
+    registrarFato: new MemoriaDeTeste(),
     relogio: new RelogioFalso(),
     novoId: () => 'i-1',
   })

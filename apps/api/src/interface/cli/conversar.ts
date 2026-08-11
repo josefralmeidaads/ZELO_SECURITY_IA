@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 
 import { Conversar } from '../../application/use-cases/conversar.js'
+import { RegistrarFatoPessoal } from '../../application/use-cases/gerenciar-memoria.js'
 import { ProcessarEnunciado } from '../../application/use-cases/processar-enunciado.js'
 import { Sessao } from '../../domain/entities/sessao.js'
 import { SessaoExpirada } from '../../domain/errors/sessao-expirada.js'
@@ -19,6 +20,8 @@ import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intenc
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
 import { ControladorTuya } from '../../infrastructure/casa/controlador-tuya.js'
 import { abrirBanco } from '../../infrastructure/persistencia/banco.js'
+import { RepositorioDeCompartilhamentosSqlite } from '../../infrastructure/persistencia/repositorio-de-compartilhamentos-sqlite.js'
+import { RepositorioDeMemoriaSqlite } from '../../infrastructure/persistencia/repositorio-de-memoria-sqlite.js'
 import { RepositorioDeRotinasSqlite } from '../../infrastructure/persistencia/repositorio-de-rotinas-sqlite.js'
 import {
   carregarAmbiente,
@@ -77,12 +80,22 @@ async function principal(): Promise<void> {
     modelo: ambiente.OLLAMA_MODELO,
   })
   const conversar = new Conversar(conversador)
+  const banco = abrirBanco(ambiente.BANCO_CAMINHO)
+  const novoId = (): string => crypto.randomUUID()
   const processar = new ProcessarEnunciado({
     resolvedor: new ResolvedorDeIntencao(ambiente.INTENCAO_LIMIAR_CONFIANCA),
     controlador: new ControladorTuya(ambiente.PONTE_CASA_URL),
-    rotinas: new RepositorioDeRotinasSqlite(abrirBanco(ambiente.BANCO_CAMINHO)),
+    rotinas: new RepositorioDeRotinasSqlite(banco),
+    // "Lembre que..." grava de verdade também pela CLI: um caminho que só
+    // finge guardar seria pior para depurar que não ter o caminho.
+    registrarFato: new RegistrarFatoPessoal({
+      memoria: new RepositorioDeMemoriaSqlite(banco),
+      compartilhamentos: new RepositorioDeCompartilhamentosSqlite(banco),
+      relogio,
+      novoId,
+    }),
     relogio,
-    novoId: () => crypto.randomUUID(),
+    novoId,
   })
 
   let sessao = abrirSessao(ambiente)

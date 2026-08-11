@@ -18,11 +18,18 @@ export interface DependenciasDeMemoria {
 export class RegistrarFatoPessoal {
   constructor(private readonly deps: DependenciasDeMemoria) {}
 
+  /**
+   * `novo` distingue "guardei" de "já sabia".
+   *
+   * O agregado recusa duplicata em silêncio, e quem chama precisa saber qual
+   * dos dois aconteceu: por voz, responder "guardado" a algo que já estava lá
+   * faz o usuário acreditar que ensinou duas coisas quando ensinou uma.
+   */
   async executar(dados: {
     texto: string
     origem: OrigemDoFato
     sensibilidade: Sensibilidade
-  }): Promise<FatoPessoal> {
+  }): Promise<{ fato: FatoPessoal; novo: boolean }> {
     const fato = FatoPessoal.de({
       id: this.deps.novoId(),
       texto: dados.texto,
@@ -36,11 +43,13 @@ export class RegistrarFatoPessoal {
     const memoria = await this.deps.memoria.carregar()
     const antes = memoria.quantidade
     memoria.lembrar(fato)
-    if (memoria.quantidade > antes) {
+
+    const novo = memoria.quantidade > antes
+    if (novo) {
       await this.deps.memoria.registrar(fato)
     }
 
-    return fato
+    return { fato, novo }
   }
 }
 
