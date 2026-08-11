@@ -36,6 +36,15 @@ function ehOutroAparelho(): boolean {
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
 const ESCUTA_EXPIRA_MS = 15_000
 
+/**
+ * Quanto esperar antes de religar uma escuta que morreu sozinha.
+ *
+ * Curto o bastante para o usuário não notar, longo o bastante para não virar
+ * laço apertado quando a causa for permanente — microfone tomado por outro
+ * app, por exemplo.
+ */
+const RELIGAR_MS = 1_500
+
 /** Quantas amostras a forma de onda mostra. A ~7/s, cobre uns seis segundos. */
 const JANELA_DE_ONDA = 42
 
@@ -196,6 +205,27 @@ export function usePainel(): EstadoDoPainel {
   const retomarApos = useRef(false)
 
   /**
+   * O agendamento que devolve a voz ao microfone depois de o agente falar.
+   *
+   * Guardado para ser cancelado: duas respostas seguidas deixavam o primeiro
+   * agendamento vivo, e ele reabria o microfone no meio da segunda — bem no
+   * momento em que o aparelho está tocando a voz do agente.
+   */
+  const retomada = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  /** Alguém pediu para parar, ou a trilha morreu sozinha? */
+  const pararDeProposito = useRef(false)
+
+  /**
+   * A própria `iniciarEscuta`, alcançável de dentro de si mesma.
+   *
+   * O `aoFim` precisa religar chamando a função que o criou. Uma referência
+   * direta seria dependência circular no `useCallback`; o ref quebra o ciclo
+   * sem recriar a função a cada render.
+   */
+  const iniciarEscutaRef = useRef<(() => void) | undefined>(undefined)
+
+  /**
    * O navegador exigiu um toque antes de abrir o microfone.
    *
    * Não é escolha de interface: nenhum navegador entrega microfone sem um
@@ -316,6 +346,9 @@ export function usePainel(): EstadoDoPainel {
           // sem isto, a resposta atravessa a palavra de ativação e vira a
           // pergunta seguinte.
           retomarApos.current = captura.current !== undefined
+          // Mata a retomada da resposta anterior: se ela sobrevivesse, abriria
+          // o microfone no meio desta.
+          if (retomada.current !== undefined) clearTimeout(retomada.current)
           captura.current?.silenciar(true)
         } else if (pipeline.tipo === 'fala.pedaco') {
           altoFalante.current.tocar(pipeline.pcm)
@@ -339,7 +372,7 @@ export function usePainel(): EstadoDoPainel {
           if (retomarApos.current) {
             const espera = altoFalante.current.restanteS() * 1_000 + 250
             retomarApos.current = false
-            setTimeout(() => {
+            retomada.current = setTimeout(() => {
               captura.current?.silenciar(false)
             }, espera)
           }
@@ -461,7 +494,7 @@ export function usePainel(): EstadoDoPainel {
 
     void capturar({
       aoPedaco: (pcm) => {
-        ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm })
+        ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm, continuo: false })
       },
       aoFim: () => {
         captura.current = undefined
@@ -511,13 +544,30 @@ export function usePainel(): EstadoDoPainel {
 
     void capturar({
       aoPedaco: (pcm) => {
-        ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm })
+        // O modo vai em **cada** pedaço, e não só no `ouvir.abrir`. Ver o
+        // comentário no contrato: combinado uma vez, ele dessincronizava numa
+        // reconexão e o "ei jarvis" morria até alguém recarregar a página.
+        ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm, continuo: true })
       },
       aoFim: () => {
         captura.current = undefined
         setEscutandoSempre(false)
         setNivel(0)
         ligacao.current?.enviar({ tipo: 'ouvir.fim' })
+
+        // Morreu sem ninguém mandar? Religa.
+        //
+        // O iOS derruba a trilha de áudio por conta própria — troca de rede,
+        // uma chamada entrando, a aba perdendo o foco por um instante. Quando
+        // isso acontecia, a escuta simplesmente não voltava: o efeito de
+        // partida não roda de novo porque as dependências dele não mudaram, e
+        // só um recarregamento ressuscitava o "ei jarvis".
+        if (!pararDeProposito.current) {
+          setTimeout(() => {
+            iniciarEscutaRef.current?.()
+          }, RELIGAR_MS)
+        }
+        pararDeProposito.current = false
       },
       aoNivel: setNivel,
     })
@@ -545,10 +595,17 @@ export function usePainel(): EstadoDoPainel {
 
   const alternarEscutaContinua = useCallback(() => {
     if (captura.current !== undefined) {
+      // Marca antes de parar: o `aoFim` religaria sozinho, e desligar que se
+      // desfaz em três segundos não é desligar.
+      pararDeProposito.current = true
       captura.current.parar()
       return
     }
     iniciarEscuta()
+  }, [iniciarEscuta])
+
+  useEffect(() => {
+    iniciarEscutaRef.current = iniciarEscuta
   }, [iniciarEscuta])
 
   /**
@@ -569,6 +626,14 @@ export function usePainel(): EstadoDoPainel {
    */
   useEffect(() => {
     if (!podeFalar || !conectado || !ehOutroAparelho()) return
+
+    // Já capturando quer dizer que o socket caiu e voltou por baixo de uma
+    // escuta viva. O pipeline pode ter perdido o `ouvir.abrir`; reafirmar
+    // custa uma mensagem e evita o telefone transmitir para o vazio.
+    if (captura.current !== undefined) {
+      ligacao.current?.enviar({ tipo: 'ouvir.abrir', continuo: true })
+      return
+    }
     iniciarEscuta()
   }, [podeFalar, conectado, iniciarEscuta])
 

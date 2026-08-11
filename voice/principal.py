@@ -940,6 +940,28 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     print(f"{CINZA}  celular: ativou e ninguem falou{FIM}")
                 remoto["trechos"] = []
 
+    def _garantir_detector() -> bool:
+        """Carrega o wake word do celular na primeira vez que ele for preciso.
+
+        Devolve se ha detector utilizavel. Falhar aqui e falta de memoria -- o
+        modelo local ja carregou no boot -- e vira aviso, nao queda: o celular
+        continua servindo pelo botao, e degradar e melhor que derrubar o
+        pipeline inteiro.
+        """
+        if remoto["detector"] is not None:
+            return True
+        try:
+            remoto["detector"] = Detector(
+                modelo=config.wake_modelo,
+                limiar=config.wake_limiar,
+                verificador=config.wake_verificador,
+            )
+        except ModeloDeWakeIndisponivel as erro:
+            remoto["continuo"] = False
+            print(f"{VERMELHO}  celular sem wake word: {erro}{FIM}")
+            return False
+        return True
+
     def atender_ordem(ordem: dict[str, object]) -> None:
         """Ordens do painel: calar, e o microfone do celular."""
         tipo = ordem.get("tipo")
@@ -959,20 +981,8 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             remoto["trechos"] = []
             remoto["sobra"] = np.zeros(0, dtype=np.int16)
 
-            if remoto["continuo"] and remoto["detector"] is None:
-                try:
-                    remoto["detector"] = Detector(
-                        modelo=config.wake_modelo,
-                        limiar=config.wake_limiar,
-                        verificador=config.wake_verificador,
-                    )
-                except ModeloDeWakeIndisponivel as erro:
-                    # O modelo local carregou no boot; se este falha, faltou
-                    # memoria. Vira aviso e o celular continua servindo pelo
-                    # botao — degradar e melhor que derrubar o pipeline.
-                    remoto["continuo"] = False
-                    print(f"{VERMELHO}  celular sem wake word: {erro}{FIM}")
-                    return
+            if remoto["continuo"] and not _garantir_detector():
+                return
 
             modo = "ei jarvis" if remoto["continuo"] else "botao"
             print(f"{CINZA}celular escutando ({modo}){FIM}")
@@ -989,6 +999,25 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 # navegador segue mandando, e perder 100ms de audio e melhor
                 # que perder a frase.
                 return
+
+            # **Quem manda e o pedaco, nao a memoria daqui.**
+            #
+            # O modo vinha so do `ouvir.abrir`, e vivia so deste lado: bastava
+            # o socket cair e voltar para os dois discordarem, sem nada que os
+            # reconciliasse -- o navegador mandando audio continuo e o pipeline
+            # achando que era o botao. O "ei jarvis" morria ate alguem
+            # recarregar a pagina, e so o botao continuava funcionando, porque
+            # o botao e justamente o modo em que o pipeline tinha ficado preso.
+            continuo = bool(ordem.get("continuo", remoto["continuo"]))
+            if continuo != remoto["continuo"]:
+                # Trocou de modo no meio: o que estava acumulado pertence ao
+                # modo antigo e nao vale mais.
+                remoto["continuo"] = continuo
+                remoto["capturando"] = False
+                remoto["trechos"] = []
+                remoto["sobra"] = np.zeros(0, dtype=np.int16)
+                if continuo:
+                    _garantir_detector()
 
             bloco = np.frombuffer(bruto, dtype="<i2")
             if remoto["continuo"]:

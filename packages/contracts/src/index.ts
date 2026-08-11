@@ -545,7 +545,24 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
    * Vem em pedaços, e não numa mensagem só, para o pipeline poder acender o
    * indicador de escuta enquanto o usuário ainda fala.
    */
-  z.object({ tipo: z.literal('ouvir.trecho'), pcm: z.string() }),
+  z.object({
+    tipo: z.literal('ouvir.trecho'),
+    pcm: z.string(),
+    /**
+     * O modo de escuta, **repetido em cada pedaço**.
+     *
+     * Redundante de propósito. Antes ele era combinado uma vez, no
+     * `ouvir.abrir`, e vivia só do lado do pipeline — bastava o socket cair e
+     * voltar para os dois lados discordarem sem nada que os reconciliasse: o
+     * navegador continuava mandando áudio contínuo, o pipeline continuava
+     * achando que era o botão, e o "ei jarvis" parava de existir até alguém
+     * recarregar a página. Foi exatamente o que aconteceu no uso.
+     *
+     * Um booleano por pedaço custa nada e torna o estado impossível de
+     * dessincronizar: cada quadro reafirma o que ele é.
+     */
+    continuo: z.boolean(),
+  }),
   /**
    * Abre a escuta, dizendo de que jeito.
    *
