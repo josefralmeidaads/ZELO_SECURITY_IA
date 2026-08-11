@@ -27,6 +27,7 @@ import {
   LinhaDoTempo,
   Mostrador,
   PilulaDeAtividade,
+  Teleporte,
   brasasDoEstado,
   cn,
   rotuloDoEstado,
@@ -53,9 +54,36 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'memoria', rotulo: 'memória', atalho: '6' },
   ]
 
+const CHAVE_DA_MOLDURA = 'iron:moldura'
+
 export function App(): React.JSX.Element {
   const painel = usePainel()
   const diagnostico = painel.diagnostico
+
+  /**
+   * Se a moldura de instrumentos aparece.
+   *
+   * Lido do `localStorage` no inicializador do `useState`, e não num efeito:
+   * num efeito, o primeiro quadro mostraria a moldura para quem a desligou, e
+   * ela sumiria em seguida — um pisco a cada carregamento.
+   */
+  const [molduraLocal, setMolduraLocal] = useState<{
+    visivel: boolean
+    em: number
+  }>(() => ({
+    visivel: localStorage.getItem(CHAVE_DA_MOLDURA) !== 'oculta',
+    em: 0,
+  }))
+
+  const alternarMoldura = useCallback(() => {
+    setMolduraLocal((atual) => {
+      localStorage.setItem(
+        CHAVE_DA_MOLDURA,
+        atual.visivel ? 'oculta' : 'visivel',
+      )
+      return { visivel: !atual.visivel, em: Date.now() }
+    })
+  }, [])
   /**
    * O último pedido feito **aqui** — clique ou tecla. Fechar também é pedido,
    * com nome vazio: é o que permite comparar com o pedido falado por instante
@@ -70,7 +98,6 @@ export function App(): React.JSX.Element {
   // `falando` entram quando o pipeline os reportar — o mapa já os aceita, em
   // vez de nascer com um `else` que engole o caso novo.
   const estado: EstadoDoReator = painel.escuta
-  const emConversa = estado !== 'parado'
 
   const abrirCamada = useCallback((nome: NomeDeCamada) => {
     setLocal({ nome, em: Date.now() })
@@ -89,6 +116,19 @@ export function App(): React.JSX.Element {
    * abriu, o efeito reage ao mesmo pedido de novo, e ela reabre sozinha.
    */
   const porVoz = painel.painelPedido
+
+  /**
+   * A moldura obedece ao pedido mais recente — botão ou voz.
+   *
+   * Mesmo desenho da camada: comparar instantes em vez de sincronizar dois
+   * estados por efeito. Sem isso, esconder pela voz e mostrar pelo botão
+   * brigariam, e o último a renderizar ganharia.
+   */
+  const interfacePorVoz = painel.interfacePedida
+  const comMoldura =
+    interfacePorVoz !== undefined && interfacePorVoz.em > molduraLocal.em
+      ? interfacePorVoz.mostrar
+      : molduraLocal.visivel
   const camada: NomeDeCamada | undefined =
     porVoz !== undefined && porVoz.em > local.em
       ? CAMADAS.find((item) => item.id === porVoz.nome)?.id
@@ -152,7 +192,11 @@ export function App(): React.JSX.Element {
         />
       )}
 
-      <Cabecalho painel={painel} />
+      <Cabecalho
+        painel={painel}
+        comMoldura={comMoldura}
+        aoAlternarMoldura={alternarMoldura}
+      />
 
       {painel.erro !== undefined && (
         <p className="relative border-b border-state-error/40 bg-state-error/10 px-5 py-2 text-xs text-state-error">
@@ -162,10 +206,12 @@ export function App(): React.JSX.Element {
       )}
 
       {/* O Core no centro, a moldura de instrumentos nas laterais.
-          Ela **recolhe durante a conversa**: HUD denso é para observar, e a
-          hora de conversar pede a tela limpa. */}
+          Ela **só some quando o usuário manda** — por botão ou por voz. Some
+          sozinha durante a conversa era ideia minha, e estava errada: o
+          momento em que os instrumentos mais interessam é justamente aquele em
+          que ele está trabalhando. */}
       <main className="xl:grid-cols-[220px_minmax(0,1fr)_220px] relative grid flex-1 grid-cols-1 items-center gap-4 p-4">
-        <Moldura lado="esquerda" recolhida={emConversa} painel={painel} />
+        <Moldura lado="esquerda" recolhida={!comMoldura} painel={painel} />
 
         <div className="flex flex-col items-center justify-center gap-5">
           <div className="relative flex aspect-square w-full max-w-[min(70vh,700px)] items-center justify-center">
@@ -215,7 +261,7 @@ export function App(): React.JSX.Element {
           <BarraOrbital nos={nos} aoAbrir={abrir} className="xl:hidden" />
         </div>
 
-        <Moldura lado="direita" recolhida={emConversa} painel={painel} />
+        <Moldura lado="direita" recolhida={!comMoldura} painel={painel} />
       </main>
 
       <Camada
@@ -328,8 +374,12 @@ export function App(): React.JSX.Element {
 
 function Cabecalho({
   painel,
+  comMoldura,
+  aoAlternarMoldura,
 }: {
   painel: ReturnType<typeof usePainel>
+  comMoldura: boolean
+  aoAlternarMoldura: () => void
 }): React.JSX.Element {
   return (
     <header className="backdrop-blur-md relative z-20 flex items-center gap-5 border-b border-border bg-background/50 px-5 py-3">
@@ -341,6 +391,27 @@ function Cabecalho({
       </span>
 
       <div className="ml-auto flex items-center gap-4">
+        {/* Deixar só o Core. A moldura é informação útil, mas há momentos em
+            que se quer olhar o objeto e mais nada. */}
+        <button
+          type="button"
+          onClick={aoAlternarMoldura}
+          aria-pressed={comMoldura}
+          title={
+            comMoldura
+              ? 'Esconder os instrumentos e deixar só o Core'
+              : 'Mostrar os instrumentos'
+          }
+          className={cn(
+            'rotulo-hud xl:block hidden cursor-pointer border px-2.5 py-1.5 transition-colors duration-150',
+            comMoldura
+              ? 'border-accent-dim text-accent hover:border-accent'
+              : 'border-border text-muted-foreground hover:border-border-strong',
+          )}
+        >
+          instrumentos
+        </button>
+
         <span
           className="rotulo-hud flex items-center gap-2"
           title={painel.conectado ? 'WebSocket ligado' : 'sem conexão'}
@@ -412,123 +483,117 @@ function Moldura({
   const latencias = diagnostico?.medianasMs ?? []
 
   return (
-    <aside
-      className={cn(
-        'ease-out xl:flex hidden flex-col gap-3 transition-all duration-500',
-        recolhida
-          ? 'pointer-events-none translate-y-2 opacity-0'
-          : 'translate-y-0 opacity-100',
-      )}
-      aria-hidden={recolhida}
-    >
-      {lado === 'esquerda' ? (
-        <>
-          <Instrumento rotulo="voz">
-            <FormaDeOnda
-              amostras={painel.ondas}
-              ativo={painel.escuta !== 'parado'}
-            />
-          </Instrumento>
+    <Teleporte visivel={!recolhida} className="xl:block hidden">
+      <div className="flex flex-col gap-3">
+        {lado === 'esquerda' ? (
+          <>
+            <Instrumento rotulo="voz">
+              <FormaDeOnda
+                amostras={painel.ondas}
+                ativo={painel.escuta !== 'parado'}
+              />
+            </Instrumento>
 
-          <Instrumento rotulo="confiança">
-            <Barra rotulo="transcrição" fracao={painel.confianca} />
-          </Instrumento>
+            <Instrumento rotulo="confiança">
+              <Barra rotulo="transcrição" fracao={painel.confianca} />
+            </Instrumento>
 
-          <Instrumento rotulo="latência">
-            {latencias.length === 0 ? (
-              <p className="rotulo-hud">sem medições</p>
-            ) : (
-              latencias
-                .slice(0, 4)
-                .map((etapa) => (
-                  <LinhaDeEstado
-                    key={etapa.nome}
-                    nome={etapa.nome}
-                    valor={`${String(etapa.duracaoMs)}ms`}
-                    estado={
-                      etapa.alvoMs !== undefined &&
-                      etapa.duracaoMs > etapa.alvoMs
-                        ? 'aviso'
-                        : 'ok'
-                    }
-                  />
-                ))
-            )}
-          </Instrumento>
+            <Instrumento rotulo="latência">
+              {latencias.length === 0 ? (
+                <p className="rotulo-hud">sem medições</p>
+              ) : (
+                latencias
+                  .slice(0, 4)
+                  .map((etapa) => (
+                    <LinhaDeEstado
+                      key={etapa.nome}
+                      nome={etapa.nome}
+                      valor={`${String(etapa.duracaoMs)}ms`}
+                      estado={
+                        etapa.alvoMs !== undefined &&
+                        etapa.duracaoMs > etapa.alvoMs
+                          ? 'aviso'
+                          : 'ok'
+                      }
+                    />
+                  ))
+              )}
+            </Instrumento>
 
-          <Instrumento rotulo="máquina">
-            <div className="grid grid-cols-4 gap-1">
-              <Mostrador rotulo="cpu" valor={painel.maquina.cpu} />
-              <Mostrador rotulo="ram" valor={painel.maquina.ram} />
-              <Mostrador rotulo="gpu" valor={painel.maquina.gpu} />
-              <Mostrador rotulo="vram" valor={painel.maquina.vram} />
-            </div>
-          </Instrumento>
-        </>
-      ) : (
-        <>
-          <Instrumento rotulo="módulos">
-            <LinhaDeEstado
-              nome="wake word"
-              valor="hey_jarvis"
-              estado={painel.conectado ? 'ok' : 'ausente'}
-            />
-            <LinhaDeEstado
-              nome="voz"
-              valor={diagnostico?.voz.ativa ?? '—'}
-              estado={diagnostico?.voz.ativa === undefined ? 'ausente' : 'ok'}
-            />
-            <LinhaDeEstado
-              nome="modelo"
-              valor={diagnostico?.modeloLocal ?? '—'}
-              estado={diagnostico === undefined ? 'ausente' : 'ok'}
-            />
-            <LinhaDeEstado
-              nome="nuvem"
-              valor={
-                diagnostico === undefined
-                  ? '—'
-                  : diagnostico.nuvemHabilitada
-                    ? 'ligada'
-                    : 'desligada'
-              }
-              estado={diagnostico?.nuvemHabilitada === true ? 'aviso' : 'ok'}
-            />
-          </Instrumento>
+            <Instrumento rotulo="máquina">
+              <div className="grid grid-cols-4 gap-1">
+                <Mostrador rotulo="cpu" valor={painel.maquina.cpu} />
+                <Mostrador rotulo="ram" valor={painel.maquina.ram} />
+                <Mostrador rotulo="gpu" valor={painel.maquina.gpu} />
+                <Mostrador rotulo="vram" valor={painel.maquina.vram} />
+              </div>
+            </Instrumento>
+          </>
+        ) : (
+          <>
+            <Instrumento rotulo="módulos">
+              <LinhaDeEstado
+                nome="wake word"
+                valor="hey_jarvis"
+                estado={painel.conectado ? 'ok' : 'ausente'}
+              />
+              <LinhaDeEstado
+                nome="voz"
+                valor={diagnostico?.voz.ativa ?? '—'}
+                estado={diagnostico?.voz.ativa === undefined ? 'ausente' : 'ok'}
+              />
+              <LinhaDeEstado
+                nome="modelo"
+                valor={diagnostico?.modeloLocal ?? '—'}
+                estado={diagnostico === undefined ? 'ausente' : 'ok'}
+              />
+              <LinhaDeEstado
+                nome="nuvem"
+                valor={
+                  diagnostico === undefined
+                    ? '—'
+                    : diagnostico.nuvemHabilitada
+                      ? 'ligada'
+                      : 'desligada'
+                }
+                estado={diagnostico?.nuvemHabilitada === true ? 'aviso' : 'ok'}
+              />
+            </Instrumento>
 
-          <Instrumento rotulo="interações">
-            <p className="text-xl text-accent" data-numerico>
-              {diagnostico?.interacoes ?? 0}
-            </p>
-            <Barra
-              rotulo="com fato pessoal"
-              fracao={diagnostico?.taxaComFatoPessoal}
-            />
-          </Instrumento>
+            <Instrumento rotulo="interações">
+              <p className="text-xl text-accent" data-numerico>
+                {diagnostico?.interacoes ?? 0}
+              </p>
+              <Barra
+                rotulo="com fato pessoal"
+                fracao={diagnostico?.taxaComFatoPessoal}
+              />
+            </Instrumento>
 
-          <Instrumento rotulo="orçamento">
-            <Barra
-              rotulo="total"
-              fracao={undefined}
-              texto={`${String(diagnostico?.orcamentoTotalMs ?? 0)}ms`}
-            />
-            <p className="rotulo-hud mt-1">alvo de D6</p>
-          </Instrumento>
+            <Instrumento rotulo="orçamento">
+              <Barra
+                rotulo="total"
+                fracao={undefined}
+                texto={`${String(diagnostico?.orcamentoTotalMs ?? 0)}ms`}
+              />
+              <p className="rotulo-hud mt-1">alvo de D6</p>
+            </Instrumento>
 
-          <Instrumento rotulo="conexão">
-            <LinhaDeEstado
-              nome="orquestrador"
-              valor={painel.conectado ? 'ao vivo' : 'offline'}
-              estado={painel.conectado ? 'ok' : 'ausente'}
-            />
-            <LinhaDeEstado
-              nome="autorização"
-              valor={diagnostico?.apresentadorDeAutorizacao ?? '—'}
-              estado={diagnostico === undefined ? 'ausente' : 'ok'}
-            />
-          </Instrumento>
-        </>
-      )}
-    </aside>
+            <Instrumento rotulo="conexão">
+              <LinhaDeEstado
+                nome="orquestrador"
+                valor={painel.conectado ? 'ao vivo' : 'offline'}
+                estado={painel.conectado ? 'ok' : 'ausente'}
+              />
+              <LinhaDeEstado
+                nome="autorização"
+                valor={diagnostico?.apresentadorDeAutorizacao ?? '—'}
+                estado={diagnostico === undefined ? 'ausente' : 'ok'}
+              />
+            </Instrumento>
+          </>
+        )}
+      </div>
+    </Teleporte>
   )
 }

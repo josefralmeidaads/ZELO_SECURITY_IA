@@ -12,6 +12,7 @@ export {
   Mostrador,
 } from './hud/instrumentos.js'
 export { Legenda, PilulaDeAtividade } from './hud/legenda.js'
+export { Teleporte } from './hud/teleporte.js'
 export {
   AnelOrbital,
   BarraOrbital,

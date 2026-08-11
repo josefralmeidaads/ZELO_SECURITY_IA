@@ -20,6 +20,7 @@ export type Intencao =
   | RotinaResolvida
   | FatoDitado
   | PainelPedido
+  | InterfacePedida
   | Conversa
 
 /**
@@ -58,6 +59,18 @@ export type NomeDePainel =
 export interface PainelPedido {
   readonly tipo: 'abrir_painel'
   readonly painel: NomeDePainel
+}
+
+/**
+ * "Esconda a interface" — deixar só o Core na tela, ou trazer tudo de volta.
+ *
+ * Separado de `abrir_painel` porque não é uma camada: é o estado da moldura de
+ * instrumentos, que fica ou não fica. Enfiar os dois na mesma intenção
+ * obrigaria o painel a distinguir "abrir" de "alternar" pelo nome do alvo.
+ */
+export interface InterfacePedida {
+  readonly tipo: 'interface'
+  readonly mostrar: boolean
 }
 
 /**

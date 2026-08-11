@@ -66,6 +66,16 @@ export interface EstadoDoPainel {
    * produz instantes diferentes, então a segunda vez reage.
    */
   readonly painelPedido: { nome: string; em: number } | undefined
+  /** "Esconda a interface", dito em voz alta. Mesmo esquema de instante. */
+  readonly interfacePedida: { mostrar: boolean; em: number } | undefined
+  /**
+   * Se o pipeline de voz deu sinal de vida.
+   *
+   * Não é o mesmo que `conectado`: aquele é o socket do painel com a API, e
+   * fica verde mesmo com o processo de voz desligado. Confundir os dois fazia
+   * o painel dizer que o wake word estava no ar quando não estava.
+   */
+  readonly pipelineVivo: boolean
   readonly erro: string | undefined
   readonly autorizacao: PedidoDeAutorizacao | undefined
   readonly responder: (concedida: boolean) => void
@@ -108,6 +118,10 @@ export function usePainel(): EstadoDoPainel {
   const [painelPedido, setPainelPedido] = useState<
     { nome: string; em: number } | undefined
   >()
+  const [interfacePedida, setInterfacePedida] = useState<
+    { mostrar: boolean; em: number } | undefined
+  >()
+  const [pipelineVivo, setPipelineVivo] = useState(false)
   const [confianca, setConfianca] = useState<number | undefined>()
   const [erro, setErro] = useState<string | undefined>()
   const [autorizacao, setAutorizacao] = useState<
@@ -176,6 +190,11 @@ export function usePainel(): EstadoDoPainel {
           return
         }
 
+        if (evento.tipo === 'interface') {
+          setInterfacePedida({ mostrar: evento.mostrar, em: Date.now() })
+          return
+        }
+
         if (evento.tipo === 'audio') {
           // A lista chega do pipeline, não de uma consulta daqui: quem fala
           // com o PortAudio é ele, e duas leituras do sistema divergiriam
@@ -193,6 +212,9 @@ export function usePainel(): EstadoDoPainel {
         }
 
         const pipeline = evento.evento
+        // Qualquer relato do pipeline prova que ele está de pé.
+        setPipelineVivo(true)
+
         if (pipeline.tipo === 'ouvindo') {
           setEscuta('ouvindo')
           setConfianca(pipeline.confianca)
@@ -301,6 +323,8 @@ export function usePainel(): EstadoDoPainel {
     ouviu,
     legenda,
     painelPedido,
+    interfacePedida,
+    pipelineVivo,
     audio,
     escolhaDeAudio,
     escolherDispositivo,

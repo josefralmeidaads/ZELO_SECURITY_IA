@@ -454,3 +454,32 @@ test('nome de painel sem verbo continua conversa', async () => {
   const desfecho = await processar('o histórico está grande hoje')
   assert.equal(desfecho.tipo, 'conversar')
 })
+
+// --- esconder e mostrar a interface ---
+
+test('"esconda a interface" resolve no domínio', async () => {
+  const desfecho = await processar('esconda a interface')
+
+  assert.equal(desfecho.tipo, 'responder')
+  assert.equal(desfecho.interacao.intencao?.tipo, 'interface')
+  assert.match(desfecho.texto, /Escondendo a interface/)
+})
+
+test('"mostre os instrumentos" traz a moldura de volta', async () => {
+  const desfecho = await processar('mostre os instrumentos')
+
+  assert.equal(desfecho.interacao.intencao?.tipo, 'interface')
+  assert.match(desfecho.tipo === 'responder' ? desfecho.texto : '', /de volta/)
+})
+
+test('a interface ganha do painel: "mostre os instrumentos" não abre camada', async () => {
+  // "mostre" é verbo de abrir painel também. Sem a ordem certa, isto cairia na
+  // busca de camada e não acharia nenhuma — virando conversa.
+  const desfecho = await processar('mostre os instrumentos')
+  assert.notEqual(desfecho.interacao.intencao?.tipo, 'abrir_painel')
+})
+
+test('falar da interface sem verbo continua conversa', async () => {
+  const desfecho = await processar('a interface está bonita')
+  assert.equal(desfecho.tipo, 'conversar')
+})

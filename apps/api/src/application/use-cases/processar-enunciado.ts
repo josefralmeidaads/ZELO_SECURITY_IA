@@ -113,6 +113,15 @@ export class ProcessarEnunciado {
       return { tipo: 'responder', texto, interacao }
     }
 
+    if (intencao.tipo === 'interface') {
+      const texto = intencao.mostrar
+        ? 'Interface de volta, senhor.'
+        : 'Escondendo a interface, senhor.'
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
     if (intencao.tipo !== 'comando') {
       const texto = frasear(intencao)
       interacao.registrarResposta(texto)

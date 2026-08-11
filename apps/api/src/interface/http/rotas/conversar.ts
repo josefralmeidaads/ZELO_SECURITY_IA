@@ -95,6 +95,9 @@ export function registrarRotaDeConversa(
         if (intencao?.tipo === 'abrir_painel') {
           hub.transmitir({ tipo: 'abrir', painel: intencao.painel })
         }
+        if (intencao?.tipo === 'interface') {
+          hub.transmitir({ tipo: 'interface', mostrar: intencao.mostrar })
+        }
 
         if (desfecho.tipo === 'responder') {
           // Resposta determinística: sai inteira, num pedaço só. O corte em

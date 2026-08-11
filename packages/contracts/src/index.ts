@@ -423,6 +423,8 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
   }),
   /** "Abra o histórico" — o domínio resolveu, o painel obedece. */
   z.object({ tipo: z.literal('abrir'), painel: z.string() }),
+  /** "Esconda a interface" — a moldura de instrumentos sai ou volta. */
+  z.object({ tipo: z.literal('interface'), mostrar: z.boolean() }),
 ])
 
 export type EventoDoPainel = z.infer<typeof EventoDoPainelSchema>

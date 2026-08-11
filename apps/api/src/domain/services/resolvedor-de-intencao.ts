@@ -10,6 +10,7 @@ import type { Enunciado } from '../value-objects/enunciado.js'
 import type {
   FatoDitado,
   Intencao,
+  InterfacePedida,
   NomeDePainel,
   PainelPedido,
   RotinaResolvida,
@@ -71,6 +72,36 @@ const VERBOS_DE_ABRIR: readonly string[] = [
   'exiba',
   'exibe',
   'exibir',
+]
+
+/**
+ * Como se manda esconder ou mostrar a moldura de instrumentos.
+ *
+ * "interface" e "instrumentos" ficam fora da lista de painéis de propósito:
+ * eles não abrem camada nenhuma, e sim ligam e desligam o que fica ao redor do
+ * Core.
+ */
+const ALVOS_DA_INTERFACE: readonly string[] = [
+  'interface',
+  'instrumentos',
+  'paineis',
+  'painel lateral',
+]
+
+const VERBOS_DE_ESCONDER: readonly string[] = [
+  'esconda',
+  'esconde',
+  'esconder',
+  'oculte',
+  'oculta',
+  'ocultar',
+  'some com',
+  'tire',
+  'tira',
+  'tirar',
+  'fecha',
+  'feche',
+  'fechar',
 ]
 
 const PAINEIS: readonly {
@@ -164,6 +195,11 @@ export class ResolvedorDeIntencao {
     // Antes de rotina pelo mesmo motivo do fato: gatilho de rotina casa por
     // trecho, e quem ensinou a frase "som" veria "mostre o som" acionar a
     // rotina em vez de abrir a camada de áudio.
+    // Antes do painel: "mostre os instrumentos" tem verbo de abrir, e sem
+    // esta ordem cairia na busca de camada e não acharia nada.
+    const interface_ = this.interfacePedida(texto)
+    if (interface_ !== undefined) return interface_
+
     const painel = this.painelPedido(texto)
     if (painel !== undefined) return painel
 
@@ -281,6 +317,26 @@ export class ResolvedorDeIntencao {
       }
     }
 
+    return undefined
+  }
+
+  /**
+   * "Esconda a interface" → deixar só o Core; "mostre" → trazer de volta.
+   *
+   * Exige verbo e alvo, como o painel: "a interface está boa" é conversa.
+   */
+  private interfacePedida(texto: string): InterfacePedida | undefined {
+    const falaDaInterface = ALVOS_DA_INTERFACE.some((alvo) =>
+      contemExpressao(texto, alvo),
+    )
+    if (!falaDaInterface) return undefined
+
+    if (VERBOS_DE_ESCONDER.some((verbo) => contemExpressao(texto, verbo))) {
+      return { tipo: 'interface', mostrar: false }
+    }
+    if (VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))) {
+      return { tipo: 'interface', mostrar: true }
+    }
     return undefined
   }
 
