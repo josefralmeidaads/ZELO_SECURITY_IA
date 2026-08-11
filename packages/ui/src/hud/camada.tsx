@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { cn } from '../cn.js'
+import { Teleporte } from './teleporte.js'
 
 /**
  * Uma camada sobreposta ao Core.
@@ -23,6 +24,11 @@ import { cn } from '../cn.js'
  * primeira renderização tocaria sozinha no carregamento da página — seis
  * camadas piscando de uma vez. Transição só corre quando o valor muda, então o
  * repouso é simplesmente invisível.
+ *
+ * **A materialização em partículas é a mesma da moldura** (`Teleporte`). Ela
+ * cuida do fade, do desfoque e da nuvem; a profundidade — vir de trás,
+ * inclinada, e endireitar ao chegar — fica com o painel. São perguntas
+ * diferentes: uma é "de onde vem", a outra é "como se materializa".
  *
  * `inert` é o que importa para acessibilidade: sem ele, uma camada invisível
  * continuaria no tab order e no leitor de tela, e o teclado cairia dentro de
@@ -69,7 +75,10 @@ export function Camada({
   return (
     <div
       className={cn(
-        'sm:p-8 fixed inset-0 z-40 flex items-start justify-center overflow-y-auto p-4',
+        'fixed inset-0 z-40 flex items-start justify-center overflow-y-auto p-4 sm:p-8',
+        // A perspectiva vive no pai: é ela que faz o filho girar em
+        // profundidade de verdade, em vez de só encolher.
+        '[perspective:1600px] [perspective-origin:50%_35%]',
         !aberta && 'pointer-events-none',
       )}
       role="dialog"
@@ -84,7 +93,7 @@ export function Camada({
         tabIndex={-1}
         onClick={aoFechar}
         className={cn(
-          'backdrop-blur-md absolute inset-0 cursor-default bg-background/75',
+          'absolute inset-0 cursor-default bg-background/75 backdrop-blur-md',
           'transition-opacity',
           aberta
             ? 'opacity-100 duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)]'
@@ -92,48 +101,76 @@ export function Camada({
         )}
       />
 
-      <div
+      {/* O teleporte cuida do fade, do desfoque e da nuvem de partículas; o
+          painel cuida da profundidade e do escâner. São perguntas diferentes:
+          uma é "como se materializa", a outra é "de onde vem". */}
+      <Teleporte
+        visivel={aberta}
         className={cn(
-          'relative my-auto w-full border border-border-strong bg-surface/95 shadow-[0_0_60px_-12px_rgb(229_56_59/0.35)]',
+          'my-auto w-full',
           largura === 'ampla' ? 'max-w-5xl' : 'max-w-2xl',
-          'transition-[opacity,transform,filter] [transform-style:preserve-3d]',
-          // Entrada desacelerando (`ease-out`) e saída a ~60% da duração
-          // (`exit-faster-than-enter`, da skill).
-          aberta
-            ? 'blur-0 opacity-100 duration-[300ms] ease-[cubic-bezier(0.16,1,0.3,1)]'
-            : 'opacity-0 blur-[6px] duration-[180ms] ease-[cubic-bezier(0.4,0,1,1)]',
         )}
-        style={{
-          // Vem de trás e de baixo, inclinada, e endireita ao chegar — o
-          // "surgir" que o Jose pediu. `translateZ` + `rotateX` juntos, porque
-          // só escalar dá zoom, não profundidade.
-          transform: aberta
-            ? 'translateZ(0) rotateX(0deg) translateY(0)'
-            : 'translateZ(-220px) rotateX(12deg) translateY(28px)',
-        }}
       >
-        <Cantoneiras />
+        <div
+          className={cn(
+            'relative w-full border border-border-strong bg-surface/95',
+            'shadow-[0_0_80px_-16px_rgb(229_56_59/0.45)]',
+            'transition-[transform,clip-path] [transform-style:preserve-3d]',
+            // Entrada desacelerando (`ease-out`) e saída a ~60% da duração
+            // (`exit-faster-than-enter`, da skill).
+            aberta
+              ? 'duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)]'
+              : 'duration-[200ms] ease-[cubic-bezier(0.4,0,1,1)]',
+          )}
+          style={{
+            // **O escâner.** A janela nasce como uma linha no meio e cresce em
+            // altura até virar painel — feito com `clip-path`, e não `scaleY`:
+            // escalar esticaria o texto junto, e o que se quer é o conteúdo já
+            // no tamanho certo sendo *revelado*.
+            clipPath: aberta ? 'inset(0% 0% 0% 0%)' : 'inset(49% 0% 49% 0%)',
+            transform: aberta
+              ? 'translateZ(0) rotateX(0deg)'
+              : 'translateZ(-260px) rotateX(14deg)',
+          }}
+        >
+          <Cantoneiras />
 
-        <header className="flex items-baseline gap-4 border-b border-border px-5 py-3">
-          <h2 className="rotulo-hud brilho-acento text-accent">{titulo}</h2>
-          <button
-            ref={fechar}
-            type="button"
-            onClick={aoFechar}
-            className="rotulo-hud ml-auto cursor-pointer border border-border-strong px-2.5 py-1 transition-colors duration-150 hover:border-vermelho hover:text-vermelho-claro"
-          >
-            fechar · esc
-          </button>
-        </header>
+          {/* A linha do escâner: desce uma vez, no momento em que abre.
+              Montada só com a camada aberta — é o que faz a animação
+              recomeçar a cada abertura, em vez de tocar uma vez na vida da
+              página. */}
+          {aberta && (
+            <span
+              aria-hidden="true"
+              className="anima-escanear pointer-events-none absolute inset-x-0 top-0 h-24"
+              style={{
+                background:
+                  'linear-gradient(to bottom, transparent, rgb(255 195 0 / 0.28), rgb(255 241 201 / 0.5), transparent)',
+              }}
+            />
+          )}
 
-        {descricao !== undefined && (
-          <p className="border-b border-border px-5 py-2 text-xs text-muted-foreground">
-            {descricao}
-          </p>
-        )}
+          <header className="flex items-baseline gap-4 border-b border-border px-5 py-3">
+            <h2 className="rotulo-hud brilho-acento text-accent">{titulo}</h2>
+            <button
+              ref={fechar}
+              type="button"
+              onClick={aoFechar}
+              className="rotulo-hud ml-auto cursor-pointer border border-border-strong px-2.5 py-1 transition-colors duration-150 hover:border-vermelho hover:text-vermelho-claro"
+            >
+              fechar · esc
+            </button>
+          </header>
 
-        <div className="max-h-[70dvh] overflow-y-auto p-5">{children}</div>
-      </div>
+          {descricao !== undefined && (
+            <p className="border-b border-border px-5 py-2 text-xs text-muted-foreground">
+              {descricao}
+            </p>
+          )}
+
+          <div className="max-h-[70dvh] overflow-y-auto p-5">{children}</div>
+        </div>
+      </Teleporte>
     </div>
   )
 }
