@@ -50,6 +50,7 @@ from .audio.vigia import (
     reinicializar_portaudio,
 )
 from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
+from .maquina import MonitorDaMaquina
 from .config import Config, PerfilDeVozInvalido, carregar
 from .metricas import CINZA, FIM, VERMELHO, Cronometro
 from .stt import ModeloDeSttIndisponivel, Transcritor, duracao_segundos
@@ -893,7 +894,11 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 print(cronometro.relatorio())
                 print()
 
-    with vigia:
+    # A máquina reporta de segundo em segundo, numa thread só dela: a leitura
+    # da GPU custa ~60ms, mais que o orçamento inteiro da primeira amostra.
+    with vigia, MonitorDaMaquina(
+        lambda medidas: cerebro.reportar(tipo="maquina", **medidas)
+    ):
         while True:
             try:
                 escutar(entrada, saida)

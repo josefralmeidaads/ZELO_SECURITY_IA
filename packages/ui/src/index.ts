@@ -4,6 +4,13 @@ export { cn } from './cn.js'
 export { DialogoDeAutorizacao } from './dialogo-de-autorizacao.js'
 export { AmbienteHud } from './hud/ambiente.js'
 export { Camada } from './hud/camada.js'
+export {
+  Barra,
+  FormaDeOnda,
+  Instrumento,
+  LinhaDeEstado,
+  Mostrador,
+} from './hud/instrumentos.js'
 export { Legenda, PilulaDeAtividade } from './hud/legenda.js'
 export {
   AnelOrbital,

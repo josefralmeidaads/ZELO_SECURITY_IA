@@ -21,6 +21,9 @@ import {
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
 const ESCUTA_EXPIRA_MS = 15_000
 
+/** Quantas amostras a forma de onda mostra. A ~7/s, cobre uns seis segundos. */
+const JANELA_DE_ONDA = 42
+
 export interface EstadoDoPainel {
   readonly conectado: boolean
   readonly interacoes: readonly Interacao[]
@@ -35,6 +38,21 @@ export interface EstadoDoPainel {
    * do Core reflete nesse instante.
    */
   readonly nivel: number
+  /**
+   * Os últimos níveis, para a forma de onda.
+   *
+   * Uma janela curta e de tamanho fixo: guardar o histórico inteiro faria a
+   * lista crescer sem fim numa aba que fica aberta o dia todo, para desenhar
+   * quarenta barras.
+   */
+  readonly ondas: readonly number[]
+  /** Quanto da máquina o agente está usando. Campo ausente = não medido. */
+  readonly maquina: {
+    cpu?: number
+    ram?: number
+    gpu?: number
+    vram?: number
+  }
   /** O que ele acabou de ouvir. Aparece antes de existir resposta. */
   readonly ouviu: string | undefined
   /** As frases da resposta, na ordem em que ele as diz. */
@@ -76,6 +94,15 @@ export function usePainel(): EstadoDoPainel {
   const [voz, setVoz] = useState<VozAtiva | undefined>()
   const [escuta, setEscuta] = useState<EstadoDoReator>('parado')
   const [nivel, setNivel] = useState(0)
+  const [ondas, setOndas] = useState<readonly number[]>(() =>
+    Array.from({ length: JANELA_DE_ONDA }, () => 0),
+  )
+  const [maquina, setMaquina] = useState<{
+    cpu?: number
+    ram?: number
+    gpu?: number
+    vram?: number
+  }>({})
   const [ouviu, setOuviu] = useState<string | undefined>()
   const [legenda, setLegenda] = useState<readonly string[]>([])
   const [painelPedido, setPainelPedido] = useState<
@@ -177,6 +204,17 @@ export function usePainel(): EstadoDoPainel {
           setNivel(0)
         } else if (pipeline.tipo === 'nivel') {
           setNivel(pipeline.valor)
+          setOndas((atuais) => [...atuais.slice(1), pipeline.valor])
+        } else if (pipeline.tipo === 'maquina') {
+          // Substitui em vez de mesclar: o pipeline manda a leitura inteira, e
+          // mesclar deixaria a GPU de uma máquina antiga presa na tela depois
+          // de trocar de hardware.
+          setMaquina({
+            ...(pipeline.cpu === undefined ? {} : { cpu: pipeline.cpu }),
+            ...(pipeline.ram === undefined ? {} : { ram: pipeline.ram }),
+            ...(pipeline.gpu === undefined ? {} : { gpu: pipeline.gpu }),
+            ...(pipeline.vram === undefined ? {} : { vram: pipeline.vram }),
+          })
         } else if (pipeline.tipo === 'transcrevendo') {
           setEscuta('transcrevendo')
           // Parou de captar: o anel desincha em vez de congelar no último
@@ -258,6 +296,8 @@ export function usePainel(): EstadoDoPainel {
     autorizacao,
     responder,
     nivel,
+    ondas,
+    maquina,
     ouviu,
     legenda,
     painelPedido,

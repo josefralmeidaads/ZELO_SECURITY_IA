@@ -11,18 +11,24 @@
  */
 import {
   AmbienteHud,
-  BadgeDeVoz,
-  BarraDeEtapas,
   AnelOrbital,
+  BadgeDeVoz,
+  Barra,
+  BarraDeEtapas,
   BarraOrbital,
   Camada,
+  Core,
   DialogoDeAutorizacao,
+  FormaDeOnda,
+  Instrumento,
   LeituraHud,
   Legenda,
+  LinhaDeEstado,
   LinhaDoTempo,
-  Core,
+  Mostrador,
   PilulaDeAtividade,
   brasasDoEstado,
+  cn,
   rotuloDoEstado,
   type EstadoDoReator,
   type NoOrbital,
@@ -64,6 +70,7 @@ export function App(): React.JSX.Element {
   // `falando` entram quando o pipeline os reportar — o mapa já os aceita, em
   // vez de nascer com um `else` que engole o caso novo.
   const estado: EstadoDoReator = painel.escuta
+  const emConversa = estado !== 'parado'
 
   const abrirCamada = useCallback((nome: NomeDeCamada) => {
     setLocal({ nome, em: Date.now() })
@@ -154,48 +161,61 @@ export function App(): React.JSX.Element {
         </p>
       )}
 
-      {/* O Core não divide a tela com ninguém. Ele é a tela. */}
-      <main className="relative flex flex-1 flex-col items-center justify-center gap-6 p-4">
-        <div className="relative flex aspect-square w-full max-w-[min(76vh,760px)] items-center justify-center">
-          {/* O anel exige contêiner quadrado e espaço para não colidir com o
-              Core; abaixo de `xl` ele vira a barra logo abaixo. */}
-          <AnelOrbital nos={nos} aoAbrir={abrir} className="xl:block hidden" />
-          <Core
-            estado={estado}
-            nivel={painel.nivel}
-            confianca={painel.confianca}
-            tamanho="min(60vh, 620px)"
-            className="anima-entrar"
-          />
-        </div>
+      {/* O Core no centro, a moldura de instrumentos nas laterais.
+          Ela **recolhe durante a conversa**: HUD denso é para observar, e a
+          hora de conversar pede a tela limpa. */}
+      <main className="xl:grid-cols-[220px_minmax(0,1fr)_220px] relative grid flex-1 grid-cols-1 items-center gap-4 p-4">
+        <Moldura lado="esquerda" recolhida={emConversa} painel={painel} />
 
-        {/* O rótulo fica FORA do círculo. Dentro, ele caía por cima do brilho
+        <div className="flex flex-col items-center justify-center gap-5">
+          <div className="relative flex aspect-square w-full max-w-[min(70vh,700px)] items-center justify-center">
+            {/* O anel exige contêiner quadrado e espaço para não colidir com o
+              Core; abaixo de `xl` ele vira a barra logo abaixo. */}
+            <AnelOrbital
+              nos={nos}
+              aoAbrir={abrir}
+              className="xl:block hidden"
+            />
+            <Core
+              estado={estado}
+              nivel={painel.nivel}
+              confianca={painel.confianca}
+              tamanho="min(60vh, 620px)"
+              className="anima-entrar"
+            />
+          </div>
+
+          {/* O rótulo fica FORA do círculo. Dentro, ele caía por cima do brilho
             do núcleo e ficava ilegível justamente no estado que mais importa
             ler — "escutando". */}
-        <div className="flex flex-col items-center gap-1">
-          <span
-            className="brilho-acento font-mono text-[clamp(13px,1.9vh,22px)] tracking-[0.3em] uppercase"
-            style={{ color: 'var(--color-accent)' }}
-            aria-live="polite"
-          >
-            {rotuloDoEstado(estado)}
-          </span>
-          {painel.confianca !== undefined && estado !== 'ouvindo' && (
-            <span className="text-2xs text-muted-foreground" data-numerico>
-              {(painel.confianca * 100).toFixed(0)}% de confiança na transcrição
+          <div className="flex flex-col items-center gap-1">
+            <span
+              className="brilho-acento font-mono text-[clamp(13px,1.9vh,22px)] tracking-[0.3em] uppercase"
+              style={{ color: 'var(--color-accent)' }}
+              aria-live="polite"
+            >
+              {rotuloDoEstado(estado)}
             </span>
+            {painel.confianca !== undefined && estado !== 'ouvindo' && (
+              <span className="text-2xs text-muted-foreground" data-numerico>
+                {(painel.confianca * 100).toFixed(0)}% de confiança na
+                transcrição
+              </span>
+            )}
+          </div>
+
+          <PilulaDeAtividade estado={estado} />
+
+          <Legenda ouviu={painel.ouviu} frases={painel.legenda} />
+
+          {painel.ouviu === undefined && painel.legenda.length === 0 && (
+            <UltimaFala interacoes={painel.interacoes} />
           )}
+
+          <BarraOrbital nos={nos} aoAbrir={abrir} className="xl:hidden" />
         </div>
 
-        <PilulaDeAtividade estado={estado} />
-
-        <Legenda ouviu={painel.ouviu} frases={painel.legenda} />
-
-        {painel.ouviu === undefined && painel.legenda.length === 0 && (
-          <UltimaFala interacoes={painel.interacoes} />
-        )}
-
-        <BarraOrbital nos={nos} aoAbrir={abrir} className="xl:hidden" />
+        <Moldura lado="direita" recolhida={emConversa} painel={painel} />
       </main>
 
       <Camada
@@ -369,5 +389,146 @@ function UltimaFala({
         {ultima.intencao ?? 'sem intenção'} · {ultima.resultado}
       </p>
     </div>
+  )
+}
+
+/**
+ * Uma coluna da moldura de instrumentos.
+ *
+ * Recolhe durante a conversa em vez de sumir: `visibility` e `opacity`
+ * preservam o espaço, então o Core não pula de posição quando ela sai. Um
+ * elemento central que salta a cada wake word seria pior que a moldura ficar.
+ */
+function Moldura({
+  lado,
+  recolhida,
+  painel,
+}: {
+  lado: 'esquerda' | 'direita'
+  recolhida: boolean
+  painel: ReturnType<typeof usePainel>
+}): React.JSX.Element {
+  const diagnostico = painel.diagnostico
+  const latencias = diagnostico?.medianasMs ?? []
+
+  return (
+    <aside
+      className={cn(
+        'ease-out xl:flex hidden flex-col gap-3 transition-all duration-500',
+        recolhida
+          ? 'pointer-events-none translate-y-2 opacity-0'
+          : 'translate-y-0 opacity-100',
+      )}
+      aria-hidden={recolhida}
+    >
+      {lado === 'esquerda' ? (
+        <>
+          <Instrumento rotulo="voz">
+            <FormaDeOnda
+              amostras={painel.ondas}
+              ativo={painel.escuta !== 'parado'}
+            />
+          </Instrumento>
+
+          <Instrumento rotulo="confiança">
+            <Barra rotulo="transcrição" fracao={painel.confianca} />
+          </Instrumento>
+
+          <Instrumento rotulo="latência">
+            {latencias.length === 0 ? (
+              <p className="rotulo-hud">sem medições</p>
+            ) : (
+              latencias
+                .slice(0, 4)
+                .map((etapa) => (
+                  <LinhaDeEstado
+                    key={etapa.nome}
+                    nome={etapa.nome}
+                    valor={`${String(etapa.duracaoMs)}ms`}
+                    estado={
+                      etapa.alvoMs !== undefined &&
+                      etapa.duracaoMs > etapa.alvoMs
+                        ? 'aviso'
+                        : 'ok'
+                    }
+                  />
+                ))
+            )}
+          </Instrumento>
+
+          <Instrumento rotulo="máquina">
+            <div className="grid grid-cols-4 gap-1">
+              <Mostrador rotulo="cpu" valor={painel.maquina.cpu} />
+              <Mostrador rotulo="ram" valor={painel.maquina.ram} />
+              <Mostrador rotulo="gpu" valor={painel.maquina.gpu} />
+              <Mostrador rotulo="vram" valor={painel.maquina.vram} />
+            </div>
+          </Instrumento>
+        </>
+      ) : (
+        <>
+          <Instrumento rotulo="módulos">
+            <LinhaDeEstado
+              nome="wake word"
+              valor="hey_jarvis"
+              estado={painel.conectado ? 'ok' : 'ausente'}
+            />
+            <LinhaDeEstado
+              nome="voz"
+              valor={diagnostico?.voz.ativa ?? '—'}
+              estado={diagnostico?.voz.ativa === undefined ? 'ausente' : 'ok'}
+            />
+            <LinhaDeEstado
+              nome="modelo"
+              valor={diagnostico?.modeloLocal ?? '—'}
+              estado={diagnostico === undefined ? 'ausente' : 'ok'}
+            />
+            <LinhaDeEstado
+              nome="nuvem"
+              valor={
+                diagnostico === undefined
+                  ? '—'
+                  : diagnostico.nuvemHabilitada
+                    ? 'ligada'
+                    : 'desligada'
+              }
+              estado={diagnostico?.nuvemHabilitada === true ? 'aviso' : 'ok'}
+            />
+          </Instrumento>
+
+          <Instrumento rotulo="interações">
+            <p className="text-xl text-accent" data-numerico>
+              {diagnostico?.interacoes ?? 0}
+            </p>
+            <Barra
+              rotulo="com fato pessoal"
+              fracao={diagnostico?.taxaComFatoPessoal}
+            />
+          </Instrumento>
+
+          <Instrumento rotulo="orçamento">
+            <Barra
+              rotulo="total"
+              fracao={undefined}
+              texto={`${String(diagnostico?.orcamentoTotalMs ?? 0)}ms`}
+            />
+            <p className="rotulo-hud mt-1">alvo de D6</p>
+          </Instrumento>
+
+          <Instrumento rotulo="conexão">
+            <LinhaDeEstado
+              nome="orquestrador"
+              valor={painel.conectado ? 'ao vivo' : 'offline'}
+              estado={painel.conectado ? 'ok' : 'ausente'}
+            />
+            <LinhaDeEstado
+              nome="autorização"
+              valor={diagnostico?.apresentadorDeAutorizacao ?? '—'}
+              estado={diagnostico === undefined ? 'ausente' : 'ok'}
+            />
+          </Instrumento>
+        </>
+      )}
+    </aside>
   )
 }

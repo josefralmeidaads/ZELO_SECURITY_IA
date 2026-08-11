@@ -44,3 +44,7 @@ httpx>=0.28.0
 # um aperto de mão TCP. Sem esta biblioteca o pipeline continua funcionando
 # pelo HTTP — ela otimiza o transporte, não habilita a função.
 websocket-client>=1.8.0
+
+# Uso de CPU e memoria para o painel. A GPU vem do `nvidia-smi`, que acompanha
+# o driver — `pynvml` seria dependencia por elegancia para ler dois numeros.
+psutil>=6.0.0

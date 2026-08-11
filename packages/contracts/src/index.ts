@@ -258,6 +258,24 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
    * doze requisições por segundo para mover alguns pixels.
    */
   z.object({ tipo: z.literal('nivel'), valor: z.number().min(0).max(1) }),
+  /**
+   * Quanto da máquina o agente está usando, em porcentagem.
+   *
+   * Um agente que roda o modelo localmente tem uma pergunta que a nuvem não
+   * tem: "ele está pesado?". CPU no talo ou VRAM cheia explicam uma resposta
+   * lenta antes de o usuário perceber a lentidão.
+   *
+   * **Todos opcionais.** Máquina sem NVIDIA não tem `gpu`, e campo ausente
+   * vira "—" no painel. Zero seria uma medição, e uma medição falsa é pior que
+   * a ausência dela.
+   */
+  z.object({
+    tipo: z.literal('maquina'),
+    cpu: z.number().min(0).max(100).optional(),
+    ram: z.number().min(0).max(100).optional(),
+    gpu: z.number().min(0).max(100).optional(),
+    vram: z.number().min(0).max(100).optional(),
+  }),
   z.object({ tipo: z.literal('pensando') }),
   /**
    * Uma frase da resposta, no momento em que é enfileirada para a voz.
