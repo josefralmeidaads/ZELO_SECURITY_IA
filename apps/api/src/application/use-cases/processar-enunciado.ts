@@ -1,7 +1,13 @@
 import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
-import type { ControladorDoComputador } from '../../domain/ports/controlador-do-computador.js'
+import {
+  ProgramaEsperandoSalvar,
+  type ControladorDoComputador,
+} from '../../domain/ports/controlador-do-computador.js'
+import { numeroPorExtenso } from '../../domain/services/conta-por-extenso.js'
+import { calcular } from '../../domain/services/interpretar-conta.js'
+import type { Aplicativo } from '../../domain/value-objects/aplicativo.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
 import {
   dataPorExtenso,
@@ -76,6 +82,15 @@ export interface DependenciasDeProcessamento {
  * torna a resposta verdadeira.
  */
 export class ProcessarEnunciado {
+  /**
+   * Onde o ditado está escrevendo agora, por sessão.
+   *
+   * Em memória e não no banco: ditar é estado de um momento, não fato sobre o
+   * usuário. Sobreviver a um reinício seria pior — o agente voltaria digitando
+   * numa janela que já não existe.
+   */
+  readonly #ditando = new Map<string, Aplicativo>()
+
   constructor(private readonly deps: DependenciasDeProcessamento) {}
 
   async executar(sessaoId: string, enunciado: Enunciado): Promise<Desfecho> {
@@ -103,6 +118,31 @@ export class ProcessarEnunciado {
     interacao.encerrarEtapa('resolucao')
     interacao.registrarIntencao(intencao)
 
+    // Ditando: o que não foi ordem vira texto digitado.
+    //
+    // A condição é `conversa`, e não "qualquer coisa": "pare de escrever" e
+    // "feche o bloco de notas" resolvem como intenção própria e continuam
+    // funcionando no meio do ditado. Sem isso o modo viraria uma armadilha da
+    // qual só se sai reiniciando o agente.
+    const escrevendoEm = this.#ditando.get(sessaoId)
+    if (escrevendoEm !== undefined && intencao.tipo === 'conversa') {
+      try {
+        await this.deps.computador?.digitar(escrevendoEm, `${enunciado.texto} `)
+      } catch {
+        this.#ditando.delete(sessaoId)
+        const texto = `Perdi o ${escrevendoEm.nome} de vista, senhor. Parei.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      // Silêncio de propósito: um "pronto, senhor" a cada frase ditada
+      // interromperia o ditado a cada frase. A tela mostra o que ele ouviu.
+      interacao.registrarResposta('')
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto: '', interacao }
+    }
+
     if (intencao.tipo === 'conversa') {
       // Não conclui: quem fecha é quem terminar de transmitir a resposta.
       return { tipo: 'conversar', interacao }
@@ -125,6 +165,53 @@ export class ProcessarEnunciado {
       return { tipo: 'responder', texto, interacao }
     }
 
+    if (intencao.tipo === 'ditado') {
+      if (!intencao.ligado) {
+        const parou = this.#ditando.delete(sessaoId)
+        const texto = parou
+          ? 'Parei de escrever, senhor.'
+          : 'Não estava escrevendo, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('sucesso')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      const alvo = intencao.aplicativo
+      if (alvo === undefined || this.deps.computador === undefined) {
+        const texto = 'Não sei em qual programa escrever, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      // Abre antes de ditar. Mandar teclas para uma janela que não existe
+      // erraria de alvo — e errar de alvo aqui é digitar num programa qualquer.
+      try {
+        await this.deps.computador.abrir(alvo)
+      } catch {
+        const texto = `Não consegui abrir ${alvo.nome}, senhor.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      this.#ditando.set(sessaoId, alvo)
+      const texto = `Pode falar, senhor. Escrevendo no ${alvo.nome}.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    if (intencao.tipo === 'conta') {
+      // A máquina sabe somar. Um modelo de 8B erra aritmética com toda a
+      // confiança, e conta errada dita com segurança é pior que "não sei".
+      const resultado = calcular(intencao)
+      const texto = `Dá ${numeroPorExtenso(resultado)}, senhor.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
     if (intencao.tipo === 'abrir_programa') {
       // Executa **antes** de responder, e a resposta conta o que aconteceu.
       //
@@ -133,16 +220,38 @@ export class ProcessarEnunciado {
       // frase só é dita depois de o processo existir, e quando não existe ele
       // admite.
       const nome = intencao.aplicativo.nome
+      const fechando = intencao.acao === 'fechar'
       try {
-        await this.deps.computador?.abrir(intencao.aplicativo)
-      } catch {
-        const texto = `Não consegui abrir ${nome}, senhor.`
+        if (fechando) {
+          await this.deps.computador?.fechar(intencao.aplicativo)
+          // Fechou a janela onde o ditado escrevia: o modo morre junto, senão
+          // a próxima frase iria para o vazio e o agente diria que escreveu.
+          if (
+            this.#ditando.get(sessaoId)?.chave === intencao.aplicativo.chave
+          ) {
+            this.#ditando.delete(sessaoId)
+          }
+        } else {
+          await this.deps.computador?.abrir(intencao.aplicativo)
+        }
+      } catch (erro) {
+        const texto =
+          erro instanceof ProgramaEsperandoSalvar
+            ? // Nem "fechando" nem "não consegui": o pedido chegou e a janela
+              // continua na tela esperando o usuário decidir. Dizer qualquer
+              // uma das outras duas coisas seria descrever outra tela.
+              `Pedi para fechar, senhor, mas o ${nome} está perguntando sobre o que não foi salvo.`
+            : fechando
+              ? `${nome} não estava aberto, senhor.`
+              : `Não consegui abrir ${nome}, senhor.`
         interacao.registrarResposta(texto)
         interacao.concluir('falha')
         return { tipo: 'responder', texto, interacao }
       }
 
-      const texto = `Abrindo ${nome}, senhor.`
+      const texto = fechando
+        ? `Fechando ${nome}, senhor.`
+        : `Abrindo ${nome}, senhor.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }

@@ -80,3 +80,77 @@ export function contemExpressao(texto: string, expressao: string): boolean {
   }
   return false
 }
+
+/**
+ * Distância de edição, com teto.
+ *
+ * Para no momento em que passa do limite em vez de calcular a matriz inteira:
+ * as comparações aqui são de duas ou três palavras curtas, e o que importa é a
+ * resposta binária "parecido o bastante?".
+ */
+function distancia(a: string, b: string, teto: number): number {
+  if (Math.abs(a.length - b.length) > teto) return teto + 1
+
+  let anterior = Array.from({ length: b.length + 1 }, (_, i) => i)
+
+  for (let i = 1; i <= a.length; i++) {
+    const atual = [i]
+    let menor = i
+    for (let j = 1; j <= b.length; j++) {
+      const custo = a[i - 1] === b[j - 1] ? 0 : 1
+      const valor = Math.min(
+        (atual[j - 1] ?? 0) + 1,
+        (anterior[j] ?? 0) + 1,
+        (anterior[j - 1] ?? 0) + custo,
+      )
+      atual.push(valor)
+      if (valor < menor) menor = valor
+    }
+    if (menor > teto) return teto + 1
+    anterior = atual
+  }
+
+  return anterior[b.length] ?? teto + 1
+}
+
+/** Palavras longas toleram um erro; curtas, nenhum. */
+function pareceA(dita: string, esperada: string): boolean {
+  if (dita === esperada) return true
+  // Abaixo de quatro letras, um erro já é outra palavra: "sal" e "sol", "de" e
+  // "do". Tolerar aí trocaria precisão por ruído.
+  if (esperada.length < 4) return false
+  return distancia(dita, esperada, 1) <= 1
+}
+
+/**
+ * Como `contemExpressao`, mas aguenta o que o reconhecimento de fala erra.
+ *
+ * Nasceu de três tentativas seguidas de abrir o bloco de notas que falharam por
+ * uma letra: o Whisper transcreveu "bloco de nota", "bloco de nodas" e "bloco
+ * de..." — e as três caíram em conversa, onde o modelo respondeu que tinha
+ * aberto. Exigir a grafia exata de uma palavra falada é exigir do STT uma
+ * precisão que ele não tem.
+ *
+ * A tolerância é de **uma letra por palavra longa**, e a sequência ainda
+ * precisa aparecer inteira e na ordem. Não é busca difusa: "bloco de notas" não
+ * casa com "blusa de linho".
+ */
+export function contemExpressaoParecida(
+  texto: string,
+  expressao: string,
+): boolean {
+  const alvo = palavras(expressao)
+  if (alvo.length === 0) return false
+
+  const fonte = palavras(texto)
+  for (let inicio = 0; inicio + alvo.length <= fonte.length; inicio++) {
+    if (
+      alvo.every((palavra, deslocamento) =>
+        pareceA(fonte[inicio + deslocamento] ?? '', palavra),
+      )
+    ) {
+      return true
+    }
+  }
+  return false
+}

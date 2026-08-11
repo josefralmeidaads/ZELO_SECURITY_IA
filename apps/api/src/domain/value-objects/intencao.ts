@@ -24,6 +24,8 @@ export type Intencao =
   | InterfacePedida
   | HoraPedida
   | ProgramaPedido
+  | ContaPedida
+  | DitadoPedido
   | Conversa
 
 /**
@@ -111,6 +113,50 @@ export interface HoraPedida {
 export interface ProgramaPedido {
   readonly tipo: 'abrir_programa'
   readonly aplicativo: Aplicativo
+  /**
+   * Abrir ou fechar.
+   *
+   * Os dois na mesma intenção porque o alvo e a permissão são os mesmos: quem
+   * pode abrir o bloco de notas pode fechá-lo. Separar em duas daria duas
+   * listas para manter em sincronia, e a segunda ficaria desatualizada.
+   */
+  readonly acao: 'abrir' | 'fechar'
+}
+
+/**
+ * "Quanto é doze vezes sete?" — e a conta é feita aqui, não pelo modelo.
+ *
+ * Mesmo raciocínio de `HoraPedida`, e pela mesma prova: um modelo de 8B erra
+ * aritmética com toda a confiança, e uma conta errada dita com segurança é
+ * pior que um "não sei". A máquina sabe somar; não há motivo para perguntar.
+ *
+ * O usuário pediu isto como "operações na calculadora". A calculadora abre
+ * quando ele pede — mas dirigir a interface dela para somar dois números
+ * seria mais frágil e mais lento que fazer a conta e dizer o resultado.
+ */
+export interface ContaPedida {
+  readonly tipo: 'conta'
+  readonly esquerda: number
+  readonly operador: '+' | '-' | '*' | '/'
+  readonly direita: number
+}
+
+/**
+ * "Escreva no bloco de notas" — e o que for dito vira texto digitado.
+ *
+ * Um **modo**, e não uma frase: ditar exige dizer várias, e repetir o gatilho
+ * a cada uma tornaria o ditado mais lento que escrever à mão. Enquanto está
+ * ligado, o que não for ordem de desligar vai para o teclado.
+ *
+ * Vale só para os aplicativos da lista de permissão, pelo mesmo motivo de
+ * D20: teclado sintético é entrada de código por voz, e a janela em foco pode
+ * não ser a que o usuário acha que é.
+ */
+export interface DitadoPedido {
+  readonly tipo: 'ditado'
+  readonly ligado: boolean
+  /** Onde escrever. Ausente quando o pedido é para parar. */
+  readonly aplicativo?: Aplicativo
 }
 
 /**

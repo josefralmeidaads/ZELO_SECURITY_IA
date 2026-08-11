@@ -8,7 +8,9 @@ import { Comodo } from '../value-objects/comodo.js'
 import type { Rotina } from '../entities/rotina.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
 import type { Aplicativo } from '../value-objects/aplicativo.js'
+import { interpretarConta } from './interpretar-conta.js'
 import type {
+  DitadoPedido,
   FatoDitado,
   HoraPedida,
   Intencao,
@@ -21,6 +23,7 @@ import type {
 } from '../value-objects/intencao.js'
 import {
   contemExpressao,
+  contemExpressaoParecida,
   depoisDaExpressao,
   palavras,
 } from '../value-objects/texto.js'
@@ -70,6 +73,11 @@ const VERBOS_DE_ABRIR: readonly string[] = [
   'abra',
   'abre',
   'abrir',
+  // "Abro" é primeira pessoa e ninguém manda assim — mas foi o que o Whisper
+  // transcreveu de um "abra" real. Só vira execução com nome de aplicativo
+  // junto, então o custo de aceitá-lo é zero e o de recusá-lo foi um pedido
+  // perdido.
+  'abro',
   'mostre',
   'mostra',
   'mostrar',
@@ -128,6 +136,41 @@ const PEDIDOS_DE_DATA: readonly string[] = [
  * com o navegador fora da lista iria para o LLM, e o LLM responderia "pronto,
  * abri" -- que e exatamente a mentira que originou a decisao.
  */
+const VERBOS_DE_FECHAR: readonly string[] = [
+  'feche',
+  'fecha',
+  'fechar',
+  'encerre',
+  'encerra',
+  'encerrar',
+]
+
+/** Como se liga e desliga o ditado. */
+const PEDIDOS_DE_DITADO: readonly string[] = [
+  'escreva no',
+  'escreve no',
+  'escrever no',
+  'digite no',
+  'digita no',
+  'digitar no',
+  'anote no',
+  'anota no',
+  'modo ditado',
+  'comece a escrever',
+  'comeca a escrever',
+]
+
+const FIM_DO_DITADO: readonly string[] = [
+  'pare de escrever',
+  'para de escrever',
+  'parar de escrever',
+  'pare de digitar',
+  'para de digitar',
+  'chega de escrever',
+  'fim do ditado',
+  'encerre o ditado',
+]
+
 const PALAVRAS_DE_PROGRAMA: readonly string[] = [
   'programa',
   'aplicativo',
@@ -282,8 +325,19 @@ export class ResolvedorDeIntencao {
     // Antes da interface e do painel: "abra o bloco de notas" tem verbo de
     // abrir, e sem esta ordem o pedido cairia na busca de camada, não acharia
     // nada, e seguiria para o LLM — que responderia que abriu.
+    // Ditado antes de programa: "escreva no bloco de notas" tem o nome de um
+    // aplicativo dentro, e sem esta ordem viraria pedido de abrir.
+    const ditado = this.ditadoPedido(texto, aplicativos)
+    if (ditado !== undefined) return ditado
+
     const programa = this.programaPedido(texto, aplicativos)
     if (programa !== undefined) return programa
+
+    // Conta depois de programa e antes de rotina: "menos" e "mais" aparecem em
+    // frase comum, e o interpretador só devolve algo quando acha número dos
+    // dois lados do operador.
+    const conta = interpretarConta(texto)
+    if (conta !== undefined) return conta
 
     const interface_ = this.interfacePedida(texto)
     if (interface_ !== undefined) return interface_
@@ -442,22 +496,33 @@ export class ResolvedorDeIntencao {
     texto: string,
     aplicativos: readonly Aplicativo[],
   ): ProgramaPedido | RespostaDeErro | undefined {
-    if (!VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))) {
-      return undefined
-    }
+    const fechar = VERBOS_DE_FECHAR.some((verbo) =>
+      contemExpressao(texto, verbo),
+    )
+    const abrir = VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))
+    if (!abrir && !fechar) return undefined
 
+    const acao = fechar ? 'fechar' : 'abrir'
+
+    // Tolerante aqui, e exato no resto do resolvedor.
+    //
+    // Três tentativas seguidas de abrir o bloco de notas falharam por uma
+    // letra: "bloco de nota", "bloco de nodas", "bloco de...". As três caíram
+    // em conversa, e o modelo respondeu que tinha aberto — a mentira que D20
+    // existe para impedir. Exigir grafia exata de palavra falada é exigir do
+    // STT uma precisão que ele não tem.
     const permitido = aplicativos.find((candidato) =>
-      contemExpressao(texto, candidato.chave),
+      contemExpressaoParecida(texto, candidato.chave),
     )
     if (permitido !== undefined) {
-      return { tipo: 'abrir_programa', aplicativo: permitido }
+      return { tipo: 'abrir_programa', aplicativo: permitido, acao }
     }
 
     // Soou como programa, e não está na lista. Recusar é a resposta certa, e
     // dizer o motivo é o que impede o usuário de repetir achando que não foi
     // ouvido.
     const soaComoPrograma = PALAVRAS_DE_PROGRAMA.some((palavra) =>
-      contemExpressao(texto, palavra),
+      contemExpressaoParecida(texto, palavra),
     )
     if (!soaComoPrograma) return undefined
 
@@ -468,8 +533,54 @@ export class ResolvedorDeIntencao {
         aplicativos.length === 0
           ? 'Não tenho permissão para abrir programas, senhor.'
           : `Não tenho permissão para abrir isso, senhor. Posso abrir ${listarNomes(
-              aplicativos.map((a) => a.nome),
+              // Sem repetir: cada apelido é uma entrada, e "posso abrir bloco
+              // de notas, bloco de notas ou bloco de notas" seria o resultado.
+              [...new Set(aplicativos.map((a) => a.nome))],
             )}.`,
+    }
+  }
+
+  /**
+   * "Escreva no bloco de notas" liga; "pare de escrever" desliga.
+   *
+   * Ligar exige nomear um aplicativo da lista — não há ditado "para onde
+   * estiver em foco". A janela em foco pode não ser a que o usuário imagina, e
+   * digitar num terminal o que ele achava que ia para um bloco de notas é a
+   * diferença entre uma anotação e um comando executado.
+   *
+   * Desligar não exige nada: quem está ditando precisa conseguir parar mesmo
+   * que o reconhecimento esteja ruim, e uma ordem de parar que falha por
+   * exigência de precisão é a pior de todas.
+   */
+  private ditadoPedido(
+    texto: string,
+    aplicativos: readonly Aplicativo[],
+  ): DitadoPedido | RespostaDeErro | undefined {
+    if (
+      FIM_DO_DITADO.some((pedido) => contemExpressaoParecida(texto, pedido))
+    ) {
+      return { tipo: 'ditado', ligado: false }
+    }
+
+    if (
+      !PEDIDOS_DE_DITADO.some((pedido) =>
+        contemExpressaoParecida(texto, pedido),
+      )
+    ) {
+      return undefined
+    }
+
+    const alvo = aplicativos.find((candidato) =>
+      contemExpressaoParecida(texto, candidato.chave),
+    )
+    if (alvo !== undefined) {
+      return { tipo: 'ditado', ligado: true, aplicativo: alvo }
+    }
+
+    return {
+      tipo: 'resposta_de_erro',
+      codigo: 'programa_nao_permitido',
+      mensagem: 'Não sei em qual programa escrever, senhor.',
     }
   }
 

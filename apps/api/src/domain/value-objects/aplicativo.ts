@@ -12,9 +12,16 @@ import { normalizar } from './texto.js'
  * carregar isso aqui inverteria a seta que o dependency-cruiser protege.
  */
 export interface Aplicativo {
-  /** Como o usuário chama: "bloco de notas", "calculadora". */
+  /** Como o **agente fala**: "bloco de notas", "calculadora". */
   readonly nome: string
-  /** O mesmo nome sem acento nem maiúscula, para casar com a fala. */
+  /**
+   * Como o agente **reconhece**, normalizado.
+   *
+   * Nem sempre é o `nome`: um apelido é a mesma coisa dita de outro jeito, e
+   * carrega o nome principal com a própria grafia como chave. Assim o
+   * resolvedor acha por "notepad" e a resposta sai "Abrindo bloco de notas" —
+   * o usuário ouve o nome que ele usa, não o que o sistema entendeu.
+   */
   readonly chave: string
 }
 
@@ -27,9 +34,9 @@ export class NomeDeAplicativoInvalido extends Error {
   }
 }
 
-export function aplicativo(nome: string): Aplicativo {
+export function aplicativo(nome: string, apelido?: string): Aplicativo {
   const limpo = nome.trim()
-  const chave = normalizar(limpo)
+  const chave = normalizar((apelido ?? nome).trim())
 
   // Duas letras é o piso: um nome de uma letra casaria com quase qualquer
   // frase, e a lista de permissão vira ruído se o casamento for frouxo.

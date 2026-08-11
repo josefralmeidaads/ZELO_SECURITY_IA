@@ -25,6 +25,34 @@ export interface ControladorDoComputador {
    * D20.
    */
   abrir(aplicativo: Aplicativo): Promise<void>
+
+  /** Fecha o que estiver aberto daquele aplicativo. Silencioso se não houver. */
+  fechar(aplicativo: Aplicativo): Promise<void>
+
+  /**
+   * Escreve texto dentro do aplicativo, como se digitado.
+   *
+   * Só nos da lista, e pelo mesmo motivo de `abrir`: teclado sintético é
+   * entrada de código por voz. A janela em foco pode não ser a que o usuário
+   * imagina, e digitar num terminal o que ele achava que ia para um bloco de
+   * notas é a diferença entre uma anotação e um comando executado.
+   */
+  digitar(aplicativo: Aplicativo, texto: string): Promise<void>
+}
+
+/**
+ * Pedi para fechar, e ele está perguntando sobre o que não foi salvo.
+ *
+ * Erro próprio porque a resposta falada é outra: "fechando" seria mentira — a
+ * janela continua na tela — e "não consegui" seria injusto, já que o pedido
+ * chegou e está esperando o usuário. A alternativa era fechar à força, e
+ * forçar apagaria o texto que ele acabou de ditar.
+ */
+export class ProgramaEsperandoSalvar extends Error {
+  constructor(nome: string) {
+    super(`${nome} está esperando o senhor decidir sobre o que não foi salvo.`)
+    this.name = 'ProgramaEsperandoSalvar'
+  }
 }
 
 export class ProgramaNaoAbriu extends Error {

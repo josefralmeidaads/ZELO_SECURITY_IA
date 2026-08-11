@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { aplicativo } from '../../domain/value-objects/aplicativo.js'
-import { ControladorDoComputadorPermitido } from './controlador-do-computador-permitido.js'
+import {
+  ControladorDoComputadorPermitido,
+  escaparParaTeclado,
+} from './controlador-do-computador-permitido.js'
 
 test('a lista sai da configuração, e só dela', () => {
   const controlador = new ControladorDoComputadorPermitido(
@@ -54,4 +57,25 @@ test('não abre o que não está na lista, nem forçado', async () => {
     () => controlador.abrir(aplicativo('gerenciador de tarefas')),
     /Não consegui abrir/,
   )
+})
+
+test('escapa o que o SendKeys trataria como tecla', () => {
+  // `%` cru vira Alt e `~` vira Enter. Sem escapar, ditar "50% de desconto"
+  // apertaria Alt no meio do texto — e Alt com letra abre menu. É a diferença
+  // entre escrever e acionar.
+  assert.equal(escaparParaTeclado('50% de desconto'), '50{%} de desconto')
+  assert.equal(escaparParaTeclado('a+b'), 'a{+}b')
+  assert.equal(escaparParaTeclado('(um) [dois]'), '{(}um{)} {[}dois{]}')
+  assert.equal(escaparParaTeclado('texto normal'), 'texto normal')
+})
+
+test('apelidos apontam para o mesmo programa e falam o nome principal', () => {
+  const controlador = new ControladorDoComputadorPermitido(
+    'bloco de notas|notepad|bloco=notepad.exe',
+  )
+  const nomes = new Set(controlador.permitidos().map((app) => app.nome))
+  const chaves = controlador.permitidos().map((app) => app.chave)
+
+  assert.deepEqual([...nomes], ['bloco de notas'])
+  assert.deepEqual(chaves, ['bloco de notas', 'notepad', 'bloco'])
 })
