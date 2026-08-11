@@ -60,7 +60,15 @@ export async function criarServidor(
       void resposta.header('access-control-allow-origin', origem)
       void resposta.header('vary', 'origin')
     }
-    void resposta.header('access-control-allow-headers', 'content-type')
+    // `authorization` precisa estar aqui, e a falta dele foi um defeito real:
+    // um cabeçalho fora da lista de "simples" faz o navegador mandar um
+    // preflight antes, e o preflight recusado vira "Failed to fetch" — sem
+    // nenhuma menção a CORS. O WebSocket seguia funcionando porque não tem
+    // preflight, e a assimetria escondia a causa.
+    void resposta.header(
+      'access-control-allow-headers',
+      'content-type,authorization',
+    )
     // DELETE precisa estar aqui: o navegador manda um preflight antes dele, e
     // um método não anunciado é bloqueado **antes** de a requisição sair. O
     // sintoma não é um erro de servidor, é botão que não faz nada — foi o que

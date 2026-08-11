@@ -312,6 +312,32 @@ test('o preflight anuncia DELETE, senão apagar e esquecer não saem do navegado
   await servidor.close()
 })
 
+test('o preflight autoriza `authorization`, senão toda chamada com token falha', async () => {
+  const servidor = await servidorCom(new ConversadorFalso(['ok']))
+
+  // Cabeçalho fora da lista de "simples" faz o navegador mandar este OPTIONS
+  // antes. Recusado, ele vira "Failed to fetch" sem mencionar CORS — e o
+  // WebSocket continua funcionando, porque não tem preflight. Foi essa
+  // assimetria que escondeu a causa por uma rodada inteira.
+  const preflight = await servidor.inject({
+    method: 'OPTIONS',
+    url: '/diagnostico',
+    headers: {
+      origin: 'http://127.0.0.1:5173',
+      'access-control-request-method': 'GET',
+      'access-control-request-headers': 'authorization',
+    },
+  })
+
+  assert.equal(preflight.statusCode, 204)
+  assert.match(
+    String(preflight.headers['access-control-allow-headers']),
+    /authorization/,
+  )
+
+  await servidor.close()
+})
+
 test('texto vazio é recusado antes de chegar ao LLM', async () => {
   const servidor = await servidorCom(new ConversadorFalso(['nunca']))
 
