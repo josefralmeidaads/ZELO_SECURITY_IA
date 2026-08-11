@@ -16,6 +16,7 @@ import {
   Barra,
   BarraDeEtapas,
   BarraOrbital,
+  BotaoDeFalar,
   BotoesDaLigacao,
   Camada,
   Core,
@@ -273,6 +274,17 @@ export function App(): React.JSX.Element {
             nivel={painel.nivel}
             aoCalar={painel.calar}
           />
+
+          {/* Falar pelo navegador. Só existe onde há microfone: no celular
+              aberto por IP na LAN não há contexto seguro, e um botão que não
+              pode funcionar é pior que botão nenhum. */}
+          {painel.podeFalar && estado !== 'falando' && (
+            <BotaoDeFalar
+              falando={painel.falando}
+              nivel={painel.nivel}
+              aoAlternar={painel.alternarMicrofone}
+            />
+          )}
 
           <Legenda ouviu={painel.ouviu} frases={painel.legenda} />
 

@@ -4,6 +4,7 @@ export { cn } from './cn.js'
 export { DialogoDeAutorizacao } from './dialogo-de-autorizacao.js'
 export { AmbienteHud } from './hud/ambiente.js'
 export { Camada } from './hud/camada.js'
+export { BotaoDeFalar } from './hud/falar.js'
 export {
   Barra,
   FormaDeOnda,

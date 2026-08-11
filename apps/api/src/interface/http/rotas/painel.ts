@@ -126,14 +126,18 @@ export function registrarRotasDoPainel(
    */
   const pipelines = new Set<SocketDeComandos>()
 
-  function mandarAoPipeline(ordem: { tipo: string }): void {
+  /** Devolve a quantos pipelines a ordem chegou. Zero é resposta legítima. */
+  function mandarAoPipeline(ordem: Record<string, unknown>): number {
+    let entregues = 0
     for (const socket of pipelines) {
       try {
         socket.send(JSON.stringify(ordem))
+        entregues += 1
       } catch {
         // Socket morrendo. O `close` tira do conjunto.
       }
     }
+    return entregues
   }
 
   function escolha(): EscolhaDeAudio {
@@ -348,6 +352,31 @@ export function registrarRotasDoPainel(
           preferencias.gravar(CHAVE_ENTRADA, nova.entrada)
         if (nova.saida !== null) preferencias.gravar(CHAVE_SAIDA, nova.saida)
         hub.transmitir({ tipo: 'audio', audio, escolha: escolha() })
+        return
+      }
+
+      case 'ouvir.trecho':
+      case 'ouvir.fim': {
+        // A API não transcreve: ela repassa. O faster-whisper vive no
+        // processo Python e já está carregado na GPU — um segundo modelo aqui
+        // custaria VRAM e divergiria do primeiro na primeira atualização.
+        const ordem =
+          comando.tipo === 'ouvir.trecho'
+            ? { tipo: 'ouvir.trecho', pcm: comando.pcm }
+            : { tipo: 'ouvir.fim' }
+
+        if (mandarAoPipeline(ordem) === 0) {
+          // Falar ao microfone e não receber nada é o pior desfecho possível:
+          // sem este aviso o usuário conclui que o microfone não funciona,
+          // quando o que falta é o pipeline de voz no ar.
+          responder(socket, {
+            tipo: 'falha',
+            acao: comando.tipo,
+            mensagem:
+              'O pipeline de voz não está no ar — sem ele não há como ' +
+              'transcrever. Suba com `pnpm dev`.',
+          })
+        }
         return
       }
 

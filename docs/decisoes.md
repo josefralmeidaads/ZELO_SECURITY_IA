@@ -332,6 +332,26 @@ O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` po
 
 ---
 
+## D25 — O celular é um microfone, não um segundo agente
+
+**Contexto.** O painel abre no celular pelo Tailscale, em HTTPS. O Jose pediu para chamar o Jarvis por ali também. O aparelho tem microfone; o que ele não tem é palavra de ativação.
+
+**Decisão.** O navegador captura por **botão** — aperta, fala, aperta de novo — e manda PCM 16 bits mono 16kHz em base64 pelo socket que já existe. A API **não transcreve**: repassa ao pipeline de voz pelo canal de comandos, e o `faster-whisper` que já está quente na GPU faz o resto. A resposta segue o caminho de sempre.
+
+**Por quê.**
+
+- **Nada de wake word no navegador.** Seria um segundo modelo, no aparelho de bateria menor, transmitindo áudio por uma VPN o dia inteiro para escutar silêncio. O dedo custa um toque e resolve.
+- **Nada de segundo Whisper na API.** Um modelo dentro do Node custaria VRAM ao lado do que já está carregado, e os dois divergiriam na primeira atualização. Uma transcrição só, um comportamento só.
+- **Base64 e não quadro binário.** Todo o canal do painel é validado por zod antes de virar comando; um quadro binário passaria por fora dessa porta. O custo é 33% sobre 32KB/s — 43KB/s medidos, irrelevante no túnel.
+- **A volta remota roda na thread do laço do microfone**, não na que recebe o comando. O sintetizador e o alto-falante são de dono único; duas threads enfileirando ao mesmo tempo intercalariam duas respostas no mesmo alto-falante. O laço busca o áudio pendente entre dois quadros — 80ms no pior caso.
+- **`AudioWorklet`, não `ScriptProcessorNode`.** O lint recusa o obsoleto, e com razão. O módulo vai por blob URL porque o Vite não serve um `.js` solto do `src`.
+
+**Limite conhecido, e é o principal.** A resposta sai pelo **alto-falante da máquina**, não pelo do celular. Para uso na mesma casa isso é o esperado — o agente é da casa. De outro cômodo, você vê a resposta escrita e não a ouve. Devolver o áudio sintetizado pelo socket é construção separada, e cabe na fase 9 (satélites de áudio), que é exatamente esse problema.
+
+**Muda.** `ouvir.trecho` e `ouvir.fim` no `ComandoDoPainelSchema`; `mandarAoPipeline` passa a devolver quantos pipelines alcançou, para o painel saber quando não há ninguém para transcrever; `_turno_remoto` em `voice/principal.py`; `apps/web/src/microfone.ts` e `BotaoDeFalar` no design system.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

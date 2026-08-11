@@ -493,6 +493,26 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
     interacaoId: z.string(),
     concedida: z.boolean(),
   }),
+  /**
+   * Um pedaço do microfone do navegador, em PCM 16 bits mono 16kHz, base64.
+   *
+   * Existe porque o celular não roda o openWakeWord: o painel aberto no
+   * telefone tem microfone e não tem palavra de ativação, então quem abre a
+   * captura é o dedo no botão. O áudio vai para o pipeline de voz e é
+   * transcrito pelo mesmo faster-whisper que já está quente na GPU — um
+   * segundo modelo dentro da API custaria VRAM e divergiria do primeiro na
+   * primeira atualização.
+   *
+   * **Base64 e não quadro binário** porque todo o canal é validado por zod
+   * antes de virar comando, e um quadro binário passaria por fora dessa
+   * porta. O custo é 33% de volume num tráfego de 32KB/s.
+   *
+   * Vem em pedaços, e não numa mensagem só, para o pipeline poder acender o
+   * indicador de escuta enquanto o usuário ainda fala.
+   */
+  z.object({ tipo: z.literal('ouvir.trecho'), pcm: z.string() }),
+  /** O dedo saiu do botão: transcreva o que chegou e responda. */
+  z.object({ tipo: z.literal('ouvir.fim') }),
 ])
 
 export type ComandoDoPainel = z.infer<typeof ComandoDoPainelSchema>

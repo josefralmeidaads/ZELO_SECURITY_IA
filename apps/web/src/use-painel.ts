@@ -13,6 +13,7 @@ import type { EstadoDoReator } from '@iron/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ligar, type Ligacao } from './api.js'
+import { capturar, microfoneDisponivel, type Captura } from './microfone.js'
 
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
 const ESCUTA_EXPIRA_MS = 15_000
@@ -78,6 +79,18 @@ export interface EstadoDoPainel {
   readonly esquecerRotina: (id: string) => void
   /** O botão vermelho: cala o agente no meio da resposta. */
   readonly calar: () => void
+
+  /**
+   * Se dá para falar com ele por este navegador.
+   *
+   * `false` no celular aberto por IP na LAN: sem contexto seguro não há
+   * microfone. O botão não aparece em vez de aparecer e falhar no toque.
+   */
+  readonly podeFalar: boolean
+  /** O microfone do navegador está aberto agora. */
+  readonly falando: boolean
+  /** Abre o microfone, ou fecha se já estiver aberto. */
+  readonly alternarMicrofone: () => void
 }
 
 /**
@@ -127,6 +140,12 @@ export function usePainel(): EstadoDoPainel {
   >()
   const [fatos, setFatos] = useState<readonly FatoPessoal[]>([])
   const [rotinas, setRotinas] = useState<readonly Rotina[]>([])
+  const [falando, setFalando] = useState(false)
+
+  // Lido uma vez: contexto seguro não muda no meio da sessão, e chamar a cada
+  // render faria a árvore depender de uma consulta ao ambiente.
+  const [podeFalar] = useState(microfoneDisponivel)
+  const captura = useRef<Captura | undefined>(undefined)
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const ligacao = useRef<Ligacao | undefined>(undefined)
@@ -322,6 +341,55 @@ export function usePainel(): EstadoDoPainel {
     ligacao.current?.enviar({ tipo: 'rotina.esquecer', id })
   }, [])
 
+  /**
+   * Aperta para falar, aperta de novo para mandar.
+   *
+   * Segurar seria mais natural, e foi o que descartei: no celular, segurar
+   * dispara seleção de texto e o menu de contexto do sistema, e um `pointerup`
+   * perdido fora do botão deixaria o microfone aberto sem ninguém para fechá-lo.
+   * Dois toques não têm esse estado pendurado.
+   *
+   * O áudio sobe em pedaços enquanto a pessoa fala, e não de uma vez no fim: o
+   * pipeline acende o indicador de escuta antes de a frase terminar, e a
+   * última viagem carrega 85ms em vez da frase inteira.
+   */
+  const alternarMicrofone = useCallback(() => {
+    if (captura.current !== undefined) {
+      captura.current.parar()
+      return
+    }
+
+    setErro(undefined)
+    setFalando(true)
+
+    void capturar({
+      aoPedaco: (pcm) => {
+        ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm })
+      },
+      aoFim: () => {
+        captura.current = undefined
+        setFalando(false)
+        setNivel(0)
+        ligacao.current?.enviar({ tipo: 'ouvir.fim' })
+      },
+      // O Core reage à voz do celular como reage à do microfone da máquina —
+      // é o mesmo dado respondendo à mesma pergunta: quanta energia sonora
+      // está passando agora.
+      aoNivel: setNivel,
+    })
+      .then((aberta) => {
+        captura.current = aberta
+      })
+      .catch((erro: unknown) => {
+        setFalando(false)
+        setErro(
+          erro instanceof Error
+            ? erro.message
+            : 'Não consegui abrir o microfone.',
+        )
+      })
+  }, [])
+
   const calar = useCallback(() => {
     ligacao.current?.enviar({ tipo: 'calar' })
     // Sai de "falando" na hora, sem esperar o pipeline confirmar. O áudio
@@ -359,5 +427,8 @@ export function usePainel(): EstadoDoPainel {
     criarRotina,
     esquecerRotina,
     calar,
+    podeFalar,
+    falando,
+    alternarMicrofone,
   }
 }
