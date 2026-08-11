@@ -40,6 +40,7 @@ export function Camada({
   descricao,
   aoFechar,
   largura = 'ampla',
+  origem,
   children,
 }: {
   aberta: boolean
@@ -47,9 +48,26 @@ export function Camada({
   descricao?: string
   aoFechar: () => void
   largura?: 'ampla' | 'media'
+  /**
+   * De onde a janela cresce, em coordenadas da viewport.
+   *
+   * É o que dá a leitura de "o workspace nasceu daquele botão" em vez de "uma
+   * janela apareceu no meio da tela". Ausente — teclado, voz — ela cresce do
+   * centro, que é onde o Core está.
+   */
+  origem?: { x: number; y: number } | undefined
   children: React.ReactNode
 }): React.JSX.Element {
   const fechar = useRef<HTMLButtonElement>(null)
+
+  // O quanto a janela precisa andar, fechada, para o ponto de origem cair em
+  // cima do botão clicado. A janela é centrada na viewport, então a conta é a
+  // distância do centro — e sem `window` disponível no primeiro render de um
+  // ambiente sem DOM, cai em zero, que é o centro.
+  const meioX = typeof window === 'undefined' ? 0 : window.innerWidth / 2
+  const meioY = typeof window === 'undefined' ? 0 : window.innerHeight / 2
+  const deslocamentoX = origem === undefined ? 0 : origem.x - meioX
+  const deslocamentoY = origem === undefined ? 0 : origem.y - meioY
 
   // Foco para dentro ao abrir: é o comportamento acessível esperado de um
   // diálogo, e sem ele o teclado continua navegando a página de trás.
@@ -129,8 +147,8 @@ export function Camada({
             // no tamanho certo sendo *revelado*.
             clipPath: aberta ? 'inset(0% 0% 0% 0%)' : 'inset(49% 0% 49% 0%)',
             transform: aberta
-              ? 'translateZ(0) rotateX(0deg)'
-              : 'translateZ(-260px) rotateX(14deg)',
+              ? 'translate(0, 0) scale(1) translateZ(0) rotateX(0deg)'
+              : `translate(${String(deslocamentoX)}px, ${String(deslocamentoY)}px) scale(0.12) translateZ(-260px) rotateX(14deg)`,
           }}
         >
           <Cantoneiras />

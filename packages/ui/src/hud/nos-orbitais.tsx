@@ -30,7 +30,7 @@ export function AnelOrbital({
   className,
 }: {
   nos: readonly NoOrbital[]
-  aoAbrir: (id: string) => void
+  aoAbrir: (id: string, origem?: { x: number; y: number }) => void
   /** Distância do centro, em porcentagem do contêiner. */
   raio?: number
   className?: string
@@ -65,7 +65,7 @@ export function BarraOrbital({
   className,
 }: {
   nos: readonly NoOrbital[]
-  aoAbrir: (id: string) => void
+  aoAbrir: (id: string, origem?: { x: number; y: number }) => void
   className?: string
 }): React.JSX.Element {
   return (
@@ -82,13 +82,20 @@ function BotaoOrbital({
   aoAbrir,
 }: {
   no: NoOrbital
-  aoAbrir: (id: string) => void
+  aoAbrir: (id: string, origem?: { x: number; y: number }) => void
 }): React.JSX.Element {
   return (
     <button
       type="button"
-      onClick={() => {
-        aoAbrir(no.id)
+      onClick={(evento) => {
+        // De onde a janela vai crescer. O centro do botão, e não a posição do
+        // ponteiro: clicar na quina abriria a camada torta, e o que se quer é
+        // que ela nasça do objeto, não do dedo.
+        const caixa = evento.currentTarget.getBoundingClientRect()
+        aoAbrir(no.id, {
+          x: caixa.left + caixa.width / 2,
+          y: caixa.top + caixa.height / 2,
+        })
       }}
       title={`${no.rotulo} — tecla ${no.atalho}`}
       className={cn(

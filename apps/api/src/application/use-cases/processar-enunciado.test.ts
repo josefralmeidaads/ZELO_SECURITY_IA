@@ -483,3 +483,24 @@ test('falar da interface sem verbo continua conversa', async () => {
   const desfecho = await processar('a interface está bonita')
   assert.equal(desfecho.tipo, 'conversar')
 })
+
+test('o nome sozinho abre: "histórico" é pedido, não conversa', async () => {
+  // Falar "jarvis, histórico" é o jeito natural de pedir. Exigir o verbo era
+  // fricção que ninguém pediu.
+  const desfecho = await processar('histórico')
+
+  assert.equal(desfecho.interacao.intencao?.tipo, 'abrir_painel')
+  assert.match(desfecho.tipo === 'responder' ? desfecho.texto : '', /histórico/)
+})
+
+test('"memória" sozinha abre a memória', async () => {
+  const desfecho = await processar('memória')
+  assert.equal(desfecho.interacao.intencao?.tipo, 'abrir_painel')
+})
+
+test('mas o nome numa frase longa continua conversa', async () => {
+  // O teto de palavras é o que separa pedido de comentário. Sem ele, "o
+  // histórico está grande hoje" abriria a camada no meio da conversa.
+  const desfecho = await processar('o histórico está grande hoje em dia')
+  assert.equal(desfecho.tipo, 'conversar')
+})

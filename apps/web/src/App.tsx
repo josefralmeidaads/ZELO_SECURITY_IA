@@ -92,6 +92,7 @@ export function App(): React.JSX.Element {
   const [local, setLocal] = useState<{
     nome: NomeDeCamada | undefined
     em: number
+    origem?: { x: number; y: number }
   }>({ nome: undefined, em: 0 })
 
   // O Core conhece cinco estados; o pipeline reporta três. `pensando` e
@@ -99,9 +100,12 @@ export function App(): React.JSX.Element {
   // vez de nascer com um `else` que engole o caso novo.
   const estado: EstadoDoReator = painel.escuta
 
-  const abrirCamada = useCallback((nome: NomeDeCamada) => {
-    setLocal({ nome, em: Date.now() })
-  }, [])
+  const abrirCamada = useCallback(
+    (nome: NomeDeCamada, origem?: { x: number; y: number }) => {
+      setLocal({ nome, em: Date.now(), ...(origem ? { origem } : {}) })
+    },
+    [],
+  )
 
   const fechar = useCallback(() => {
     setLocal({ nome: undefined, em: Date.now() })
@@ -135,6 +139,16 @@ export function App(): React.JSX.Element {
       : local.nome
 
   /**
+   * De onde a camada cresce.
+   *
+   * Só existe quando ela foi aberta por clique: tecla e voz não têm ponto na
+   * tela, e inventar um faria a janela nascer de um lugar que o usuário não
+   * tocou — pior que nascer do centro, que é onde o Core está.
+   */
+  const origemDaCamada =
+    porVoz !== undefined && porVoz.em > local.em ? undefined : local.origem
+
+  /**
    * Ponte entre o `id: string` dos nós e o nome tipado da camada.
    *
    * Valida em vez de fazer `as`: um id que não existe seria um cast silencioso
@@ -142,9 +156,9 @@ export function App(): React.JSX.Element {
    * — sem erro em lugar nenhum.
    */
   const abrir = useCallback(
-    (id: string) => {
+    (id: string, origem?: { x: number; y: number }) => {
       const escolhida = CAMADAS.find((item) => item.id === id)
-      if (escolhida !== undefined) abrirCamada(escolhida.id)
+      if (escolhida !== undefined) abrirCamada(escolhida.id, origem)
     },
     [abrirCamada],
   )
@@ -269,6 +283,7 @@ export function App(): React.JSX.Element {
         titulo="Linha do tempo"
         descricao="A cadeia de cada volta: o que ouviu, como entendeu, o que executou e o que respondeu. Quando ele errar, é aqui que se vê onde."
         aoFechar={fechar}
+        origem={origemDaCamada}
       >
         <LinhaDoTempo interacoes={painel.interacoes} />
       </Camada>
@@ -277,6 +292,7 @@ export function App(): React.JSX.Element {
         aberta={camada === 'diagnostico'}
         titulo="Diagnóstico"
         aoFechar={fechar}
+        origem={origemDaCamada}
         largura="media"
       >
         {diagnostico === undefined ? (
@@ -330,6 +346,7 @@ export function App(): React.JSX.Element {
         titulo="Latência"
         descricao="Mediana por etapa. Média esconderia a carga a frio do modelo, que acontece uma vez e desloca tudo."
         aoFechar={fechar}
+        origem={origemDaCamada}
         largura="media"
       >
         {diagnostico === undefined || diagnostico.medianasMs.length === 0 ? (
@@ -352,6 +369,7 @@ export function App(): React.JSX.Element {
         aberta={camada === 'audio'}
         titulo="Áudio"
         aoFechar={fechar}
+        origem={origemDaCamada}
         largura="media"
       >
         <Audio
@@ -361,11 +379,21 @@ export function App(): React.JSX.Element {
         />
       </Camada>
 
-      <Camada aberta={camada === 'frases'} titulo="Frases" aoFechar={fechar}>
+      <Camada
+        aberta={camada === 'frases'}
+        titulo="Frases"
+        aoFechar={fechar}
+        origem={origemDaCamada}
+      >
         <Rotinas />
       </Camada>
 
-      <Camada aberta={camada === 'memoria'} titulo="Memória" aoFechar={fechar}>
+      <Camada
+        aberta={camada === 'memoria'}
+        titulo="Memória"
+        aoFechar={fechar}
+        origem={origemDaCamada}
+      >
         <Memoria />
       </Camada>
     </div>

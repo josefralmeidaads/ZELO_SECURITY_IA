@@ -104,6 +104,12 @@ const VERBOS_DE_ESCONDER: readonly string[] = [
   'fechar',
 ]
 
+/**
+ * Até quantas palavras um enunciado pode ter para o nome do painel sozinho
+ * valer como pedido. Ver `painelPedido`.
+ */
+const LIMITE_DE_PEDIDO_CURTO = 3
+
 const PAINEIS: readonly {
   readonly painel: NomeDePainel
   readonly nomes: readonly string[]
@@ -348,15 +354,28 @@ export class ResolvedorDeIntencao {
    * por conta própria. Só o verbo também não: "abra a porta" não é painel.
    */
   private painelPedido(texto: string): PainelPedido | undefined {
-    const pediuAbrir = VERBOS_DE_ABRIR.some((verbo) =>
-      contemExpressao(texto, verbo),
+    const alvo = PAINEIS.find((candidato) =>
+      candidato.nomes.some((nome) => contemExpressao(texto, nome)),
     )
-    if (!pediuAbrir) return undefined
+    if (alvo === undefined) return undefined
 
-    for (const candidato of PAINEIS) {
-      if (candidato.nomes.some((nome) => contemExpressao(texto, nome))) {
-        return { tipo: 'abrir_painel', painel: candidato.painel }
-      }
+    if (VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))) {
+      return { tipo: 'abrir_painel', painel: alvo.painel }
+    }
+
+    // **O nome sozinho também abre**, desde que o enunciado seja curto.
+    //
+    // Falar "jarvis, histórico" é o jeito natural de pedir, e exigir o verbo
+    // era fricção que ninguém pediu. Mas aceitar o nome em qualquer frase
+    // faria "o histórico está grande hoje" abrir a camada no meio de uma
+    // conversa — o agente agindo por conta própria, que é o defeito que este
+    // resolvedor existe para não ter.
+    //
+    // O teto de palavras é o que separa os dois: pedido é curto, comentário
+    // não. Três cobre "abre aí histórico" e "mostra memória" sem alcançar
+    // frase de conversa.
+    if (palavras(texto).length <= LIMITE_DE_PEDIDO_CURTO) {
+      return { tipo: 'abrir_painel', painel: alvo.painel }
     }
 
     return undefined
