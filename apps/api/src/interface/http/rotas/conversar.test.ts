@@ -64,6 +64,11 @@ function servidorCom(
     esquecer: () => Promise.resolve(false),
   }
   const compartilhamentos = new RepositorioDeCompartilhamentosEmMemoria()
+  const guardadas = new Map<string, string>()
+  const preferenciasDeTeste = {
+    ler: (chave: string) => guardadas.get(chave) ?? null,
+    gravar: (chave: string, valor: string) => void guardadas.set(chave, valor),
+  }
   let contador = 0
 
   const dependenciasDeMemoria = {
@@ -108,6 +113,7 @@ function servidorCom(
     esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
     compartilhamentos,
     rotinas: rotinasDeTeste,
+    preferencias: preferenciasDeTeste,
     novoId: () => `rotina-${String(++contador)}`,
     autorizacaoPeloPainel: undefined,
   })

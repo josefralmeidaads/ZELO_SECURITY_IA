@@ -94,6 +94,15 @@ function migrar(banco: DatabaseSync): void {
       resposta TEXT
     );
 
+    -- Escolhas que o painel faz e precisam sobreviver ao reboot, como o
+    -- dispositivo de áudio. Ausência da chave e valor vazio são coisas
+    -- diferentes: sem a chave vale o .env; com a chave vazia vale o padrão
+    -- do Windows, que foi uma escolha.
+    CREATE TABLE IF NOT EXISTS preferencia (
+      chave TEXT PRIMARY KEY,
+      valor TEXT NOT NULL
+    );
+
     -- D4: payload é anulável de propósito. Nulo é o estado normal; texto é a
     -- exceção autorizada, e ela expira.
     CREATE TABLE IF NOT EXISTS compartilhamento (

@@ -15,6 +15,7 @@ import {
   LinhaDoTempo,
 } from '@iron/ui'
 
+import { Audio } from './Audio.js'
 import { Memoria } from './Memoria.js'
 import { Rotinas } from './Rotinas.js'
 import { usePainel } from './use-painel.js'
@@ -125,6 +126,12 @@ export function App(): React.JSX.Element {
               </dl>
             )}
           </section>
+
+          <Audio
+            audio={painel.audio}
+            escolha={painel.escolhaDeAudio}
+            aoEscolher={painel.escolherDispositivo}
+          />
 
           <Rotinas />
 

@@ -1,10 +1,14 @@
 import {
+  AudioDoPipelineSchema,
   DiagnosticoSchema,
+  EscolhaDeAudioSchema,
   EventoDoPainelSchema,
   FatoPessoalSchema,
   InteracaoSchema,
   RotinaSchema,
+  type AudioDoPipeline,
   type Diagnostico,
+  type EscolhaDeAudio,
   type EventoDoPainel,
   type FatoPessoal,
   type Interacao,
@@ -124,6 +128,31 @@ export function assinarEventos(
     encerrado = true
     if (tentarDeNovo !== undefined) clearTimeout(tentarDeNovo)
     socket?.close()
+  }
+}
+
+export function buscarAudio(): Promise<{
+  audio: AudioDoPipeline
+  escolha: EscolhaDeAudio
+}> {
+  return buscar(
+    '/audio',
+    z.object({ audio: AudioDoPipelineSchema, escolha: EscolhaDeAudioSchema }),
+  )
+}
+
+/**
+ * Grava a escolha de dispositivo. O pipeline a percebe na próxima volta da
+ * vigia — até dois segundos — e reabre os streams sozinho.
+ */
+export async function escolherAudio(escolha: EscolhaDeAudio): Promise<void> {
+  const resposta = await fetch(`${API}/audio`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(escolha),
+  })
+  if (!resposta.ok) {
+    throw new Error(`falha ao escolher o áudio (${String(resposta.status)})`)
   }
 }
 

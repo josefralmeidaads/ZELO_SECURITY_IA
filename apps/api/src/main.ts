@@ -29,6 +29,7 @@ import { abrirBanco } from './infrastructure/persistencia/banco.js'
 import { RepositorioDeCompartilhamentosSqlite } from './infrastructure/persistencia/repositorio-de-compartilhamentos-sqlite.js'
 import { RepositorioDeInteracoesSqlite } from './infrastructure/persistencia/repositorio-de-interacoes-sqlite.js'
 import { RepositorioDeMemoriaSqlite } from './infrastructure/persistencia/repositorio-de-memoria-sqlite.js'
+import { RepositorioDePreferenciasSqlite } from './infrastructure/persistencia/repositorio-de-preferencias-sqlite.js'
 import { RepositorioDeRotinasSqlite } from './infrastructure/persistencia/repositorio-de-rotinas-sqlite.js'
 import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
@@ -82,6 +83,7 @@ async function principal(): Promise<void> {
 
   // As rotinas vivem no banco desde que o painel passou a criá-las: elas são
   // conteúdo do usuário, como os fatos pessoais, e não configuração da casa.
+  const preferencias = new RepositorioDePreferenciasSqlite(banco)
   const rotinas = new RepositorioDeRotinasSqlite(banco)
   const semeadas = rotinas.semear(ROTINAS_DE_PARTIDA, relogio.agora())
   const hub = new HubDeEventos()
@@ -137,6 +139,7 @@ async function principal(): Promise<void> {
     esquecerFato: new EsquecerFatoPessoal(dependenciasDeMemoria),
     compartilhamentos,
     rotinas,
+    preferencias,
     novoId,
     autorizacaoPeloPainel,
   })

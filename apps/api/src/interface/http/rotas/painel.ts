@@ -1,8 +1,11 @@
 import type { FastifyInstance } from 'fastify'
 
 import {
+  EscolhaDeAudioSchema,
   EventoDoPipelineSchema,
+  type AudioDoPipeline,
   type Diagnostico,
+  type EscolhaDeAudio,
   type EtapaMedida,
   type Interacao as InteracaoDTO,
   type VozAtiva,
@@ -17,6 +20,17 @@ import type { Ambiente } from '../../../infrastructure/config/ambiente.js'
 import type { ConsultaDeInteracoes } from '../../../infrastructure/painel/consulta-de-interacoes.js'
 import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 
+/**
+ * O pedaço do armazenamento de preferências que esta rota usa.
+ *
+ * Interface e não a classe do SQLite: o painel não tem por que conhecer o
+ * banco, e o teste passa um mapa sem precisar de cast.
+ */
+export interface Preferencias {
+  ler(chave: string): string | null
+  gravar(chave: string, valor: string): void
+}
+
 export interface DependenciasDoPainel {
   readonly interacoes: RepositorioDeInteracoes
   readonly historico: ConsultaDeInteracoes
@@ -24,7 +38,11 @@ export interface DependenciasDoPainel {
   readonly ambiente: Ambiente
   readonly modeloLocal: string
   readonly apresentadorDeAutorizacao: string
+  readonly preferencias: Preferencias
 }
+
+const CHAVE_ENTRADA = 'audio.entrada'
+const CHAVE_SAIDA = 'audio.saida'
 
 /** Quantas interações a timeline carrega de uma vez. */
 const PAGINA = 50
@@ -52,8 +70,24 @@ export function registrarRotasDoPainel(
     ambiente,
     modeloLocal,
     apresentadorDeAutorizacao,
+    preferencias,
   }: DependenciasDoPainel,
 ): void {
+  /**
+   * O inventário de áudio é **estado vivo**, não histórico: vale enquanto o
+   * pipeline estiver de pé e ele reporta de novo a cada mudança. Guardar em
+   * disco daria ao painel uma lista de aparelhos que talvez já nem existam.
+   *
+   * A escolha, ao contrário, é do usuário e vai para o banco.
+   */
+  let audio: AudioDoPipeline = { entradas: [], saidas: [] }
+
+  function escolha(): EscolhaDeAudio {
+    return {
+      entrada: preferencias.ler(CHAVE_ENTRADA),
+      saida: preferencias.ler(CHAVE_SAIDA),
+    }
+  }
   /**
    * D8: exibe a voz, a variável e o valor lido. `ativa` só aparece depois que
    * o pipeline de voz reporta o que realmente carregou — declarar e carregar
@@ -101,8 +135,47 @@ export function registrarRotasDoPainel(
       hub.transmitir({ tipo: 'voz', voz })
     }
 
+    // O pipeline é a única fonte do inventário: ele fala com o PortAudio, e o
+    // painel precisa ver a lista que o agente enxerga — não uma segunda
+    // consulta ao sistema, que divergiria justo quando um aparelho entra.
+    if (evento.tipo === 'audio') {
+      audio = evento.audio
+      hub.transmitir({ tipo: 'audio', audio, escolha: escolha() })
+      return { ok: true }
+    }
+
     hub.transmitir({ tipo: 'pipeline', evento })
     return { ok: true }
+  })
+
+  servidor.get(
+    '/audio',
+    (): { audio: AudioDoPipeline; escolha: EscolhaDeAudio } => {
+      return { audio, escolha: escolha() }
+    },
+  )
+
+  /**
+   * O que o pipeline de voz consulta para saber se o painel mudou de ideia.
+   *
+   * Ele pergunta no mesmo intervalo em que já vigia os dispositivos do
+   * Windows — dois segundos numa rota local custam nada, e evita abrir um
+   * WebSocket no processo Python só para receber duas strings. O caminho
+   * painel → pipeline não existia; este é o menor que resolve.
+   */
+  servidor.get('/audio/escolha', (): EscolhaDeAudio => escolha())
+
+  servidor.post('/audio', (requisicao) => {
+    const nova = EscolhaDeAudioSchema.parse(requisicao.body)
+
+    // `null` não apaga a escolha: quem quer voltar ao padrão do sistema manda
+    // string vazia, que é uma escolha. Ignorar o nulo mantém o que já havia.
+    if (nova.entrada !== null) preferencias.gravar(CHAVE_ENTRADA, nova.entrada)
+    if (nova.saida !== null) preferencias.gravar(CHAVE_SAIDA, nova.saida)
+
+    const atual = escolha()
+    hub.transmitir({ tipo: 'audio', audio, escolha: atual })
+    return { ok: true, escolha: atual }
   })
 
   servidor.get('/eventos', { websocket: true }, (socket: SocketDoPainel) => {

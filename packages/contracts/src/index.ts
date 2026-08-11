@@ -173,6 +173,55 @@ export type Diagnostico = z.infer<typeof DiagnosticoSchema>
  * `ouvindo` nasce no wake word e é o único evento que o painel precisa ver com
  * latência de dezenas de milissegundos — é o feedback de "ele te ouviu".
  */
+/**
+ * Um dispositivo de áudio como o Windows o apresenta agora.
+ *
+ * `nome` é a chave de verdade, não `indice`: o índice do PortAudio muda toda
+ * vez que qualquer aparelho conecta ou desconecta, então guardar o índice
+ * significa apontar para outro aparelho amanhã. O índice viaja só para exibir.
+ */
+export const DispositivoDeAudioSchema = z.object({
+  indice: z.number().int(),
+  nome: z.string(),
+  canais: z.number().int(),
+  /** O que o Windows considera o atual — o que vale quando não se escolhe. */
+  padraoDoSistema: z.boolean(),
+})
+
+export type DispositivoDeAudio = z.infer<typeof DispositivoDeAudioSchema>
+
+/**
+ * O que o pipeline de voz enxerga de áudio **neste momento**.
+ *
+ * Sai de lá e não daqui porque quem conversa com o PortAudio é o processo
+ * Python: a API roda no mesmo PC, mas perguntar duas vezes ao sistema daria
+ * duas respostas divergentes na hora em que um aparelho entra.
+ */
+export const AudioDoPipelineSchema = z.object({
+  entradas: z.array(DispositivoDeAudioSchema),
+  saidas: z.array(DispositivoDeAudioSchema),
+  /** Os nomes realmente abertos agora. Ausente = padrão do sistema. */
+  entradaEmUso: z.string().optional(),
+  saidaEmUso: z.string().optional(),
+})
+
+export type AudioDoPipeline = z.infer<typeof AudioDoPipelineSchema>
+
+/**
+ * A escolha feita pelo painel.
+ *
+ * Três estados, e os três importam:
+ * - `null`  — o painel nunca escolheu; vale o `.env`
+ * - `''`    — "siga o padrão do Windows", escolha explícita
+ * - `'nome'`— pedaço do nome do aparelho
+ */
+export const EscolhaDeAudioSchema = z.object({
+  entrada: z.string().nullable(),
+  saida: z.string().nullable(),
+})
+
+export type EscolhaDeAudio = z.infer<typeof EscolhaDeAudioSchema>
+
 export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('ouvindo'),
@@ -186,6 +235,10 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('pronto'),
     /** Identificador do sintetizador realmente carregado. */
     voz: z.string(),
+  }),
+  z.object({
+    tipo: z.literal('audio'),
+    audio: AudioDoPipelineSchema,
   }),
 ])
 
@@ -308,6 +361,11 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('autorizacao'),
     pedido: PedidoDeAutorizacaoSchema,
+  }),
+  z.object({
+    tipo: z.literal('audio'),
+    audio: AudioDoPipelineSchema,
+    escolha: EscolhaDeAudioSchema,
   }),
 ])
 

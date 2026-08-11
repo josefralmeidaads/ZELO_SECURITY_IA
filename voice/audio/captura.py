@@ -75,6 +75,16 @@ class Microfone:
         while True:
             yield self._fila.get()
 
+    def despertar(self) -> None:
+        """Destrava quem está parado esperando quadro.
+
+        Quando o dispositivo é desconectado, o stream simplesmente para de
+        entregar: `quadros()` fica bloqueado para sempre, justo no momento em
+        que reagir é mais urgente. Um quadro de silêncio solta o laço, que
+        então percebe a mudança e reabre com o aparelho novo.
+        """
+        self._fila.put(np.zeros(AMOSTRAS_POR_QUADRO, dtype=np.int16))
+
     def descartar_acumulado(self) -> int:
         """Joga fora o que entrou enquanto ninguém consumia.
 

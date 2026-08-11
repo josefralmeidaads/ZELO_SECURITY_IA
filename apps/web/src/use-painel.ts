@@ -1,5 +1,7 @@
 import type {
+  AudioDoPipeline,
   Diagnostico,
+  EscolhaDeAudio,
   Interacao,
   PedidoDeAutorizacao,
   VozAtiva,
@@ -9,8 +11,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   assinarEventos,
+  buscarAudio,
   buscarDiagnostico,
   buscarInteracoes,
+  escolherAudio,
   responderAutorizacao,
 } from './api.js'
 
@@ -27,6 +31,9 @@ export interface EstadoDoPainel {
   readonly erro: string | undefined
   readonly autorizacao: PedidoDeAutorizacao | undefined
   readonly responder: (concedida: boolean) => void
+  readonly audio: AudioDoPipeline | undefined
+  readonly escolhaDeAudio: EscolhaDeAudio | undefined
+  readonly escolherDispositivo: (escolha: EscolhaDeAudio) => void
 }
 
 /**
@@ -53,6 +60,10 @@ export function usePainel(): EstadoDoPainel {
   const [autorizacao, setAutorizacao] = useState<
     PedidoDeAutorizacao | undefined
   >()
+  const [audio, setAudio] = useState<AudioDoPipeline | undefined>()
+  const [escolhaDeAudio, setEscolhaDeAudio] = useState<
+    EscolhaDeAudio | undefined
+  >()
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -61,14 +72,17 @@ export function usePainel(): EstadoDoPainel {
 
     async function carregar(): Promise<void> {
       try {
-        const [historico, diag] = await Promise.all([
+        const [historico, diag, som] = await Promise.all([
           buscarInteracoes(),
           buscarDiagnostico(),
+          buscarAudio(),
         ])
         if (!vivo) return
         setInteracoes(historico)
         setDiagnostico(diag)
         setVoz(diag.voz)
+        setAudio(som.audio)
+        setEscolhaDeAudio(som.escolha)
         setErro(undefined)
       } catch (falha) {
         if (!vivo) return
@@ -101,6 +115,15 @@ export function usePainel(): EstadoDoPainel {
           // O diagnóstico depende do histórico inteiro, então vale um refetch
           // — mas só quando algo mudou de verdade.
           void buscarDiagnostico().then(setDiagnostico, () => undefined)
+          return
+        }
+
+        if (evento.tipo === 'audio') {
+          // A lista chega do pipeline, não de uma consulta daqui: quem fala
+          // com o PortAudio é ele, e duas leituras do sistema divergiriam
+          // justamente quando um aparelho entra.
+          setAudio(evento.audio)
+          setEscolhaDeAudio(evento.escolha)
           return
         }
 
@@ -159,6 +182,21 @@ export function usePainel(): EstadoDoPainel {
     })
   }, [])
 
+  /**
+   * Aplica a escolha na hora, sem esperar o eco do servidor.
+   *
+   * O caminho completo passa por HTTP, banco, WebSocket e ainda pela vigia do
+   * pipeline — até dois segundos. Um `select` que só se mexe no fim disso
+   * parece quebrado, e a pessoa clica de novo.
+   */
+  const escolherDispositivo = useCallback((escolha: EscolhaDeAudio) => {
+    setEscolhaDeAudio((atual) => ({
+      entrada: escolha.entrada ?? atual?.entrada ?? null,
+      saida: escolha.saida ?? atual?.saida ?? null,
+    }))
+    void escolherAudio(escolha)
+  }, [])
+
   return {
     conectado,
     interacoes,
@@ -169,5 +207,8 @@ export function usePainel(): EstadoDoPainel {
     erro,
     autorizacao,
     responder,
+    audio,
+    escolhaDeAudio,
+    escolherDispositivo,
   }
 }

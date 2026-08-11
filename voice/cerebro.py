@@ -73,6 +73,33 @@ class Cerebro:
         except Exception:  # noqa: BLE001 — ver docstring
             pass
 
+    def escolha_de_audio(self) -> dict[str, str | None] | None:
+        """O dispositivo que o painel escolheu, ou `None` se não deu para saber.
+
+        `None` em cada lado significa "o painel nunca escolheu" — vale o
+        `.env`. String vazia significa "siga o padrão do Windows", que é uma
+        escolha e precisa ser distinguível da ausência.
+
+        Melhor esforço como o `reportar`: API fora do ar não pode travar a
+        vigia de áudio, que roda numa thread do pipeline.
+        """
+        try:
+            resposta = self._httpx.get(f"{self._url}/audio/escolha", timeout=1.0)
+            if resposta.status_code != 200:
+                return None
+            dado = resposta.json()
+        except Exception:  # noqa: BLE001 — ver docstring
+            return None
+
+        if not isinstance(dado, dict):
+            return None
+
+        def texto(chave: str) -> str | None:
+            valor = dado.get(chave)
+            return valor if isinstance(valor, str) else None
+
+        return {"entrada": texto("entrada"), "saida": texto("saida")}
+
     def conversar(
         self,
         texto: str,

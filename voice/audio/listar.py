@@ -21,6 +21,33 @@ RAIZ = Path(__file__).resolve().parents[2]
 ENV = RAIZ / ".env"
 
 
+def inventario(entrada: bool) -> list[dict[str, object]]:
+    """Os dispositivos de um lado, como o PortAudio os enxerga **agora**.
+
+    Serve à listagem no terminal e ao que vai para o painel — uma função só,
+    porque duas listas montadas em lugares diferentes divergem no dia em que
+    alguém mexer numa delas.
+
+    Depois de conectar um aparelho, chame `reinicializar_portaudio` antes:
+    o PortAudio fotografa a lista ao inicializar e não a atualiza sozinho.
+    """
+    import sounddevice
+
+    campo = "max_input_channels" if entrada else "max_output_channels"
+    padrao = sounddevice.default.device[0 if entrada else 1]
+
+    return [
+        {
+            "indice": indice,
+            "nome": str(dispositivo["name"]),
+            "canais": int(dispositivo[campo]),
+            "padraoDoSistema": indice == padrao,
+        }
+        for indice, dispositivo in enumerate(sounddevice.query_devices())
+        if int(dispositivo[campo]) >= 1
+    ]
+
+
 def _mostrar(titulo: str, entrada: bool) -> list[tuple[int, str, int, int]]:
     import sounddevice
 

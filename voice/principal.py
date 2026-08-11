@@ -37,11 +37,17 @@ for _fluxo in (sys.stdout, sys.stderr):
 import numpy as np
 
 from .audio import DetectorDeFim, Microfone, MicrofoneIndisponivel
+from .audio.listar import inventario
 from .audio.reproducao import (
     AltoFalanteIndisponivel,
     Falante,
     achar_entrada,
     achar_saida,
+)
+from .audio.vigia import (
+    VigiaDeDispositivos,
+    contar_dispositivos,
+    reinicializar_portaudio,
 )
 from .cerebro import Cerebro, CerebroIndisponivel, Erro, Fim, Pedaco
 from .config import Config, PerfilDeVozInvalido, carregar
@@ -413,6 +419,39 @@ def medir_falsos_positivos(config: Config, dispositivo: int | None, minutos: flo
     return 0
 
 
+def _reportar_audio(
+    cerebro: Cerebro, entrada: int | None, saida: int | None
+) -> None:
+    """Manda ao painel a lista de aparelhos e o que está aberto agora.
+
+    O inventário sai daqui e não da API porque quem fala com o PortAudio é
+    este processo. Duas consultas ao sistema divergiriam exatamente no momento
+    em que um aparelho entra — que é o único momento em que a lista importa.
+
+    Melhor esforço, como todo `reportar`: painel fechado não atrasa a escuta.
+    """
+    entradas = inventario(entrada=True)
+    saidas = inventario(entrada=False)
+
+    def nome(lista: list[dict[str, object]], indice: int | None) -> str | None:
+        if indice is None:
+            return None
+        for item in lista:
+            if item["indice"] == indice:
+                return str(item["nome"])
+        return None
+
+    audio: dict[str, object] = {"entradas": entradas, "saidas": saidas}
+    em_uso_entrada = nome(entradas, entrada)
+    em_uso_saida = nome(saidas, saida)
+    if em_uso_entrada is not None:
+        audio["entradaEmUso"] = em_uso_entrada
+    if em_uso_saida is not None:
+        audio["saidaEmUso"] = em_uso_saida
+
+    cerebro.reportar(tipo="audio", audio=audio)
+
+
 def _falar(falante: Falante, sintetizador, texto: str) -> None:  # noqa: ANN001
     """Diz uma frase que não veio do LLM.
 
@@ -589,23 +628,59 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
         print(f"\n{VERMELHO}{erro}{FIM}\n")
         return 1
 
+    cerebro = Cerebro(config.api_url)
+
+    # A escolha do painel, quando existe, ganha do `.env`: quem acabou de
+    # clicar espera que valha agora. `None` é "o painel nunca escolheu";
+    # string vazia é "siga o padrão do Windows", que também é uma escolha.
+    escolha_do_painel: dict[str, str | None] = {"entrada": None, "saida": None}
+
+    def observar() -> object:
+        """O que a vigia compara a cada volta.
+
+        Duas fontes, uma reação: aparelho entrando ou saindo no Windows, e
+        escolha nova vinda do painel. As duas terminam em "reabra os streams",
+        então vigiar em duas threads seria duplicar o mecanismo por nada.
+
+        A consulta ao painel é um GET local de dois em dois segundos. O caminho
+        painel → pipeline não existia, e este é o menor que resolve — abrir um
+        WebSocket no processo Python traria dependência e lógica de reconexão
+        para receber duas strings.
+        """
+        remota = cerebro.escolha_de_audio()
+        if remota is not None:
+            escolha_do_painel.update(remota)
+        return (
+            contar_dispositivos(),
+            escolha_do_painel["entrada"],
+            escolha_do_painel["saida"],
+        )
+
+    def alvo(lado: str) -> str | None:
+        escolhido = escolha_do_painel[lado]
+        if escolhido is not None:
+            return escolhido or None
+        return config.voz_entrada if lado == "entrada" else config.voz_saida
+
+    vigia = VigiaDeDispositivos(assinatura=observar)
+    observar()
+
     # Dispositivo configurado que sumiu vira aviso, não fim de execução: trocar
     # a caixa pelo fone é rotina, e derrubar o pipeline por isso já custou uma
     # sessão inteira. Quem some cai no padrão do Windows.
-    saida, aviso_de_saida = achar_saida(config.voz_saida)
+    saida, aviso_de_saida = achar_saida(alvo("saida"))
     if aviso_de_saida is not None:
         print(f"{AMBAR}{aviso_de_saida}{FIM}")
 
-    # `--dispositivo` ganha do `.env`: é a forma de testar outro microfone
-    # sem editar configuração, igual a variável de shell vencer o arquivo.
+    # `--dispositivo` ganha de tudo: é a forma de testar outro microfone sem
+    # editar configuração, igual a variável de shell vencer o arquivo.
     if dispositivo is not None:
         entrada = dispositivo
     else:
-        entrada, aviso_de_entrada = achar_entrada(config.voz_entrada)
+        entrada, aviso_de_entrada = achar_entrada(alvo("entrada"))
         if aviso_de_entrada is not None:
             print(f"{AMBAR}{aviso_de_entrada}{FIM}")
 
-    cerebro = Cerebro(config.api_url)
     fim_da_fala = DetectorDeFim()
     sessao_id: str | None = None
     ativacoes = 0
@@ -617,18 +692,33 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     print(f"{CINZA}orquestrador em {config.api_url}{FIM}")
     print(f'\n{AMBAR}Diga "hey jarvis". Ctrl+C encerra.{FIM}\n')
 
-    try:
+    # Sintetizada uma vez, no boot: a saudação é sempre a mesma frase, e pagar
+    # 200ms de Piper a cada ativação seria latência gratuita bem no momento em
+    # que o usuário está esperando.
+    saudacao = sintetizador.sintetizar(SAUDACAO)
+
+    def escutar(entrada: int | None, saida: int | None) -> None:
+        """Escuta até alguém mexer nos dispositivos de áudio.
+
+        Volta quando a vigia acusa mudança — aparelho conectado, desconectado,
+        ou escolha nova vinda do painel. Quem reabre os streams é o laço de
+        fora; aqui só se sai.
+        """
+        nonlocal sessao_id, ativacoes
+
         with (
             Microfone(entrada) as microfone,
             Falante(sintetizador.taxa_de_amostragem, saida) as falante,
         ):
-            # Sintetizado uma vez, no boot: a saudação é sempre a mesma frase,
-            # e pagar 200ms de Piper a cada ativação seria latência gratuita
-            # bem no momento em que o usuário está esperando.
-            saudacao = sintetizador.sintetizar(SAUDACAO)
+            _reportar_audio(cerebro, entrada, saida)
+            # Sem isto, desconectar o aparelho deixaria `next(quadros)`
+            # bloqueado para sempre: o stream morto não entrega mais nada.
+            vigia.ao_mudar = microfone.despertar
             quadros = microfone.quadros()
             while True:
                 quadro = next(quadros)
+                if vigia.mudou.is_set():
+                    return
                 ativacao = detector.alimentar(quadro)
                 if ativacao is None:
                     continue
@@ -740,13 +830,33 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 print(cronometro.relatorio())
                 print()
 
-    except (MicrofoneIndisponivel, AltoFalanteIndisponivel) as erro:
-        print(f"\n{VERMELHO}{erro}{FIM}\n")
-        return 1
-    except KeyboardInterrupt:
-        print(f"\n{CINZA}{ativacoes} ativações nesta sessão.{FIM}\n")
+    with vigia:
+        while True:
+            try:
+                escutar(entrada, saida)
+            except (MicrofoneIndisponivel, AltoFalanteIndisponivel) as erro:
+                print(f"\n{VERMELHO}{erro}{FIM}\n")
+                return 1
+            except KeyboardInterrupt:
+                print(f"\n{CINZA}{ativacoes} ativações nesta sessão.{FIM}\n")
+                return 0
 
-    return 0
+            vigia.reconhecer()
+            # Os streams já fecharam: é a única janela em que dá para
+            # reinicializar o PortAudio sem invalidar ponteiro de stream vivo.
+            # Sem isto, reabrir olharia a mesma lista de quando o processo
+            # subiu, e o fone recém-conectado continuaria não existindo.
+            reinicializar_portaudio()
+
+            saida, aviso_de_saida = achar_saida(alvo("saida"))
+            if aviso_de_saida is not None:
+                print(f"{AMBAR}{aviso_de_saida}{FIM}")
+            if dispositivo is None:
+                entrada, aviso_de_entrada = achar_entrada(alvo("entrada"))
+                if aviso_de_entrada is not None:
+                    print(f"{AMBAR}{aviso_de_entrada}{FIM}")
+
+            print(f"{CINZA}áudio mudou — reabrindo os dispositivos.{FIM}")
 
 
 def main(argv: list[str] | None = None) -> int:
