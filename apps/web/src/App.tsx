@@ -16,6 +16,7 @@ import {
   Barra,
   BarraDeEtapas,
   BarraOrbital,
+  BotoesDaLigacao,
   Camada,
   Core,
   DialogoDeAutorizacao,
@@ -265,6 +266,13 @@ export function App(): React.JSX.Element {
           </div>
 
           <PilulaDeAtividade estado={estado} />
+
+          {/* O modo ligação: aparece só durante a volta. */}
+          <BotoesDaLigacao
+            estado={estado}
+            nivel={painel.nivel}
+            aoCalar={painel.calar}
+          />
 
           <Legenda ouviu={painel.ouviu} frases={painel.legenda} />
 

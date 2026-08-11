@@ -738,6 +738,26 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # que o usuário está esperando.
     saudacao = sintetizador.sintetizar(SAUDACAO)
 
+    # O alto-falante em uso, para o botão vermelho do painel alcançar.
+    #
+    # Numa caixa mutável porque ele é recriado a cada reabertura de áudio: uma
+    # referência capturada apontaria para o `Falante` de antes de o fone
+    # entrar, e calar o errado é o mesmo que não calar.
+    em_uso: dict[str, Falante | None] = {"falante": None}
+
+    def atender_ordem(ordem: dict[str, object]) -> None:
+        """O painel mandou calar. Ele é quem tem o alto-falante."""
+        if ordem.get("tipo") != "calar":
+            return
+        falante = em_uso["falante"]
+        if falante is None:
+            return
+        blocos = falante.calar()
+        cerebro.reportar(tipo="calou", blocos=blocos)
+        print(f"{AMBAR}calado pelo painel ({blocos} blocos descartados){FIM}")
+
+    cerebro.ao_comando = atender_ordem
+
     def escutar(entrada: int | None, saida: int | None) -> None:
         """Escuta até alguém mexer nos dispositivos de áudio.
 
@@ -760,6 +780,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 ),
             ) as falante,
         ):
+            em_uso["falante"] = falante
             _reportar_audio(cerebro, entrada, saida)
             # Sem isto, desconectar o aparelho deixaria `next(quadros)`
             # bloqueado para sempre: o stream morto não entrega mais nada.

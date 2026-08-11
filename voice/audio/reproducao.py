@@ -199,6 +199,33 @@ class Falante:
         if audio.size:
             self._fila.put(audio)
 
+    def calar(self) -> int:
+        """Descarta o que ainda não tocou. Devolve quantos blocos morreram.
+
+        O bloco que **já está** no `write` termina — abortá-lo no meio produz
+        um estalo, e o que se quer é ele parar de falar, não um defeito de
+        áudio. Com blocos de dezenas de milissegundos, isso é imperceptível.
+
+        Existe para o botão vermelho do modo ligação. Um agente de voz que não
+        dá para interromper é irritante em uso diário, e "esperar ele terminar"
+        não é resposta quando a resposta já saiu errada na primeira frase.
+        """
+        descartados = 0
+        while True:
+            try:
+                item = self._fila.get_nowait()
+            except queue.Empty:
+                break
+            # `None` é o sinal de encerramento do `__exit__`. Engoli-lo deixaria
+            # a thread viva para sempre; devolve para a fila e para de limpar.
+            if item is None:
+                self._fila.put(None)
+                self._fila.task_done()
+                break
+            self._fila.task_done()
+            descartados += 1
+        return descartados
+
     def aguardar_silencio(self) -> None:
         """Bloqueia até o som ter **saído do alto-falante**, não só da fila.
 

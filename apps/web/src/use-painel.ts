@@ -76,6 +76,8 @@ export interface EstadoDoPainel {
   readonly esquecerFato: (id: string) => void
   readonly criarRotina: (nova: NovaRotina) => void
   readonly esquecerRotina: (id: string) => void
+  /** O botão vermelho: cala o agente no meio da resposta. */
+  readonly calar: () => void
 }
 
 /**
@@ -320,6 +322,15 @@ export function usePainel(): EstadoDoPainel {
     ligacao.current?.enviar({ tipo: 'rotina.esquecer', id })
   }, [])
 
+  const calar = useCallback(() => {
+    ligacao.current?.enviar({ tipo: 'calar' })
+    // Sai de "falando" na hora, sem esperar o pipeline confirmar. O áudio
+    // ainda em voo termina o bloco atual — abortá-lo no meio daria um estalo —
+    // e uma tela que continua dizendo "RESPONDENDO" depois do clique parece
+    // que o botão não pegou.
+    setEscuta('parado')
+  }, [])
+
   return {
     conectado,
     interacoes,
@@ -347,5 +358,6 @@ export function usePainel(): EstadoDoPainel {
     esquecerFato,
     criarRotina,
     esquecerRotina,
+    calar,
   }
 }

@@ -13,7 +13,7 @@ import json
 import queue
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 
@@ -76,6 +76,12 @@ class Cerebro:
         self._socket: object | None = None
         self._proxima_tentativa = 0.0
 
+        # Quem atende as ordens vindas da API. Definido depois da construção
+        # porque quem sabe calar é o laço de voz, não este cliente.
+        self.ao_comando: Callable[[dict[str, object]], None] | None = None
+        self._ouvindo = threading.Thread(target=self._ouvir, daemon=True)
+        self._ouvindo.start()
+
         self._avisos: queue.Queue[dict[str, object]] = queue.Queue(
             maxsize=FILA_DE_AVISOS
         )
@@ -118,6 +124,55 @@ class Cerebro:
                 self._cliente.post(f"{self._url}/pipeline", json=evento)
             except Exception:  # noqa: BLE001 — ver docstring de `reportar`
                 pass
+
+    def _ouvir(self) -> None:
+        """Escuta as ordens da API, numa conexão só dela.
+
+        Separada da que envia, e não a mesma nos dois sentidos: a thread que
+        entrega avisos já usa aquele socket, e o `websocket-client` não promete
+        que enviar e receber ao mesmo tempo na mesma conexão seja seguro. Duas
+        conexões custam nada e removem a dúvida.
+
+        Sem a biblioteca, ou com a API fora do ar, este laço só dorme — e o
+        pipeline de voz continua funcionando inteiro. Ordem do painel é
+        conveniência; escutar e responder é a função.
+        """
+        while True:
+            try:
+                from websocket import create_connection
+            except ImportError:
+                return
+
+            endereco = self._url.replace("http://", "ws://").replace(
+                "https://", "wss://"
+            )
+            try:
+                socket = create_connection(
+                    f"{endereco}/pipeline/comandos", timeout=5
+                )
+            except Exception:  # noqa: BLE001 — ver docstring
+                time.sleep(3.0)
+                continue
+
+            try:
+                while True:
+                    bruto = socket.recv()
+                    if not bruto:
+                        break
+                    try:
+                        ordem = json.loads(bruto)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(ordem, dict) and self.ao_comando is not None:
+                        self.ao_comando(ordem)
+            except Exception:  # noqa: BLE001 — ver docstring
+                pass
+            finally:
+                try:
+                    socket.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(1.0)
 
     def _enviar_pelo_socket(self, evento: dict[str, object]) -> bool:
         """Tenta pelo WebSocket. Devolve se conseguiu.

@@ -285,6 +285,8 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
    * fala de verdade em vez de com um temporizador que finge acompanhar.
    */
   z.object({ tipo: z.literal('falando'), texto: z.string() }),
+  /** O pipeline calou a pedido do painel, e diz quanto áudio jogou fora. */
+  z.object({ tipo: z.literal('calou'), blocos: z.number().int().min(0) }),
   z.object({
     tipo: z.literal('pronto'),
     /** Identificador do sintetizador realmente carregado. */
@@ -470,6 +472,14 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
    * empurrar a tabela inteira para todo mundo a cada volta do agente.
    */
   z.object({ tipo: z.literal('diagnostico.pedir') }),
+  /**
+   * O botão vermelho: cala o agente no meio da resposta.
+   *
+   * Um agente de voz que não dá para interromper é irritante em uso diário, e
+   * "espera ele terminar" não é resposta quando a resposta já saiu errada na
+   * primeira frase.
+   */
+  z.object({ tipo: z.literal('calar') }),
   z.object({ tipo: z.literal('memoria.buscar'), termo: z.string() }),
   z.object({ tipo: z.literal('memoria.esquecer'), id: z.string() }),
   z.object({ tipo: z.literal('rotina.criar'), nova: NovaRotinaSchema }),

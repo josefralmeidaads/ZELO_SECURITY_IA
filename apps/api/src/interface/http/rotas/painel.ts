@@ -85,6 +85,12 @@ interface SocketDoPipeline {
   on(evento: 'close' | 'error', ouvinte: () => void): void
 }
 
+/** O canal de volta: ordens da API para o pipeline de voz. */
+interface SocketDeComandos {
+  send(dados: string): void
+  on(evento: 'close' | 'error', ouvinte: () => void): void
+}
+
 export function registrarRotasDoPainel(
   servidor: FastifyInstance,
   {
@@ -110,6 +116,25 @@ export function registrarRotasDoPainel(
    * A escolha, ao contrário, é do usuário e vai para o banco.
    */
   let audio: AudioDoPipeline = { entradas: [], saidas: [] }
+
+  /**
+   * Os pipelines de voz escutando ordens.
+   *
+   * Um conjunto e não um único socket: durante a troca de processo do
+   * `pnpm dev`, o novo conecta antes de o antigo fechar, e guardar só o último
+   * deixaria o comando indo para quem está morrendo.
+   */
+  const pipelines = new Set<SocketDeComandos>()
+
+  function mandarAoPipeline(ordem: { tipo: string }): void {
+    for (const socket of pipelines) {
+      try {
+        socket.send(JSON.stringify(ordem))
+      } catch {
+        // Socket morrendo. O `close` tira do conjunto.
+      }
+    }
+  }
 
   function escolha(): EscolhaDeAudio {
     return {
@@ -285,6 +310,12 @@ export function registrarRotasDoPainel(
         })
         return
 
+      case 'calar':
+        // O botão vermelho. Quem cala é o pipeline — ele é quem tem o
+        // alto-falante — então a API só repassa.
+        mandarAoPipeline({ tipo: 'calar' })
+        return
+
       case 'memoria.buscar':
         responder(socket, {
           tipo: 'memoria',
@@ -390,6 +421,27 @@ export function registrarRotasDoPainel(
    * partida (antes de o socket abrir), o de queda (se ele cair) e o que
    * qualquer `curl` usa para depurar sem cliente de WebSocket.
    */
+  /**
+   * O caminho de volta: a API mandando ordem para o pipeline de voz.
+   *
+   * Socket separado do de relatos, e não o mesmo nos dois sentidos: o cliente
+   * Python tem uma thread entregando avisos e precisaria de outra lendo, e
+   * `websocket-client` não promete que enviar e receber ao mesmo tempo na
+   * mesma conexão seja seguro. Duas conexões custam nada e removem a dúvida.
+   */
+  servidor.get(
+    '/pipeline/comandos',
+    { websocket: true },
+    (socket: SocketDeComandos) => {
+      pipelines.add(socket)
+      const sair = (): void => {
+        pipelines.delete(socket)
+      }
+      socket.on('close', sair)
+      socket.on('error', sair)
+    },
+  )
+
   servidor.get(
     '/pipeline/eventos',
     { websocket: true },
