@@ -15,6 +15,11 @@ import { defineConfig } from 'vite'
  */
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // O `.env` do projeto vive na raiz do repositório, não em `apps/web`. Sem
+  // isto o Vite procura ao lado do `index.html`, não acha, e `VITE_API_TOKEN`
+  // chega ao painel como `undefined` — que no celular vira 401 em toda
+  // chamada.
+  envDir: '../..',
   server: {
     host: process.env['VITE_HOST'] ?? '127.0.0.1',
     port: 5173,

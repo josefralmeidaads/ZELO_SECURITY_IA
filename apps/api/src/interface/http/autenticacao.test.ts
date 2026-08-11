@@ -118,3 +118,27 @@ test('o token some do log: URL com segredo acaba em arquivo', () => {
   assert.equal(redigirUrl(`/eventos?token=${TOKEN}`), '/eventos?token=***')
   assert.equal(redigirUrl('/diagnostico'), '/diagnostico')
 })
+
+test('o 401 carrega o cabeçalho de origem, senão o navegador esconde o erro', async () => {
+  // Este teste nasceu de um defeito real: o hook do token corria antes do de
+  // CORS, o 401 saía sem `access-control-allow-origin`, e o painel no celular
+  // mostrava "Failed to fetch" — sintoma de rede quebrada para um problema de
+  // credencial. O erro tem que conseguir chegar até quem o causou.
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(ambienteExposto())
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '192.168.1.50',
+    headers: { origin: 'http://127.0.0.1:5173' },
+  })
+
+  assert.equal(resposta.statusCode, 401)
+  assert.equal(
+    resposta.headers['access-control-allow-origin'],
+    'http://127.0.0.1:5173',
+  )
+
+  await servidor.close()
+})

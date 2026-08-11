@@ -47,10 +47,6 @@ export async function criarServidor(
 
   await servidor.register(websocket)
 
-  // D5: com a API exposta fora da máquina, tudo que vem de fora apresenta o
-  // token. Sem efeito no padrão, que é fechada em 127.0.0.1.
-  exigirToken(servidor, ambiente)
-
   // O painel roda no Vite, em outra porta. Sem isto o navegador recusa a
   // chamada — e a API continua presa a 127.0.0.1 (D5), então liberar a origem
   // local não abre nada para a rede.
@@ -79,6 +75,16 @@ export async function criarServidor(
     }
     seguir()
   })
+
+  // **Depois do CORS, e a ordem importa.** Os hooks correm na ordem de
+  // registro: com este antes, a resposta 401 saía sem `access-control-allow-origin`,
+  // o navegador a descartava, e o painel mostrava "Failed to fetch" — um
+  // sintoma que parece rede quebrada e é credencial faltando. O erro precisa
+  // conseguir chegar até quem o causou.
+  //
+  // D5: com a API exposta fora da máquina, tudo que vem de fora apresenta o
+  // token. Sem efeito no padrão, que é fechada em 127.0.0.1.
+  exigirToken(servidor, ambiente)
 
   // Pedido malformado e regra de domínio violada são erro de quem chamou —
   // 400, não 500. Sem isto, um enunciado vazio viraria "erro interno" e
