@@ -8,35 +8,18 @@ decisão, ele sai daqui e entra em `decisoes.md`.
 
 ---
 
-## Gravar o áudio de referência da voz privada
+## O ruído do microfone limita a voz privada
 
-**Fase 8, último item.** O adapter está pronto e medido (D22, D23), mas todas
-as medições usaram uma saída do Piper como locutor — vale para latência, não
-para timbre. A voz só vira a sua quando existir a gravação.
+**Resolvido em parte.** A gravação de referência existe desde 2026-08-12, feita
+com `voice/gravar_referencia.py`: 3min50s, pico em −3 dBFS, sem estouro.
 
-O que precisa:
+O que sobrou é a qualidade do sinal. O ruído entre palavras ficou em −52,7 dBFS
+— **SNR de 29 dB**, contra os 40 e poucos de uma gravação folgada. A causa é o
+ganho: o microfone entrava baixo demais e precisou de +15 dB no Windows, que
+sobem o chiado do pré-amplificador junto com a voz.
 
-- **3 a 10 minutos** de fala limpa sua, em WAV mono
-- Áudio **sujo rende clone pior que áudio curto** (`voice/CLAUDE.md`): sem
-  música de fundo, sem reverb forte, sem fala sobreposta
-- Guardar em `voice/tts/voices/` — a pasta está no `.gitignore`, e é assim que
-  fica
-
-Depois: `VOICE_REFERENCIA` no `.env` apontando para o arquivo, e
-`VOICE_PROFILE=privada`. Nada mais muda.
-
----
-
-## D20 — controlar o computador por voz, sob lista de permissão
-
-Registrada em `decisoes.md`, **não implementada**. Nasceu do teste em que o
-agente disse ter aberto o bloco de notas — duas vezes, sem ter aberto nada.
-
-Enquanto não existir, o problema imediato não é a funcionalidade ausente: é o
-agente **afirmar execução que não aconteceu**. Vale decidir se a persona
-deveria recusar o pedido explicitamente antes de a lista de permissão existir.
-
----
+Se o clone soar chiado, o caminho é **chegar mais perto do microfone e baixar o
+boost**, e regravar. Gravar mais tempo no mesmo SNR não melhora nada.
 
 ---
 

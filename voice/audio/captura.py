@@ -22,9 +22,21 @@ class MicrofoneIndisponivel(RuntimeError):
 
 
 class Microfone:
-    """Stream de entrada. Use como context manager."""
+    """Stream de entrada. Use como context manager.
 
-    def __init__(self, dispositivo: int | str | None = None) -> None:
+    A taxa e o tamanho do quadro são parâmetros porque a gravação da voz de
+    referência captura em 24kHz — o pipeline vive em 16kHz, que é o que o
+    openWakeWord e o faster-whisper consomem, mas reamostrar para cima na hora
+    de clonar timbre não devolve o que a captura jogou fora. Os padrões são os
+    do pipeline; quem não passa nada continua no comportamento de sempre.
+    """
+
+    def __init__(
+        self,
+        dispositivo: int | str | None = None,
+        taxa: int = TAXA_DE_AMOSTRAGEM,
+        amostras_por_quadro: int = AMOSTRAS_POR_QUADRO,
+    ) -> None:
         try:
             import sounddevice
         except ImportError as erro:  # pragma: no cover
@@ -34,6 +46,8 @@ class Microfone:
 
         self._sd = sounddevice
         self._dispositivo = dispositivo
+        self._taxa = taxa
+        self._quadro = amostras_por_quadro
         self._fila: queue.Queue[np.ndarray] = queue.Queue()
         self._stream = None
 
@@ -46,8 +60,8 @@ class Microfone:
     def __enter__(self) -> Microfone:
         try:
             self._stream = self._sd.InputStream(
-                samplerate=TAXA_DE_AMOSTRAGEM,
-                blocksize=AMOSTRAS_POR_QUADRO,
+                samplerate=self._taxa,
+                blocksize=self._quadro,
                 dtype="int16",
                 channels=1,
                 device=self._dispositivo,
@@ -83,7 +97,7 @@ class Microfone:
         que reagir é mais urgente. Um quadro de silêncio solta o laço, que
         então percebe a mudança e reabre com o aparelho novo.
         """
-        self._fila.put(np.zeros(AMOSTRAS_POR_QUADRO, dtype=np.int16))
+        self._fila.put(np.zeros(self._quadro, dtype=np.int16))
 
     def descartar_acumulado(self) -> int:
         """Joga fora o que entrou enquanto ninguém consumia.

@@ -80,6 +80,13 @@ está ativa; trocar exige um ato deliberado fora dele. É o mesmo raciocínio do
 
 A clonagem parte de áudio que **você possui legalmente**. Não é papel deste repositório contornar proteção de mídia nem obter material de fontes não autorizadas — nenhum script aqui deve fazer isso.
 
+**Para gravar a própria voz**, `voice/gravar_referencia.py` faz o caminho
+inteiro: mede o ruído da sala, grava frase a frase em 24kHz mono, reprova
+tomada estourada ou baixa demais, apara silêncio e normaliza o pico. O destino
+sai de `--saida` ou de `VOICE_REFERENCIA` — sem padrão, pelo inegociável 3.
+Gravado assim, o pipeline abaixo não é necessário: ele existe para áudio que
+veio de outra fonte.
+
 Pipeline de preparação, dado que o áudio já está em mãos:
 
 1. **Separação de voz** — `Demucs` ou UVR isolam a fala de música e efeitos. Filme é o pior caso possível: trilha, explosão e diálogo sobrepostos.
