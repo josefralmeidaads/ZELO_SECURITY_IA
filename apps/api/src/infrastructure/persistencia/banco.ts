@@ -101,7 +101,8 @@ function migrar(banco: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS aplicativo_aprendido (
       nome         TEXT PRIMARY KEY,
       executavel   TEXT NOT NULL,
-      aprendido_em TEXT NOT NULL
+      aprendido_em TEXT NOT NULL,
+      apelidos     TEXT NOT NULL DEFAULT '[]'
     );
 
     -- Escolhas que o painel faz e precisam sobreviver ao reboot, como o
@@ -137,4 +138,25 @@ function migrar(banco: DatabaseSync): void {
         REFERENCES compartilhamento (id) ON DELETE CASCADE
     );
   `)
+
+  /*
+   * A primeira coluna acrescentada a uma tabela que já existe em disco.
+   *
+   * `IF NOT EXISTS` cobre tabela nova e não cobre coluna nova: quem já rodou a
+   * versão anterior tem `aplicativo_aprendido` sem `apelidos`, e o `CREATE`
+   * acima passa direto por ela. O `ALTER` fecha essa lacuna.
+   *
+   * Em try/catch porque o SQLite não tem `ADD COLUMN IF NOT EXISTS`, e a única
+   * forma de perguntar "já tem?" seria ler o esquema para depois decidir —
+   * duas idas ao banco onde uma exceção esperada resolve. Ainda não justifica
+   * uma ferramenta de migração (ver acima); a segunda coluna talvez justifique.
+   */
+  try {
+    banco.exec(
+      `ALTER TABLE aplicativo_aprendido
+         ADD COLUMN apelidos TEXT NOT NULL DEFAULT '[]'`,
+    )
+  } catch {
+    // Já existe. É o caso normal em toda execução depois da primeira.
+  }
 }

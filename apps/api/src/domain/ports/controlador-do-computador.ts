@@ -28,7 +28,11 @@ export interface ControladorDoComputador {
    * O que muda é quem a escreve. Persistir é problema de quem chama — este
    * método só faz o que aprendeu valer agora.
    */
-  aprender(nome: string, executavel: string): Aplicativo
+  aprender(
+    nome: string,
+    executavel: string,
+    apelidos?: readonly string[],
+  ): Aplicativo
 
   /**
    * Abre o aplicativo. Só é chamado com algo que veio de `permitidos()`.
@@ -54,6 +58,21 @@ export interface ControladorDoComputador {
    * ninguém ter perguntado.
    */
   fecharDescartando(aplicativo: Aplicativo): Promise<void>
+
+  /**
+   * Manda o programa salvar o que está aberto (Ctrl+S).
+   *
+   * A terceira saída do impasse, ao lado de descartar e desistir. Salvar é o
+   * que a maior parte das pessoas quer quando o programa pergunta, e até aqui
+   * o agente só sabia oferecer as duas piores opções.
+   *
+   * **Não garante que salvou.** Ctrl+S é universal para arquivo que já tem
+   * nome; para um documento novo ele abre um diálogo pedindo nome, e este
+   * método não sabe respondê-lo. Por isso quem chama fecha em seguida e
+   * confere — o veredito é o programa ter sumido, nunca o Ctrl+S ter sido
+   * enviado.
+   */
+  salvar(aplicativo: Aplicativo): Promise<void>
 
   /**
    * Escreve texto dentro do aplicativo, como se digitado.
@@ -94,6 +113,25 @@ export class ProgramaEsperandoSalvar extends Error {
   constructor(nome: string) {
     super(`${nome} está esperando o senhor decidir sobre o que não foi salvo.`)
     this.name = 'ProgramaEsperandoSalvar'
+  }
+}
+
+/**
+ * Pediram para fechar uma peça do próprio Windows.
+ *
+ * Erro próprio porque a recusa é de outra natureza: não é falta de permissão
+ * nem programa ausente — é que fechar aquilo **derruba a área de trabalho**.
+ * Matar o `explorer.exe` leva a barra de tarefas junto; matar `csrss` ou
+ * `lsass` derruba a sessão inteira.
+ *
+ * Nasceu de um estrago real: pedido para fechar o Explorador de Arquivos, o
+ * agente matou a árvore do `explorer.exe` e o Edge foi junto, porque tinha
+ * sido aberto pela barra de tarefas.
+ */
+export class ProgramaDoSistema extends Error {
+  constructor(nome: string) {
+    super(`${nome} faz parte do Windows e não pode ser fechado assim.`)
+    this.name = 'ProgramaDoSistema'
   }
 }
 

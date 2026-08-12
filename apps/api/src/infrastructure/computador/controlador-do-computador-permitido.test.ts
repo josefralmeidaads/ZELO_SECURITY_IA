@@ -34,6 +34,29 @@ test('a lista cresce com o que foi ensinado por voz', () => {
   )
 })
 
+test('o nome falado vira apelido, e é por ele que se pede depois', () => {
+  /*
+   * O caso que aconteceu de verdade: aprendeu "Docker Desktop", disse que
+   * aprendeu, e não abria com "abra o Docker" — a lista casa a chave inteira
+   * contra a frase, e "docker desktop" não está dentro de "abra o docker".
+   */
+  const controlador = new ControladorDoComputadorPermitido('')
+
+  controlador.aprender('Docker Desktop', 'C:\\Docker\\Docker Desktop.exe', [
+    'Docker',
+  ])
+
+  const chaves = controlador.permitidos().map((app) => app.chave)
+  assert.ok(chaves.includes('docker'))
+  assert.ok(chaves.includes('docker desktop'))
+  // O nome continua sendo o instalado nas duas entradas: é o que o agente
+  // fala de volta, e "Abrindo docker, senhor" soaria como outra coisa.
+  assert.deepEqual(
+    [...new Set(controlador.permitidos().map((app) => app.nome))],
+    ['Docker Desktop'],
+  )
+})
+
 test('aprender de novo corrige o caminho sem duplicar a entrada', () => {
   // É assim que o usuário conserta um executável errado sem abrir o banco.
   const controlador = new ControladorDoComputadorPermitido('')
@@ -42,6 +65,31 @@ test('aprender de novo corrige o caminho sem duplicar a entrada', () => {
   controlador.aprender('Spotify', 'C:\\certo\\Spotify.exe')
 
   assert.equal(controlador.permitidos().length, 1)
+})
+
+test('peça do Windows é recusada, mesmo estando na lista de permissão', async () => {
+  /*
+   * A última barreira, e ela existe por causa de um estrago real: pedido para
+   * fechar o Explorador de Arquivos, o agente matou a árvore do `explorer.exe`
+   * e o Edge foi junto — tinha sido aberto pela barra de tarefas, então era
+   * processo filho. "O Microsoft Edge foi fechado inesperadamente", numa
+   * janela que ninguém mandou fechar.
+   *
+   * A lista de permissão não protege disto: ela responde "pode?", e aqui a
+   * pergunta é "faz sentido?".
+   */
+  const controlador = new ControladorDoComputadorPermitido(
+    'gerenciador de janelas=dwm.exe',
+  )
+  const alvo = controlador.permitidos()[0]
+  assert.ok(alvo)
+
+  await assert.rejects(() => controlador.fechar(alvo), {
+    name: 'ProgramaDoSistema',
+  })
+  await assert.rejects(() => controlador.fecharDescartando(alvo), {
+    name: 'ProgramaDoSistema',
+  })
 })
 
 test('o que foi ensinado passa pelas mesmas recusas do arquivo', () => {

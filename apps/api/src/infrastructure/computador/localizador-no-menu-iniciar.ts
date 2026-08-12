@@ -4,7 +4,10 @@ import type {
   LocalizadorDePrograma,
   ProgramaEncontrado,
 } from '../../domain/ports/localizador-de-programa.js'
-import { normalizar } from '../../domain/value-objects/texto.js'
+import {
+  contemExpressaoParecida,
+  normalizar,
+} from '../../domain/value-objects/texto.js'
 
 /**
  * Acha programas instalados pelos atalhos do menu iniciar.
@@ -73,9 +76,15 @@ export class LocalizadorNoMenuIniciar implements LocalizadorDePrograma {
     const vistos = new Set<string>()
     const unicos: ProgramaEncontrado[] = []
     for (const { programa } of ranqueados) {
+      // Pelo caminho **e** pelo nome. O caminho tira o Chrome que aparece em
+      // duas fontes; o nome tira o "achei mais de um: spotify_cli ou
+      // spotify_cli", que é uma pergunta sem resposta possível para quem
+      // responde falando.
       const chave = programa.executavel.toLowerCase()
-      if (vistos.has(chave)) continue
+      const porNome = normalizar(programa.nome)
+      if (vistos.has(chave) || vistos.has(porNome)) continue
       vistos.add(chave)
+      vistos.add(porNome)
       unicos.push(programa)
       if (unicos.length === 5) break
     }
@@ -90,6 +99,19 @@ export class LocalizadorNoMenuIniciar implements LocalizadorDePrograma {
     }
 
     const lidos = await lerAtalhos()
+
+    /*
+     * **Lista vazia não entra no cache.**
+     *
+     * Uma máquina real sempre tem algo instalado, então vazio aqui significa
+     * que a leitura falhou — PowerShell que não subiu, JSON que não veio. Sem
+     * esta guarda, uma falha de um segundo virava cinco minutos de "não achei
+     * nenhum programa" para tudo o que fosse perguntado, e o sintoma não
+     * apontaria para a causa: a segunda tentativa falharia igual, em silêncio,
+     * sem sequer tentar de novo.
+     */
+    if (lidos.length === 0) return lidos
+
     this.#cache = lidos
     this.#lidoEm = agora
     return lidos
@@ -137,6 +159,22 @@ function pontuar(falado: string, instalado: string): number {
   // Sem fronteira de palavra: "edge" dentro de "Microsoft Edge" já foi pego
   // acima; aqui sobra o caso de digitação junta, que vale menos.
   if (instalado.includes(falado)) return 30
+
+  /*
+   * Última faixa: o que o reconhecimento de fala errou por uma letra.
+   *
+   * Mesmo raciocínio que fez D20 ganhar tolerância depois de três "bloco de
+   * nota" perdidos — e aqui pesa mais, porque nome de programa costuma ser
+   * palavra estrangeira. "Docker" dito em português volta do Whisper como
+   * "doker", "dockar", "docher".
+   *
+   * Vale só para o nome inteiro e para palavra longa: abaixo de cinco letras,
+   * uma diferença já é outro programa.
+   */
+  if (falado.length >= 5 && contemExpressaoParecida(instalado, falado)) {
+    return 20
+  }
+
   return 0
 }
 

@@ -106,6 +106,10 @@ class ComputadorDeTeste implements ControladorDoComputador {
     return Promise.resolve()
   }
 
+  salvar(): Promise<void> {
+    return Promise.resolve()
+  }
+
   digitar(): Promise<void> {
     return Promise.resolve()
   }
@@ -162,7 +166,7 @@ test('aprende, guarda, e lê de volta o caminho', async () => {
 
   const desfecho = await dizer('aprenda a abrir o Spotify')
 
-  assert.deepEqual(aplicativos.guardados, [SPOTIFY])
+  assert.equal(aplicativos.guardados[0]?.executavel, SPOTIFY.executavel)
   assert.ok(computador.permitidos().some((app) => app.nome === 'Spotify'))
   // O caminho vai na fala: é o que o usuário precisa conferir, e um "guardei"
   // sozinho não mostraria o executável errado.
@@ -193,20 +197,19 @@ test('o que foi aprendido passa a abrir', async () => {
   assert.equal(depois.tipo, 'abrir_programa')
 })
 
-test('programa desconhecido e fora do vocabulário ainda escapa para o LLM', async () => {
+test('sem o segundo passe, programa desconhecido escapa para o LLM', async () => {
   /*
-   * **Um buraco conhecido, documentado aqui de propósito.**
+   * **A fresta que D20 não fechava, e o que a fecha.**
    *
    * "Abra o Spotify" antes de ensinar não casa com a lista de permissão nem
    * com `PALAVRAS_DE_PROGRAMA` — que é vocabulário fixo. Sem casar com
    * nenhuma das duas, o pedido vira conversa, e o modelo responde que abriu.
-   * É a mentira de D20 sobrevivendo por uma fresta que D20 não fechou: ela
-   * só recusa o que **soa** como programa.
+   * D20 só recusa o que **soa** como programa.
    *
-   * Fecha no passo 3 de D31, e sem lista nova: o segundo passe do LLM vai
-   * mapear isto para a capacidade de abrir programa com um parâmetro, e a
-   * recusa passa a vir do domínio. Este teste vira o contrário quando isso
-   * existir — e é essa mudança que vai provar que fechou.
+   * Aqui não há interpretador injetado, então este é o comportamento antigo,
+   * preservado no teste para a diferença ficar visível. Com o segundo passe de
+   * D31 ligado, o mesmo pedido vira recusa — ver `segundo-passe.test.ts`, "a
+   * fresta de D20 fechou".
    */
   const { dizer } = montar([SPOTIFY])
 
@@ -249,13 +252,20 @@ test('empate vira pergunta, nunca palpite', async () => {
   assert.match(falado(desfecho), /Google Chrome/)
 })
 
-test('o programa aprendido sobrevive ao reinício', async () => {
+test('o programa aprendido sobrevive ao reinício, com o apelido junto', async () => {
   // O repositório é o que faz "aprendeu" valer amanhã. Sem ele, a lista
   // voltaria ao `.env` no próximo boot e o usuário ensinaria de novo todo dia.
-  const { dizer, aplicativos } = montar([SPOTIFY])
+  //
+  // O apelido vai junto pelo caso do Docker: aprendido como "Docker Desktop",
+  // pedido como "Docker". Sem persistir o apelido, o reinício desfaria isso.
+  const { dizer, aplicativos } = montar([
+    { nome: 'Docker Desktop', executavel: 'C:\\Docker\\Docker Desktop.exe' },
+  ])
 
-  await dizer('aprenda a abrir o Spotify')
+  await dizer('aprenda a abrir o Docker')
 
-  const guardados = await aplicativos.listar()
-  assert.deepEqual(guardados, [SPOTIFY])
+  const guardado = (await aplicativos.listar())[0]
+  assert.ok(guardado)
+  assert.equal(guardado.nome, 'Docker Desktop')
+  assert.deepEqual(guardado.apelidos, ['Docker'])
 })

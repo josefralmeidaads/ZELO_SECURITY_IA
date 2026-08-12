@@ -8,6 +8,27 @@ import type {
 interface LinhaDeAplicativo {
   nome: string
   executavel: string
+  apelidos: string | null
+}
+
+/**
+ * Linha gravada antes da coluna existir devolve `null` aqui.
+ *
+ * Vira lista vazia em vez de derrubar a leitura: quem aprendeu um programa na
+ * versão anterior continua com ele funcionando pelo nome instalado, e ganha o
+ * apelido na próxima vez que ensinar. JSON quebrado tem o mesmo desfecho — um
+ * apelido perdido não vale uma exceção no boot.
+ */
+function interpretarApelidos(bruto: string | null): readonly string[] {
+  if (bruto === null || bruto.trim() === '') return []
+  try {
+    const lido: unknown = JSON.parse(bruto)
+    return Array.isArray(lido)
+      ? lido.filter((item): item is string => typeof item === 'string')
+      : []
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -24,7 +45,8 @@ export class RepositorioDeAplicativosSqlite implements RepositorioDeAplicativos 
   listar(): Promise<readonly ProgramaEncontrado[]> {
     const linhas = this.banco
       .prepare(
-        'SELECT nome, executavel FROM aplicativo_aprendido ORDER BY nome',
+        `SELECT nome, executavel, apelidos
+           FROM aplicativo_aprendido ORDER BY nome`,
       )
       .all() as unknown as LinhaDeAplicativo[]
 
@@ -32,6 +54,7 @@ export class RepositorioDeAplicativosSqlite implements RepositorioDeAplicativos 
       linhas.map((linha) => ({
         nome: linha.nome,
         executavel: linha.executavel,
+        apelidos: interpretarApelidos(linha.apelidos),
       })),
     )
   }
@@ -40,10 +63,15 @@ export class RepositorioDeAplicativosSqlite implements RepositorioDeAplicativos 
     this.banco
       .prepare(
         `INSERT OR REPLACE INTO aplicativo_aprendido
-           (nome, executavel, aprendido_em)
-         VALUES (?, ?, ?)`,
+           (nome, executavel, aprendido_em, apelidos)
+         VALUES (?, ?, ?, ?)`,
       )
-      .run(programa.nome, programa.executavel, new Date().toISOString())
+      .run(
+        programa.nome,
+        programa.executavel,
+        new Date().toISOString(),
+        JSON.stringify(programa.apelidos ?? []),
+      )
     return Promise.resolve()
   }
 

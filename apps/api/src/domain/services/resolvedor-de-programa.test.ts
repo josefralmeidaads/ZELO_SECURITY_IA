@@ -82,15 +82,29 @@ test('"sem salvar" resolve como descarte, e nunca como conversa', () => {
   ]) {
     const intencao = resolver(pedido)
     assert.equal(intencao.tipo, 'descartar', pedido)
-    assert.equal((intencao as { descartar: boolean }).descartar, true, pedido)
+    assert.equal((intencao as { decisao: string }).decisao, 'descartar', pedido)
   }
 })
 
 test('"deixe aberto" desiste de fechar em vez de descartar', () => {
-  for (const pedido of ['deixe aberto', 'não feche', 'quero salvar', 'salve']) {
+  for (const pedido of ['deixe aberto', 'não feche', 'deixa assim']) {
     const intencao = resolver(pedido)
     assert.equal(intencao.tipo, 'descartar', pedido)
-    assert.equal((intencao as { descartar: boolean }).descartar, false, pedido)
+    assert.equal((intencao as { decisao: string }).decisao, 'desistir', pedido)
+  }
+})
+
+test('"salve e feche" é a terceira saída, e a que mais gente escolhe', () => {
+  // Ate a segunda versao havia so duas saidas, e faltava justamente esta.
+  for (const pedido of [
+    'salve e feche',
+    'pode salvar',
+    'quero salvar',
+    'salve',
+  ]) {
+    const intencao = resolver(pedido)
+    assert.equal(intencao.tipo, 'descartar', pedido)
+    assert.equal((intencao as { decisao: string }).decisao, 'salvar', pedido)
   }
 })
 

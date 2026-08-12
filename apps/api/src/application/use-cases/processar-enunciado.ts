@@ -11,6 +11,7 @@ import type {
   RepositorioDeAplicativos,
 } from '../../domain/ports/localizador-de-programa.js'
 import {
+  ProgramaDoSistema,
   ProgramaEsperandoSalvar,
   type ControladorDoComputador,
 } from '../../domain/ports/controlador-do-computador.js'
@@ -24,7 +25,12 @@ import {
   horaPorExtenso,
 } from '../../domain/services/hora-por-extenso.js'
 import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
-import type { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
+import {
+  parecePedido,
+  type ResolvedorDeIntencao,
+} from '../../domain/services/resolvedor-de-intencao.js'
+import type { InterpretadorDeCapacidades } from '../../domain/ports/interpretador-de-capacidades.js'
+import { intencaoDaChamada } from '../../domain/value-objects/capacidade.js'
 import type { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
 import { Rotina, type AcaoDaRotina } from '../../domain/entities/rotina.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
@@ -83,6 +89,8 @@ export interface DependenciasDeProcessamento {
   readonly localizadorDePrograma?: LocalizadorDePrograma
   /** Onde o programa aprendido sobrevive ao reinício. */
   readonly aplicativos?: RepositorioDeAplicativos
+  /** D31, passo 3. Ausente = só as regras resolvem, como antes. */
+  readonly interpretador?: InterpretadorDeCapacidades
   /** Avisa o pipeline para capturar sem palavra de ativação (ditado). */
   readonly escuta?: AvisadorDeEscuta
   readonly relogio: Relogio
@@ -170,6 +178,53 @@ export class ProcessarEnunciado {
     this.deps.escuta?.ditando(false)
   }
 
+  /**
+   * As regras primeiro; o modelo só no que sobrou (D31, passo 3).
+   *
+   * A ordem é o projeto inteiro em três linhas. Comando de dispositivo, hora,
+   * conta e rotina continuam sendo resolvidos por regra, determinísticos e sem
+   * pagar uma ida ao modelo — a fase 2 mediu o que acontece quando não são.
+   * O segundo passe existe para o que as regras **não têm como** cobrir: o
+   * nome de um programa que ninguém escreveu numa lista.
+   *
+   * Três portões antes de gastar a chamada: precisa ser conversa, não pode
+   * estar ditando, e a frase precisa ter verbo de ação. Sem eles, "bom dia,
+   * como você está?" pagaria uma classificação antes de cada resposta.
+   */
+  private async resolverComSegundoPasse(
+    enunciado: Enunciado,
+    dispositivos: readonly Dispositivo[],
+    rotinas: readonly Rotina[],
+    ditando: boolean,
+  ): Promise<Intencao> {
+    // A lista de permissão vai ao resolvedor a cada volta: é ele quem decide
+    // se o pedido é permitido, e a decisão precisa ser tomada com a lista à
+    // mão — não depois, no adapter, onde o teste de domínio não alcança.
+    const aplicativos = this.deps.computador?.permitidos() ?? []
+    const servicos = this.deps.navegador?.servicos() ?? []
+
+    const porRegra = this.deps.resolvedor.resolver(
+      enunciado,
+      dispositivos,
+      rotinas,
+      aplicativos,
+      servicos,
+    )
+
+    if (porRegra.tipo !== 'conversa') return porRegra
+    if (ditando) return porRegra
+    if (this.deps.interpretador === undefined) return porRegra
+    if (!parecePedido(enunciado.texto)) return porRegra
+
+    const chamada = await this.deps.interpretador.interpretar(enunciado.texto)
+    if (chamada === undefined) return porRegra
+
+    // O modelo escolheu o que **tentar**; quem decide o que acontece é o
+    // domínio, contra as mesmas listas de permissão. Não deu para converter?
+    // Conversa, como antes.
+    return intencaoDaChamada(chamada, aplicativos, servicos) ?? porRegra
+  }
+
   async executar(sessaoId: string, enunciado: Enunciado): Promise<Desfecho> {
     const interacao = Interacao.iniciar(
       this.deps.novoId(),
@@ -183,15 +238,14 @@ export class ProcessarEnunciado {
       this.deps.controlador.listar(),
       this.deps.rotinas.listar(),
     ])
-    const intencao = this.deps.resolvedor.resolver(
+    const intencao = await this.resolverComSegundoPasse(
       enunciado,
       dispositivos,
       rotinas,
-      // A lista de permissão vai ao resolvedor a cada volta: é ele quem decide
-      // se o pedido é permitido, e a decisão precisa ser tomada com a lista à
-      // mão — não depois, no adapter, onde o teste de domínio não alcança.
-      this.deps.computador?.permitidos() ?? [],
-      this.deps.navegador?.servicos() ?? [],
+      // Ditando, o segundo passe fica **desligado**: o que o usuário está
+      // ditando é texto, não pedido, e mandar cada frase de um documento ao
+      // classificador transformaria a redação num campo minado de comandos.
+      this.#ditando.has(sessaoId),
     )
     interacao.encerrarEtapa('resolucao')
     interacao.registrarIntencao(intencao)
@@ -322,26 +376,64 @@ export class ProcessarEnunciado {
         return { tipo: 'responder', texto, interacao }
       }
 
-      if (!intencao.descartar) {
-        const texto = `Deixando o ${pendente.aplicativo.nome} aberto, senhor.`
+      const alvo = pendente.aplicativo
+
+      if (intencao.decisao === 'desistir') {
+        const texto = `Deixando o ${alvo.nome} aberto, senhor.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('sucesso')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      if (intencao.decisao === 'salvar') {
+        /*
+         * Salvar e fechar, nesta ordem, **conferindo no fim**.
+         *
+         * O Ctrl+S não devolve se salvou: num documento que nunca teve nome, o
+         * programa abre um diálogo pedindo um e fica esperando. Por isso o
+         * veredito é o mesmo de sempre — o programa sumiu ou não sumiu — e a
+         * frase segue o veredito, não a intenção.
+         */
+        try {
+          await this.deps.computador?.salvar(alvo)
+          await this.deps.computador?.fechar(alvo)
+        } catch {
+          // Continua aberto. Muito provavelmente o diálogo de "salvar como",
+          // que pede um nome de arquivo — e nome de arquivo é coisa que este
+          // agente não inventa por conta própria.
+          this.#fechamentoPendente.set(sessaoId, {
+            aplicativo: alvo,
+            quando: agora,
+          })
+          const texto =
+            `Salvei o que deu, senhor, mas o ${alvo.nome} continua aberto — ` +
+            `deve estar pedindo um nome de arquivo. Diga "sem salvar" se ` +
+            `puder descartar.`
+          interacao.registrarResposta(texto)
+          interacao.concluir('falha')
+          return { tipo: 'responder', texto, interacao }
+        }
+
+        this.#pararDeDitarSe(sessaoId, alvo)
+        const texto = `Salvo e fechado, senhor.`
         interacao.registrarResposta(texto)
         interacao.concluir('sucesso')
         return { tipo: 'responder', texto, interacao }
       }
 
       try {
-        await this.deps.computador?.fecharDescartando(pendente.aplicativo)
+        await this.deps.computador?.fecharDescartando(alvo)
       } catch {
         // Continua na tela depois do `/F`. Dizer que fechou aqui seria a
         // mentira de D20 outra vez, agora com o trabalho perdido de brinde.
-        const texto = `Não consegui fechar o ${pendente.aplicativo.nome}, senhor.`
+        const texto = `Não consegui fechar o ${alvo.nome}, senhor.`
         interacao.registrarResposta(texto)
         interacao.concluir('falha')
         return { tipo: 'responder', texto, interacao }
       }
 
-      this.#pararDeDitarSe(sessaoId, pendente.aplicativo)
-      const texto = `${pendente.aplicativo.nome} fechado sem salvar, senhor.`
+      this.#pararDeDitarSe(sessaoId, alvo)
+      const texto = `${alvo.nome} fechado sem salvar, senhor.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }
@@ -441,10 +533,25 @@ export class ProcessarEnunciado {
            */
           this.#pararDeDitarSe(sessaoId, intencao.aplicativo)
 
+          // A frase descreve o que se **observou** — o programa continua na
+          // tela —, e não uma causa que ninguém verificou. A primeira versão
+          // afirmava a caixa de diálogo e errava no Docker, que só demorava
+          // a sair.
           const texto =
-            `Pedi para fechar, senhor, mas o ${nome} está perguntando sobre ` +
-            `o que não foi salvo. Diga "sem salvar" para eu descartar, ou ` +
-            `"deixe aberto".`
+            `O ${nome} continua aberto, senhor. Deve estar perguntando sobre ` +
+            `o que não foi salvo. Diga "salve e feche", "sem salvar" para eu ` +
+            `descartar, ou "deixe aberto".`
+          interacao.registrarResposta(texto)
+          interacao.concluir('falha')
+          return { tipo: 'responder', texto, interacao }
+        }
+
+        if (erro instanceof ProgramaDoSistema) {
+          // Recusa própria, e o motivo vai junto: sem ele o usuário repete o
+          // pedido achando que não foi ouvido.
+          const texto =
+            `${nome} faz parte do Windows, senhor. Fechá-lo derrubaria a ` +
+            `barra de tarefas.`
           interacao.registrarResposta(texto)
           interacao.concluir('falha')
           return { tipo: 'responder', texto, interacao }
@@ -664,11 +771,22 @@ export class ProcessarEnunciado {
     const escolhido = achados[0]
     if (escolhido === undefined) return responder('Não achei, senhor.', false)
 
+    /*
+     * **O nome falado entra como apelido, e isso não é detalhe.**
+     *
+     * Veio de um caso real: o agente aprendeu "Docker Desktop" — o nome
+     * instalado —, disse que tinha aprendido, e depois não abria com "abra o
+     * Docker". A lista casa a chave inteira contra a frase, e "docker desktop"
+     * não está dentro de "abra o docker". Quem ensinou disse "Docker", e é por
+     * "Docker" que ele vai pedir amanhã.
+     */
+    const apelidos = [nome]
+
     // A lista vale agora; o banco faz valer no próximo boot. Nesta ordem: se a
     // escrita falhar, o usuário ainda consegue usar o que pediu nesta sessão,
     // e o pior caso é ter de ensinar de novo amanhã.
-    computador.aprender(escolhido.nome, escolhido.executavel)
-    await this.deps.aplicativos?.guardar(escolhido)
+    computador.aprender(escolhido.nome, escolhido.executavel, apelidos)
+    await this.deps.aplicativos?.guardar({ ...escolhido, apelidos })
 
     return responder(
       `Aprendi, senhor. ${escolhido.nome}, em ${escolhido.executavel}. ` +

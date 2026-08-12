@@ -102,6 +102,13 @@ class ComputadorDeTeste implements ControladorDoComputador {
     return Promise.resolve()
   }
 
+  salvar(): Promise<void> {
+    this.chamadas.push('salvar')
+    // Salvou: o proximo `fechar` passa, como no programa de verdade.
+    this.textoNaoSalvo = false
+    return Promise.resolve()
+  }
+
   desligar(): Promise<void> {
     return Promise.resolve()
   }
@@ -191,6 +198,33 @@ test('o ditado morre quando a caixa de diálogo aparece', async () => {
   // E a frase que resolve o impasse não pode ser digitada em lugar nenhum.
   await dizer('sem salvar')
   assert.equal(computador.chamadas.filter((c) => c === 'digitar').length, 0)
+})
+
+test('"salve e feche" salva antes de fechar, e nessa ordem', async () => {
+  // A terceira saída, e a que a maior parte das pessoas quer. Até a segunda
+  // versão o agente só sabia oferecer descartar ou desistir.
+  const { dizer, computador } = montar()
+
+  await dizer('feche o bloco de notas')
+  const desfecho = await dizer('salve e feche')
+
+  assert.deepEqual(computador.chamadas, ['fechar', 'salvar', 'fechar'])
+  assert.equal(computador.aberto, false)
+  assert.match(falado(desfecho), /salvo e fechado/i)
+})
+
+test('salvar que não resolve devolve o impasse, sem dizer que fechou', async () => {
+  // O caso do documento sem nome: o Ctrl+S abre um diálogo pedindo um, e nome
+  // de arquivo é coisa que este agente não inventa por conta própria.
+  const { dizer, computador } = montar()
+  computador.salvar = () => Promise.resolve() // salvou nada
+
+  await dizer('feche o bloco de notas')
+  const desfecho = await dizer('salve e feche')
+
+  assert.equal(computador.aberto, true)
+  assert.doesNotMatch(falado(desfecho), /salvo e fechado/i)
+  assert.match(falado(desfecho), /continua aberto/i)
 })
 
 test('"deixe aberto" desiste, e não toca no programa', async () => {

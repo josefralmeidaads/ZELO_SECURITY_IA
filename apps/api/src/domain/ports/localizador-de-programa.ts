@@ -24,6 +24,20 @@ export interface ProgramaEncontrado {
   readonly nome: string
   /** Caminho completo do executável, já resolvido. */
   readonly executavel: string
+  /**
+   * Como o **usuário** o chama, quando é diferente.
+   *
+   * Nasceu de um caso real: o agente aprendeu "Docker Desktop", que é o nome
+   * instalado, e depois não abria com "abra o Docker" — a lista casa a chave
+   * inteira contra a frase, e "docker desktop" não está dentro de "abra o
+   * docker". Quem ensinou disse "Docker", e é por "Docker" que ele vai pedir
+   * amanhã.
+   *
+   * O nome continua sendo o instalado, porque é o que o agente **fala** de
+   * volta; o apelido é o que ele **reconhece**. Mesma distinção do
+   * `PROGRAMAS_PERMITIDOS`.
+   */
+  readonly apelidos?: readonly string[]
 }
 
 /**

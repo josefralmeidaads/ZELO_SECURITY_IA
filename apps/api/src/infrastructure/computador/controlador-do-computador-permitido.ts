@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 
 import {
   DesligarNaoPermitido,
+  ProgramaDoSistema,
   ProgramaEsperandoSalvar,
   ProgramaNaoAbriu,
   type ControladorDoComputador,
@@ -20,6 +21,50 @@ import {
  * um caminho que receba texto e execute. `abrir` só aceita um `Aplicativo`, e a
  * única fonte de `Aplicativo` é a lista que ele mesmo carregou.
  */
+/**
+ * Quanto se espera um programa fechar antes de dizer que ele não fechou.
+ *
+ * Cinco segundos. Um e meio era o valor anterior e mentia: o Docker Desktop
+ * leva mais que isso para sair, e o agente anunciava caixa de diálogo para um
+ * programa que estava só terminando de fechar.
+ *
+ * O teto existe porque a frase vem depois: passar de cinco segundos calado é
+ * pior que uma resposta honesta de "continua aberto".
+ */
+const ESPERAS_PARA_FECHAR = 20
+const INTERVALO_MS = 250
+
+/**
+ * Processos que o agente **nunca** encerra, mesmo mandado.
+ *
+ * Não são programas do usuário: são peças do Windows. Matar o `explorer.exe`
+ * derruba a barra de tarefas e a área de trabalho; `csrss` e `lsass` derrubam
+ * a sessão inteira. Nenhum deles tem "fechar" como operação sensata.
+ *
+ * A lista é a última barreira, e vale mesmo que o executável tenha entrado na
+ * lista de permissão — por configuração ou por voz. É o mesmo raciocínio de
+ * `podeDesligar` ser checado aqui além do domínio: uma barreira que só existe
+ * num lugar é uma barreira que some no refactor seguinte.
+ */
+const PROCESSOS_DO_WINDOWS: ReadonlySet<string> = new Set([
+  'explorer.exe',
+  'csrss.exe',
+  'winlogon.exe',
+  'services.exe',
+  'lsass.exe',
+  'smss.exe',
+  'wininit.exe',
+  'dwm.exe',
+  'svchost.exe',
+  'fontdrvhost.exe',
+  'sihost.exe',
+  'ctfmon.exe',
+  'runtimebroker.exe',
+  'taskhostw.exe',
+  'shellexperiencehost.exe',
+  'startmenuexperiencehost.exe',
+])
+
 export class ControladorDoComputadorPermitido implements ControladorDoComputador {
   readonly #executaveis = new Map<string, string>()
   readonly #aplicativos: Aplicativo[] = []
@@ -56,7 +101,11 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
     return this.#aplicativos
   }
 
-  aprender(nome: string, executavel: string): Aplicativo {
+  aprender(
+    nome: string,
+    executavel: string,
+    apelidos: readonly string[] = [],
+  ): Aplicativo {
     // As mesmas recusas do construtor, e não uma versão relaxada: entrada
     // aprendida por voz merece mais desconfiança que entrada escrita à mão,
     // não menos.
@@ -64,15 +113,24 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
       throw new ProgramaNaoAbriu(nome)
     }
 
-    const app = aplicativo(nome)
-    // Sobrescreve pelo caminho novo quando o nome repete: aprender de novo é
-    // como o usuário corrige um executável errado, e recusar o obrigaria a
-    // mexer no banco à mão.
-    if (!this.#aplicativos.some((existente) => existente.chave === app.chave)) {
-      this.#aplicativos.push(app)
+    // Uma entrada por forma de chamar, todas apontando para o mesmo lugar —
+    // exatamente o que o construtor faz com `bloco de notas|bloco|notepad`.
+    // O nome é o que o agente fala; a chave é o que ele reconhece.
+    const principal = aplicativo(nome)
+    for (const apelido of [nome, ...apelidos]) {
+      const app = aplicativo(nome, apelido)
+      // Sobrescreve pelo caminho novo quando a chave repete: aprender de novo
+      // é como o usuário corrige um executável errado, e recusar o obrigaria
+      // a mexer no banco à mão.
+      if (
+        !this.#aplicativos.some((existente) => existente.chave === app.chave)
+      ) {
+        this.#aplicativos.push(app)
+      }
+      this.#executaveis.set(app.chave, executavel)
     }
-    this.#executaveis.set(app.chave, executavel)
-    return app
+
+    return principal
   }
 
   async desligar(segundos: number): Promise<void> {
@@ -148,21 +206,40 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
     // Sem `/F`: `taskkill` educado deixa o programa perguntar sobre o que não
     // foi salvo. Forçar apagaria o que o usuário acabou de ditar.
     const nomeDaImagem = executavel.split(/[\\/]/).pop() ?? executavel
-    await executar('taskkill', ['/IM', nomeDaImagem], app.nome)
 
     /*
-     * **Confere se fechou mesmo.**
+     * O Explorador de Arquivos fecha **janela**, não processo.
      *
-     * O `taskkill` educado devolve sucesso ao *pedir* — e o bloco de notas com
-     * texto não salvo responde abrindo uma caixa de diálogo e ficando na tela.
-     * Sem esta checagem, o agente dizia "fechando, senhor" com a janela
-     * intacta na frente do usuário: a mentira que D20 existe para impedir.
+     * `explorer.exe` é a área de trabalho: a barra de tarefas, os ícones e o
+     * menu iniciar são ele. "Feche o Explorador de Arquivos" quer dizer
+     * "feche estas janelas de pasta", e nunca "derrube a área de trabalho" —
+     * e as duas coisas moram no mesmo processo.
+     *
+     * Por isso este caminho é o único que não passa pelo `taskkill`. Sem ele,
+     * o pedido ou destruía a sessão ou, pior, foi o que aconteceu: com `/T`,
+     * levou junto um Edge que tinha sido aberto pela barra de tarefas.
      */
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
-      await new Promise((resolver) => setTimeout(resolver, 250))
-      if (!(await estaRodando(nomeDaImagem))) return
+    if (nomeDaImagem.toLowerCase() === 'explorer.exe') {
+      if ((await fecharJanelasDoExplorador()) === 0) {
+        throw new ProgramaNaoAbriu(app.nome)
+      }
+      return
     }
-    throw new ProgramaEsperandoSalvar(app.nome)
+
+    if (PROCESSOS_DO_WINDOWS.has(nomeDaImagem.toLowerCase())) {
+      throw new ProgramaDoSistema(app.nome)
+    }
+
+    /*
+     * Os três desfechos, e cada um tem a sua frase.
+     *
+     * "Não estava aberto" e "continua aberto" são coisas diferentes, e trocar
+     * uma pela outra foi o defeito relatado duas vezes. O veredito vem de
+     * olhar a tela depois, nunca do código de saída de quem pediu.
+     */
+    const desfecho = await operarFechamento(executavel, false)
+    if (desfecho === 'ausente') throw new ProgramaNaoAbriu(app.nome)
+    if (desfecho === 'aberto') throw new ProgramaEsperandoSalvar(app.nome)
   }
 
   async fecharDescartando(app: Aplicativo): Promise<void> {
@@ -171,25 +248,68 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
 
     const nomeDaImagem = executavel.split(/[\\/]/).pop() ?? executavel
 
-    // Com `/F`: aqui o descarte **é** o pedido. A caixa de diálogo morre junto
-    // com o processo, e o que não foi salvo se perde — que é exatamente o que o
-    // usuário disse para fazer, depois de o agente ter perguntado.
-    await executar('taskkill', ['/F', '/IM', nomeDaImagem], app.nome)
-
-    // Confere assim mesmo. `/F` quase sempre resolve, mas "quase sempre" foi o
-    // que fez o agente mentir da primeira vez — e um processo protegido, ou
-    // outro dono, ainda devolve sucesso no pedido e continua na tela.
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
-      await new Promise((resolver) => setTimeout(resolver, 250))
-      if (!(await estaRodando(nomeDaImagem))) return
+    // A mesma proteção do fechamento educado. Descartar não afrouxa nada: o
+    // `/F` num processo do Windows é justamente a versão pior do estrago.
+    if (nomeDaImagem.toLowerCase() === 'explorer.exe') {
+      await fecharJanelasDoExplorador()
+      return
     }
-    throw new ProgramaEsperandoSalvar(app.nome)
+    if (PROCESSOS_DO_WINDOWS.has(nomeDaImagem.toLowerCase())) {
+      throw new ProgramaDoSistema(app.nome)
+    }
+
+    /*
+     * Encerra os processos daquela instalação, e **nada além deles**.
+     *
+     * A versão anterior usava `taskkill /F /T`, e o `/T` levava a árvore
+     * junto. Isso causou estrago de verdade: pedido para fechar o Explorador
+     * de Arquivos, derrubou o Edge — que fora aberto pela barra de tarefas e
+     * portanto era processo filho do `explorer.exe`. "O Microsoft Edge foi
+     * fechado inesperadamente", numa janela que ninguém mandou fechar.
+     *
+     * Aqui o conjunto é o mesmo do fechamento educado: os processos daquele
+     * programa, achados por nome ou pela pasta da instalação. Filho de outro
+     * programa não entra por não ser aquele programa — e não por sorte.
+     */
+    const desfecho = await operarFechamento(executavel, true)
+    // "Ausente" também é sucesso: o que se pediu foi que não estivesse mais
+    // lá, e ele não está.
+    if (desfecho === 'aberto') throw new ProgramaEsperandoSalvar(app.nome)
+  }
+
+  async salvar(app: Aplicativo): Promise<void> {
+    /*
+     * Ctrl+S na janela do programa, e nada além disso.
+     *
+     * É o atalho universal de salvar, e "universal" aqui é honesto: funciona
+     * em editor, planilha e IDE. **Não** funciona quando o arquivo nunca foi
+     * salvo — aí o programa abre um diálogo pedindo nome, e este método não
+     * tem como respondê-lo. Quem chama precisa conferir se fechou depois, e é
+     * o que o caso de uso faz.
+     *
+     * Manda a combinação **sem escapar**, e é a única diferença para
+     * `digitar`: lá o `^` é escapado para virar acento circunflexo digitado;
+     * aqui ele precisa continuar sendo o modificador Control. Os dois passam
+     * pelo mesmo `#enviarTeclas`, que é onde mora a ativação por pid e a
+     * recusa quando não há janela.
+     */
+    await this.#enviarTeclas(app, '^s')
+    // O programa precisa de um instante para gravar antes de receber o pedido
+    // de fechar. Sem isto, o fechamento chega no meio da escrita.
+    await new Promise((resolver) => setTimeout(resolver, 600))
   }
 
   async digitar(app: Aplicativo, texto: string): Promise<void> {
+    if (texto.trim() === '') return
+    // Escapa aqui, e não lá dentro: é o que separa **escrever** de **acionar**.
+    // Um `%` cru vira Alt, e Alt seguido de letra abre menu.
+    await this.#enviarTeclas(app, escaparParaTeclado(texto))
+  }
+
+  async #enviarTeclas(app: Aplicativo, teclas: string): Promise<void> {
     const executavel = this.#executaveis.get(app.chave)
     if (executavel === undefined) throw new ProgramaNaoAbriu(app.nome)
-    if (texto.trim() === '') return
+    if (teclas === '') return
 
     const processo =
       executavel
@@ -239,7 +359,7 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
       'powershell',
       ['-NoProfile', '-NonInteractive', '-Command', script],
       app.nome,
-      { IRON_ALVO: processo, IRON_TEXTO: escaparParaTeclado(texto) },
+      { IRON_ALVO: processo, IRON_TEXTO: teclas },
     )
   }
 }
@@ -282,17 +402,148 @@ function executar(
   })
 }
 
+/** O que aconteceu com o programa depois do pedido de fechar. */
+type DesfechoDoFechamento = 'ausente' | 'fechou' | 'aberto'
+
 /**
- * Ainda existe processo com este nome de imagem?
+ * Fecha pela **janela**, e acha o processo por duas vias.
  *
- * Pela saída e não pelo código de saída: `tasklist` sai com zero mesmo sem
- * achar nada, e confiar no código diria que tudo sempre fechou.
+ * Substituiu o `taskkill /IM`, que errava por uma premissa falsa: a de que o
+ * executável do atalho é o processo que roda. No Insomnia não é —
+ *
+ * ```
+ * atalho:   ...\Local\insomnia\Insomnia.exe          (stub lançador)
+ * processo: ...\Local\insomnia\app-13.1.0\insomnia-13.1.0.exe
+ * ```
+ *
+ * — e nenhum processo se chama `Insomnia.exe`. Vale para todo aplicativo
+ * empacotado com Squirrel: Discord, Slack, Teams. O agente dizia "não estava
+ * aberto" com a janela na tela.
+ *
+ * Por isso duas vias, **somadas e nunca alternativas**:
+ *
+ * 1. **Pelo nome da imagem.** Certo na maioria, inclusive nos aplicativos da
+ *    Store — o alias `Spotify.exe` não roda, mas o processo se chama `Spotify`.
+ * 2. **Pela pasta da instalação.** Pega o que o stub lançou.
+ *
+ * Somadas porque tentar a segunda só quando a primeira falha **não funciona**,
+ * e isso custou uma rodada: o stub `Insomnia.exe` continua vivo depois de
+ * lançar o aplicativo, então a busca por nome achava ele — sem janela —,
+ * parava ali, e o agente relatava "fechou" com a janela na tela.
+ *
+ * A busca por pasta é pulada quando a pasta é **compartilhada**: um programa
+ * instalado direto em `C:\Program Files` faria a varredura casar com metade da
+ * máquina. Nesse caso vale só o nome.
+ *
+ * `CloseMainWindow` e não `taskkill`: é o equivalente exato a clicar no X, e é
+ * o que deixa o programa perguntar sobre o que não foi salvo em vez de perder.
  */
-function estaRodando(nomeDaImagem: string): Promise<boolean> {
-  return new Promise<boolean>((resolver) => {
+function operarFechamento(
+  executavel: string,
+  forcar: boolean,
+): Promise<DesfechoDoFechamento> {
+  const script = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    '$exe = $env:IRON_ALVO',
+    '$nome = [System.IO.Path]::GetFileNameWithoutExtension($exe)',
+    '$base = [System.IO.Path]::GetDirectoryName($exe)',
+    '$cmp = [System.StringComparison]::OrdinalIgnoreCase',
+    '',
+    // Pasta compartilhada não serve de critério: um programa instalado direto
+    // em `C:\Program Files` faria a varredura casar com metade da máquina.
+    '$compartilhadas = @($env:ProgramFiles, ${env:ProgramFiles(x86)},',
+    '  $env:WINDIR, "$env:WINDIR\\System32", $env:LOCALAPPDATA, $env:APPDATA,',
+    '  "$env:LOCALAPPDATA\\Programs", "$env:LOCALAPPDATA\\Microsoft\\WindowsApps")',
+    '$usarPasta = -not ($compartilhadas | Where-Object {',
+    '  $_ -and $base.TrimEnd("\\") -ieq $_.TrimEnd("\\") })',
+    '',
+    'function Alvos {',
+    '  $achados = @(Get-Process -Name $nome)',
+    '  if ($usarPasta) {',
+    '    $achados += @(Get-Process | Where-Object {',
+    '      $_.Path -and $_.Path.StartsWith($base, $cmp) })',
+    '  }',
+    // Somadas, e sem repetir: o stub aparece nas duas listas.
+    '  return @($achados | Sort-Object -Property Id -Unique)',
+    '}',
+    '',
+    '$alvos = Alvos',
+    'if ($alvos.Count -eq 0) { "ausente"; exit }',
+    '',
+    forcar
+      ? '$alvos | ForEach-Object { Stop-Process -Id $_.Id -Force }'
+      : // Só quem tem janela recebe o pedido. Auxiliar sem janela não tem o
+        // que fechar, e mandar fechá-lo seria matar sem perguntar.
+        '$alvos | Where-Object { $_.MainWindowHandle -ne 0 } |' +
+        '  ForEach-Object { $_.CloseMainWindow() | Out-Null }',
+    '',
+    // A espera acontece **aqui dentro**, num processo só. Voltar ao Node a
+    // cada 250ms custaria vinte PowerShells por fechamento.
+    `$fim = (Get-Date).AddMilliseconds(${String(
+      ESPERAS_PARA_FECHAR * INTERVALO_MS,
+    )})`,
+    'while ((Get-Date) -lt $fim) {',
+    `  Start-Sleep -Milliseconds ${String(INTERVALO_MS)}`,
+    '  $restam = Alvos',
+    forcar
+      ? '  if ($restam.Count -eq 0) { "fechou"; exit }'
+      : // O veredito é a **janela**, não o processo: Electron deixa auxiliares
+        // vivos por segundos depois de a janela sumir, e esperar por eles
+        // faria o agente relatar impasse onde não há.
+        '  if (@($restam | Where-Object { $_.MainWindowHandle -ne 0 }).Count -eq 0) { "fechou"; exit }',
+    '}',
+    '"aberto"',
+  ].join('\n')
+
+  return new Promise<DesfechoDoFechamento>((resolver) => {
     const processo = spawn(
-      'tasklist',
-      ['/FI', `IMAGENAME eq ${nomeDaImagem}`, '/NH'],
+      'powershell',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        shell: false,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        env: { ...process.env, IRON_ALVO: executavel },
+      },
+    )
+    let saida = ''
+    processo.stdout.on('data', (parte: Buffer) => {
+      saida += parte.toString()
+    })
+    processo.on('error', () => {
+      resolver('aberto')
+    })
+    processo.on('close', () => {
+      const lido = saida.trim().split(/\s+/).pop() ?? ''
+      resolver(lido === 'ausente' || lido === 'fechou' ? lido : 'aberto')
+    })
+  })
+}
+
+/**
+ * Fecha as janelas de pasta, e deixa a área de trabalho de pé.
+ *
+ * `Shell.Application.Windows()` enumera as janelas do shell — as de pasta e as
+ * do Internet Explorer embutido. Filtrar por `explorer.exe` deixa só as de
+ * pasta, e `.Quit()` fecha cada uma como se o usuário clicasse no X.
+ *
+ * Devolve quantas fechou. Zero significa que não havia janela aberta, e isso é
+ * "não estava aberto" — não é falha.
+ */
+function fecharJanelasDoExplorador(): Promise<number> {
+  const script = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    '$shell = New-Object -ComObject Shell.Application',
+    '$janelas = @($shell.Windows() | Where-Object {',
+    '  $_.FullName -and $_.FullName.ToLower().EndsWith("explorer.exe") })',
+    '$janelas | ForEach-Object { $_.Quit() }',
+    '$janelas.Count',
+  ].join('\n')
+
+  return new Promise<number>((resolver) => {
+    const processo = spawn(
+      'powershell',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
       { shell: false, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
     )
     let saida = ''
@@ -300,13 +551,23 @@ function estaRodando(nomeDaImagem: string): Promise<boolean> {
       saida += parte.toString()
     })
     processo.on('error', () => {
-      resolver(false)
+      resolver(0)
     })
     processo.on('close', () => {
-      resolver(saida.toLowerCase().includes(nomeDaImagem.toLowerCase()))
+      const lido = Number.parseInt(saida.trim(), 10)
+      resolver(Number.isNaN(lido) ? 0 : lido)
     })
   })
 }
+
+/*
+ * `estaRodando` saiu daqui junto com o `taskkill`.
+ *
+ * Ela perguntava "existe processo com este nome de imagem?", e era essa
+ * pergunta que estava errada: o nome do atalho não é o nome do processo em
+ * aplicativo empacotado com Squirrel. Quem responde agora é `operarFechamento`,
+ * que procura por nome **e** por pasta e olha a janela, não o processo.
+ */
 
 /**
  * `bloco de notas|bloco=notepad.exe, calculadora=calc.exe` → pares.

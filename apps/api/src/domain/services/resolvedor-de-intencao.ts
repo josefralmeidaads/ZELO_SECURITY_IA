@@ -216,6 +216,26 @@ const PEDIDOS_DE_DESCARTE: readonly string[] = [
   'pode fechar sem salvar',
 ]
 
+/**
+ * "Salve e feche" — a terceira saída, e a que mais gente escolhe.
+ *
+ * Vem antes das outras duas na leitura porque contém as duas: "salve e feche"
+ * tem "feche" dentro, e "salvando" tem "salva".
+ */
+const PEDIDOS_DE_SALVAR: readonly string[] = [
+  'salve e feche',
+  'salva e fecha',
+  'salvar e fechar',
+  'salve antes',
+  'salve primeiro',
+  'salve e depois feche',
+  'pode salvar',
+  'quero salvar',
+  'salve',
+  'salva',
+  'salvando',
+]
+
 /** "Deixe aberto" — desistiu de fechar, e o que não foi salvo continua lá. */
 const DESISTENCIAS_DE_FECHAR: readonly string[] = [
   'deixe aberto',
@@ -226,9 +246,8 @@ const DESISTENCIAS_DE_FECHAR: readonly string[] = [
   'nao fecha',
   'cancele o fechamento',
   'cancela o fechamento',
-  'quero salvar',
-  'salve',
-  'salva',
+  'esquece',
+  'deixa pra la',
 ]
 
 /**
@@ -919,12 +938,15 @@ export class ResolvedorDeIntencao {
    */
   private descartePedido(texto: string): DescartePedido | undefined {
     if (PEDIDOS_DE_DESCARTE.some((pedido) => contemExpressao(texto, pedido))) {
-      return { tipo: 'descartar', descartar: true }
+      return { tipo: 'descartar', decisao: 'descartar' }
+    }
+    if (PEDIDOS_DE_SALVAR.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'descartar', decisao: 'salvar' }
     }
     if (
       DESISTENCIAS_DE_FECHAR.some((pedido) => contemExpressao(texto, pedido))
     ) {
-      return { tipo: 'descartar', descartar: false }
+      return { tipo: 'descartar', decisao: 'desistir' }
     }
     return undefined
   }
@@ -1085,6 +1107,43 @@ export class ResolvedorDeIntencao {
 
     return encontrados
   }
+}
+
+/**
+ * Todo verbo que este projeto reconhece como pedido de ação.
+ *
+ * Montado a partir das listas que já existem, e não escrito de novo: uma
+ * segunda lista das mesmas palavras divergiria da primeira no dia em que
+ * alguém acrescentasse um verbo só num lugar.
+ */
+const VERBOS_DE_ACAO: ReadonlySet<string> = new Set([
+  ...VERBOS_DE_ABRIR,
+  ...VERBOS_DE_FECHAR,
+  ...VERBOS_DE_BUSCAR,
+  ...VERBOS_DE_ENSINAR,
+  ...VERBOS_DE_ESCONDER,
+  ...VERBOS.flatMap((verbo) => verbo.formas),
+])
+
+/**
+ * A frase **cheira a pedido**? Portão do segundo passe de D31.
+ *
+ * Existe por causa da latência, e o cálculo é direto: interpretar custa uma
+ * chamada ao modelo, e cobrá-la de toda conversa somaria essa espera antes da
+ * primeira palavra de **toda** resposta — contra um orçamento de 2,9s que já é
+ * o requisito não-funcional dominante (D6).
+ *
+ * O portão é o verbo, nunca o objeto. É a distinção que faz D31 funcionar:
+ * "abra" é uma palavra estável e curta, enquanto "Spotify" é a lista infinita
+ * que a gente está justamente tirando do caminho. Quem diz "abra o
+ * Photoshop" passa por aqui sem que "Photoshop" precise estar escrito em lugar
+ * nenhum.
+ *
+ * Falso positivo aqui custa uma chamada de LLM. Falso negativo custa um pedido
+ * virando conversa. Por isso a lista é generosa.
+ */
+export function parecePedido(texto: string): boolean {
+  return palavras(texto).some((palavra) => VERBOS_DE_ACAO.has(palavra))
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   ConfiguracaoInsegura,
 } from './infrastructure/config/ambiente.js'
 import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
+import { InterpretadorOllama } from './infrastructure/llm/ollama/interpretador-ollama.js'
 import { HubDeEventos } from './infrastructure/painel/hub-de-eventos.js'
 import { abrirBanco } from './infrastructure/persistencia/banco.js'
 import { RepositorioDeCompartilhamentosSqlite } from './infrastructure/persistencia/repositorio-de-compartilhamentos-sqlite.js'
@@ -107,7 +108,11 @@ async function principal(): Promise<void> {
   )
   const aplicativos = new RepositorioDeAplicativosSqlite(banco)
   for (const aprendido of await aplicativos.listar()) {
-    computador.aprender(aprendido.nome, aprendido.executavel)
+    computador.aprender(
+      aprendido.nome,
+      aprendido.executavel,
+      aprendido.apelidos ?? [],
+    )
   }
 
   /**
@@ -153,6 +158,12 @@ async function principal(): Promise<void> {
       localizador: new LocalizadorNoYoutube(),
       localizadorDePrograma: new LocalizadorNoMenuIniciar(),
       aplicativos,
+      // D31, passo 3. Roda só quando as regras não reconhecem nada e a frase
+      // tem verbo de ação — conversa comum não paga esta chamada.
+      interpretador: new InterpretadorOllama({
+        url: ambiente.OLLAMA_URL,
+        modelo: ambiente.OLLAMA_MODELO,
+      }),
       escuta: avisoDeEscuta,
       relogio,
       novoId,

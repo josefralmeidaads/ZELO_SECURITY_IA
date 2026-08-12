@@ -212,8 +212,14 @@ export interface DitadoPedido {
  */
 export interface DescartePedido {
   readonly tipo: 'descartar'
-  /** `false` = "deixe aberto": desiste de fechar e mantém o que não foi salvo. */
-  readonly descartar: boolean
+  /**
+   * O que fazer com o que não foi salvo.
+   *
+   * Três saídas porque três são as respostas humanas à pergunta "deseja
+   * salvar?". Até a segunda versão disto havia só duas, e faltava justamente
+   * a que a maior parte das pessoas escolhe.
+   */
+  readonly decisao: 'descartar' | 'salvar' | 'desistir'
 }
 
 /**
