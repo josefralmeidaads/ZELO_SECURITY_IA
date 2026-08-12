@@ -20,6 +20,29 @@ test('pede para desligar, confirma e cancela', () => {
   assert.equal((cancela as { cancelar: boolean }).cancelar, true)
 })
 
+test('a primeira pessoa do Whisper também é pedido', () => {
+  /*
+   * Aconteceu de verdade em 2026-08-12: dito "desligue o computador", o Whisper
+   * transcreveu **"desligo o computador"**. Fora da lista, o pedido caiu em
+   * conversa — e o modelo respondeu "isso é função do sistema, não minha" e
+   * ainda inventou um status: "ativado e conectado à rede".
+   *
+   * Aceitar a primeira pessoa é barato porque **o primeiro turno só pergunta**:
+   * nada desliga sem a confirmação do turno seguinte. O preço de um falso
+   * positivo aqui é uma pergunta a mais, não uma máquina desligando.
+   */
+  for (const frase of [
+    'desligo o computador',
+    'desligo o pc',
+    'pode desligar o computador',
+    'desliga esse computador',
+  ]) {
+    assert.equal(resolver(frase).tipo, 'desligar', frase)
+    // E continua sendo só o pedido: confirmar é outro turno.
+    assert.equal((resolver(frase) as { confirmado: boolean }).confirmado, false)
+  }
+})
+
 test('verbo sozinho NÃO desliga a máquina', () => {
   // "desligue" sem alvo é ordem de apagar luz. Desligar o computador por causa
   // de um verbo solto seria o pior falso positivo que este agente poderia ter.

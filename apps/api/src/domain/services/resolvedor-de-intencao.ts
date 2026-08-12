@@ -155,11 +155,27 @@ const PEDIDOS_DE_DESLIGAR: readonly string[] = [
   'desligue o computador',
   'desliga o computador',
   'desligar o computador',
+  // Primeira pessoa, e ninguém manda assim — mas foi o que o Whisper
+  // transcreveu de um "desligue" real, e o pedido caiu no LLM, que respondeu
+  // "isso é função do sistema, não minha" e inventou um status de máquina.
+  // Mesmo caso do "abro" em `VERBOS_DE_ABRIR`.
+  //
+  // Aceitá-los é barato **porque o primeiro turno só pergunta**: nada desliga
+  // sem a confirmação do turno seguinte. O preço de um falso positivo aqui é
+  // uma pergunta a mais, não uma máquina desligando.
+  'desligo o computador',
+  'desligo o pc',
+  'desligo a maquina',
+  'desligue esse computador',
+  'desliga esse computador',
+  'pode desligar o computador',
   'desligue a maquina',
   'desliga a maquina',
   'desligue o pc',
   'desliga o pc',
+  'desligar o pc',
   'encerre o computador',
+  'encerra o computador',
 ]
 
 /** A confirmacao do segundo turno. Curta, porque e dita sob pressao. */
