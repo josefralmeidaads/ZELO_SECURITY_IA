@@ -30,6 +30,19 @@ export interface ControladorDoComputador {
   fechar(aplicativo: Aplicativo): Promise<void>
 
   /**
+   * Fecha à força, jogando fora o que não foi salvo.
+   *
+   * Separado de `fechar` porque **apaga trabalho**, e um parâmetro booleano
+   * esconderia isso na assinatura de quem chama. Só existe como resposta a um
+   * `ProgramaEsperandoSalvar`: o usuário viu a pergunta, e disse para descartar.
+   *
+   * Nunca é o primeiro recurso. `fechar` continua educado de propósito — forçar
+   * na primeira tentativa apagaria o texto que o usuário acabou de ditar sem
+   * ninguém ter perguntado.
+   */
+  fecharDescartando(aplicativo: Aplicativo): Promise<void>
+
+  /**
    * Escreve texto dentro do aplicativo, como se digitado.
    *
    * Só nos da lista, e pelo mesmo motivo de `abrir`: teclado sintético é

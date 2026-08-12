@@ -67,6 +67,40 @@ test('falar de programa sem pedir para abrir continua sendo conversa', () => {
   }
 })
 
+test('"sem salvar" resolve como descarte, e nunca como conversa', () => {
+  // O buraco que travou o uso real: o agente relatava a caixa de diálogo e não
+  // havia frase nenhuma que a resolvesse. "Fechar sem salvar" caía em conversa
+  // — era digitado dentro do próprio diálogo, e depois o modelo dizia que o
+  // programa tinha sido fechado.
+  for (const pedido of [
+    'sem salvar',
+    'não salve',
+    'pode descartar',
+    'feche sem salvar',
+    'feche o bloco de notas sem salvar',
+    'não precisa salvar',
+  ]) {
+    const intencao = resolver(pedido)
+    assert.equal(intencao.tipo, 'descartar', pedido)
+    assert.equal((intencao as { descartar: boolean }).descartar, true, pedido)
+  }
+})
+
+test('"deixe aberto" desiste de fechar em vez de descartar', () => {
+  for (const pedido of ['deixe aberto', 'não feche', 'quero salvar', 'salve']) {
+    const intencao = resolver(pedido)
+    assert.equal(intencao.tipo, 'descartar', pedido)
+    assert.equal((intencao as { descartar: boolean }).descartar, false, pedido)
+  }
+})
+
+test('descartar ganha de fechar quando os dois aparecem', () => {
+  // Sem esta ordem, "feche o bloco de notas sem salvar" viraria mais uma
+  // tentativa de fechar educadamente — a mesma que já esbarrou no diálogo.
+  const intencao = resolver('fecha o bloco de notas sem salvar')
+  assert.equal(intencao.tipo, 'descartar')
+})
+
 test('o nome sozinho não abre — abrir exige verbo', () => {
   // Diferente do painel, onde "jarvis, histórico" abre: lá o custo de errar é
   // uma camada aparecendo na tela; aqui é um processo nascendo. O wake word

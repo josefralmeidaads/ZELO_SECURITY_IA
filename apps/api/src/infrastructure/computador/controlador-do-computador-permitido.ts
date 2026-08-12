@@ -146,6 +146,27 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
     throw new ProgramaEsperandoSalvar(app.nome)
   }
 
+  async fecharDescartando(app: Aplicativo): Promise<void> {
+    const executavel = this.#executaveis.get(app.chave)
+    if (executavel === undefined) throw new ProgramaNaoAbriu(app.nome)
+
+    const nomeDaImagem = executavel.split(/[\\/]/).pop() ?? executavel
+
+    // Com `/F`: aqui o descarte **é** o pedido. A caixa de diálogo morre junto
+    // com o processo, e o que não foi salvo se perde — que é exatamente o que o
+    // usuário disse para fazer, depois de o agente ter perguntado.
+    await executar('taskkill', ['/F', '/IM', nomeDaImagem], app.nome)
+
+    // Confere assim mesmo. `/F` quase sempre resolve, mas "quase sempre" foi o
+    // que fez o agente mentir da primeira vez — e um processo protegido, ou
+    // outro dono, ainda devolve sucesso no pedido e continua na tela.
+    for (let tentativa = 0; tentativa < 6; tentativa++) {
+      await new Promise((resolver) => setTimeout(resolver, 250))
+      if (!(await estaRodando(nomeDaImagem))) return
+    }
+    throw new ProgramaEsperandoSalvar(app.nome)
+  }
+
   async digitar(app: Aplicativo, texto: string): Promise<void> {
     const executavel = this.#executaveis.get(app.chave)
     if (executavel === undefined) throw new ProgramaNaoAbriu(app.nome)

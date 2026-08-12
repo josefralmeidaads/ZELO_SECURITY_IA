@@ -10,6 +10,7 @@ import type { Enunciado } from '../value-objects/enunciado.js'
 import type { Aplicativo } from '../value-objects/aplicativo.js'
 import { interpretarConta } from './interpretar-conta.js'
 import type {
+  DescartePedido,
   DesligamentoPedido,
   DitadoPedido,
   FatoDitado,
@@ -185,6 +186,43 @@ const VERBOS_DE_FECHAR: readonly string[] = [
   'encerre',
   'encerra',
   'encerrar',
+]
+
+/**
+ * "Sem salvar" — a resposta falada à caixa de diálogo que barrou o fechamento.
+ *
+ * Casa por expressão inteira, sem tolerância a letra: descartar apaga trabalho,
+ * e o critério aqui é o do desligamento, não o dos aplicativos. "Salvar" e
+ * "salgar" diferem por uma letra, e a tolerância que ajuda a achar "bloco de
+ * notas" aqui só aumentaria a chance de jogar fora o que o usuário escreveu.
+ */
+const PEDIDOS_DE_DESCARTE: readonly string[] = [
+  'sem salvar',
+  'nao salve',
+  'nao salva',
+  'nao salvar',
+  'nao precisa salvar',
+  'nao quero salvar',
+  'descarte',
+  'descarta',
+  'descartar',
+  'pode descartar',
+  'pode fechar sem salvar',
+]
+
+/** "Deixe aberto" — desistiu de fechar, e o que não foi salvo continua lá. */
+const DESISTENCIAS_DE_FECHAR: readonly string[] = [
+  'deixe aberto',
+  'deixa aberto',
+  'deixe assim',
+  'deixa assim',
+  'nao feche',
+  'nao fecha',
+  'cancele o fechamento',
+  'cancela o fechamento',
+  'quero salvar',
+  'salve',
+  'salva',
 ]
 
 /** Como se liga e desliga o ditado. */
@@ -374,6 +412,16 @@ export class ResolvedorDeIntencao {
     // pedido virar outra coisa.
     const desligamento = this.desligamentoPedido(texto)
     if (desligamento !== undefined) return desligamento
+
+    // Antes de programa: "feche o bloco de notas sem salvar" tem verbo de
+    // fechar e nome de aplicativo, e sem esta ordem viraria mais uma tentativa
+    // de fechar educadamente — a mesma que já esbarrou na caixa de diálogo.
+    //
+    // Antes de ditado pelo mesmo motivo de sempre: com o ditado ligado,
+    // qualquer coisa que caia em `conversa` vira texto digitado, e foi assim
+    // que "fechar sem salvar" acabou dentro da caixa de salvamento.
+    const descarte = this.descartePedido(texto)
+    if (descarte !== undefined) return descarte
 
     const ditado = this.ditadoPedido(texto, aplicativos)
     if (ditado !== undefined) return ditado
@@ -619,6 +667,31 @@ export class ResolvedorDeIntencao {
     // confirmar e o caso de uso, que tem o pedido pendente em maos.
     if (CONFIRMACOES.some((pedido) => contemExpressao(texto, pedido))) {
       return { tipo: 'desligar', confirmado: true, cancelar: false }
+    }
+    return undefined
+  }
+
+  /**
+   * "Sem salvar" e "deixe aberto" — as duas saídas da caixa de diálogo.
+   *
+   * O descarte é checado primeiro porque as negações contêm as afirmações:
+   * "não salve" tem "salve" dentro, e ler na outra ordem entendia exatamente o
+   * oposto do que foi dito. A recíproca não acontece — "quero salvar" não
+   * contém nenhuma das expressões de descarte, que todas ou negam ou dispensam.
+   *
+   * Como a confirmação de desligamento, isto vale como intenção sozinho —
+   * quem sabe se havia um fechamento esperando é o caso de uso, que guarda o
+   * pendente. Dito sem nada pendente, a resposta é que não há o que descartar;
+   * o que não pode acontecer é virar conversa e o modelo dizer que fechou.
+   */
+  private descartePedido(texto: string): DescartePedido | undefined {
+    if (PEDIDOS_DE_DESCARTE.some((pedido) => contemExpressao(texto, pedido))) {
+      return { tipo: 'descartar', descartar: true }
+    }
+    if (
+      DESISTENCIAS_DE_FECHAR.some((pedido) => contemExpressao(texto, pedido))
+    ) {
+      return { tipo: 'descartar', descartar: false }
     }
     return undefined
   }

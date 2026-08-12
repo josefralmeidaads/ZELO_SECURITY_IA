@@ -27,6 +27,7 @@ export type Intencao =
   | ContaPedida
   | DitadoPedido
   | DesligamentoPedido
+  | DescartePedido
   | Conversa
 
 /**
@@ -186,6 +187,29 @@ export interface DitadoPedido {
   readonly ligado: boolean
   /** Onde escrever. Ausente quando o pedido é para parar. */
   readonly aplicativo?: Aplicativo
+}
+
+/**
+ * "Sem salvar" — a resposta à pergunta que o programa fez ao ser fechado.
+ *
+ * Nasceu de um uso real que travou. O agente relatava corretamente que o bloco
+ * de notas estava perguntando sobre o texto não salvo, e aí **não havia saída
+ * por voz**: "fechar sem salvar" não resolvia como intenção nenhuma, caía em
+ * conversa, e — com o ditado ainda ligado — era digitado dentro da própria
+ * caixa de diálogo, virando nome de arquivo. Na frase seguinte o modelo
+ * respondeu que o bloco de notas tinha sido fechado sem salvar. Não tinha.
+ *
+ * Por isso é intenção própria e não conversa: a resposta a "fechou?" precisa
+ * vir de quem fechou. É a mesma regra de D20, no turno seguinte.
+ *
+ * Não carrega aplicativo. Quem estava esperando é estado do caso de uso, como
+ * na confirmação de desligamento — e por bom motivo: quem acabou de ouvir a
+ * pergunta diz "sem salvar", não "feche o bloco de notas sem salvar".
+ */
+export interface DescartePedido {
+  readonly tipo: 'descartar'
+  /** `false` = "deixe aberto": desiste de fechar e mantém o que não foi salvo. */
+  readonly descartar: boolean
 }
 
 /**

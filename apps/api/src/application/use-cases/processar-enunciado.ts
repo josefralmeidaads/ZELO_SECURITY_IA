@@ -122,7 +122,35 @@ export class ProcessarEnunciado {
    */
   readonly #desligamentoPendente = new Map<string, number>()
 
+  /**
+   * O fechamento que esbarrou na pergunta sobre o que não foi salvo.
+   *
+   * Guardado aqui, e não no resolvedor, pelo mesmo motivo do desligamento
+   * pendente: "sem salvar" é resposta a uma pergunta que o agente fez, e só
+   * quem fez a pergunta sabe se ela ainda está de pé. Expira junto com a
+   * janela de confirmação — a caixa de diálogo de dez minutos atrás já foi
+   * resolvida no mouse, e descartar ali seria fechar outra coisa.
+   */
+  readonly #fechamentoPendente = new Map<
+    string,
+    { readonly aplicativo: Aplicativo; readonly quando: number }
+  >()
+
   constructor(private readonly deps: DependenciasDeProcessamento) {}
+
+  /**
+   * Encerra o ditado se ele estava escrevendo **naquele** aplicativo.
+   *
+   * Avisa o pipeline junto, e é esse par que importa: esquecer o aviso deixa a
+   * escuta capturando tudo o que for dito na sala sem palavra de ativação, com
+   * o agente já sem saber onde escrever. Os dois lados sempre juntos, num lugar
+   * só, porque a primeira versão os tinha em três e um deles ficou de fora.
+   */
+  #pararDeDitarSe(sessaoId: string, aplicativo: Aplicativo): void {
+    if (this.#ditando.get(sessaoId)?.chave !== aplicativo.chave) return
+    this.#ditando.delete(sessaoId)
+    this.deps.escuta?.ditando(false)
+  }
 
   async executar(sessaoId: string, enunciado: Enunciado): Promise<Desfecho> {
     const interacao = Interacao.iniciar(
@@ -248,6 +276,50 @@ export class ProcessarEnunciado {
       return { tipo: 'responder', texto, interacao }
     }
 
+    if (intencao.tipo === 'descartar') {
+      const pendente = this.#fechamentoPendente.get(sessaoId)
+      const agora = this.deps.relogio.agora().getTime()
+      this.#fechamentoPendente.delete(sessaoId)
+
+      if (
+        pendente === undefined ||
+        agora - pendente.quando > JANELA_DE_CONFIRMACAO_MS
+      ) {
+        // "Sem salvar" sem nada esperando não é ordem. O que ele **não** pode
+        // fazer é cair em conversa: foi o modelo, respondendo a esta frase,
+        // que disse que o bloco de notas tinha sido fechado sem salvar quando
+        // ele continuava aberto na tela.
+        const texto = 'Não há nada esperando para fechar, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      if (!intencao.descartar) {
+        const texto = `Deixando o ${pendente.aplicativo.nome} aberto, senhor.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('sucesso')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      try {
+        await this.deps.computador?.fecharDescartando(pendente.aplicativo)
+      } catch {
+        // Continua na tela depois do `/F`. Dizer que fechou aqui seria a
+        // mentira de D20 outra vez, agora com o trabalho perdido de brinde.
+        const texto = `Não consegui fechar o ${pendente.aplicativo.nome}, senhor.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      this.#pararDeDitarSe(sessaoId, pendente.aplicativo)
+      const texto = `${pendente.aplicativo.nome} fechado sem salvar, senhor.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
     if (intencao.tipo === 'ditado') {
       if (!intencao.ligado) {
         const parou = this.#ditando.delete(sessaoId)
@@ -313,26 +385,47 @@ export class ProcessarEnunciado {
       try {
         if (fechando) {
           await this.deps.computador?.fechar(intencao.aplicativo)
+          this.#fechamentoPendente.delete(sessaoId)
           // Fechou a janela onde o ditado escrevia: o modo morre junto, senão
           // a próxima frase iria para o vazio e o agente diria que escreveu.
-          if (
-            this.#ditando.get(sessaoId)?.chave === intencao.aplicativo.chave
-          ) {
-            this.#ditando.delete(sessaoId)
-          }
+          this.#pararDeDitarSe(sessaoId, intencao.aplicativo)
         } else {
           await this.deps.computador?.abrir(intencao.aplicativo)
         }
       } catch (erro) {
-        const texto =
-          erro instanceof ProgramaEsperandoSalvar
-            ? // Nem "fechando" nem "não consegui": o pedido chegou e a janela
-              // continua na tela esperando o usuário decidir. Dizer qualquer
-              // uma das outras duas coisas seria descrever outra tela.
-              `Pedi para fechar, senhor, mas o ${nome} está perguntando sobre o que não foi salvo.`
-            : fechando
-              ? `${nome} não estava aberto, senhor.`
-              : `Não consegui abrir ${nome}, senhor.`
+        if (erro instanceof ProgramaEsperandoSalvar) {
+          // Nem "fechando" nem "não consegui": o pedido chegou e a janela
+          // continua na tela esperando o usuário decidir. Dizer qualquer uma
+          // das outras duas coisas seria descrever outra tela.
+          this.#fechamentoPendente.set(sessaoId, {
+            aplicativo: intencao.aplicativo,
+            quando: this.deps.relogio.agora().getTime(),
+          })
+
+          /*
+           * **O ditado para aqui, e isto é a metade que faltava.**
+           *
+           * A caixa de diálogo roubou o foco. Com o modo ligado, a próxima
+           * frase não vai para o documento — vai para dentro do diálogo, onde
+           * o campo em foco é o nome do arquivo. Foi assim que "fechar sem
+           * salvar", dito para resolver o impasse, virou o nome do arquivo a
+           * salvar. Digitar às cegas numa janela que não é a esperada é o
+           * risco inteiro que `digitar` existe para não correr.
+           */
+          this.#pararDeDitarSe(sessaoId, intencao.aplicativo)
+
+          const texto =
+            `Pedi para fechar, senhor, mas o ${nome} está perguntando sobre ` +
+            `o que não foi salvo. Diga "sem salvar" para eu descartar, ou ` +
+            `"deixe aberto".`
+          interacao.registrarResposta(texto)
+          interacao.concluir('falha')
+          return { tipo: 'responder', texto, interacao }
+        }
+
+        const texto = fechando
+          ? `${nome} não estava aberto, senhor.`
+          : `Não consegui abrir ${nome}, senhor.`
         interacao.registrarResposta(texto)
         interacao.concluir('falha')
         return { tipo: 'responder', texto, interacao }
