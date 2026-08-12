@@ -1,4 +1,5 @@
 import type { Dispositivo } from '../entities/dispositivo.js'
+import type { ServicoWeb } from '../ports/navegador.js'
 import type { Rotina } from '../entities/rotina.js'
 import type { Aplicativo } from './aplicativo.js'
 import type { Comando } from './comando.js'
@@ -28,6 +29,9 @@ export type Intencao =
   | DitadoPedido
   | DesligamentoPedido
   | DescartePedido
+  | RotinaEnsinada
+  | ProgramaAprendido
+  | BuscaNaWeb
   | Conversa
 
 /**
@@ -213,6 +217,75 @@ export interface DescartePedido {
 }
 
 /**
+ * "Aprenda a abrir o Spotify" — o usuário amplia a lista de permissão falando.
+ *
+ * D31, passo 2. Isto **não** afrouxa D20: a lista continua sendo a única
+ * fonte do que pode abrir, e nada fora dela roda. O que muda é quem a
+ * escreve. Antes, um humano num editor de texto; agora, o dono da máquina,
+ * dizendo o nome e ouvindo de volta o que foi guardado — inclusive o caminho
+ * completo do executável, que é onde um engano apareceria.
+ *
+ * O nome viaja como texto porque quem procura no disco é a infraestrutura. O
+ * domínio não sabe o que está instalado, e não deveria.
+ */
+export interface ProgramaAprendido {
+  readonly tipo: 'aprender_programa'
+  /** Como o usuário chamou o programa. */
+  readonly nome: string
+}
+
+/**
+ * "Procure no YouTube a música Grande é o Senhor" — e o navegador abre lá.
+ *
+ * O serviço vem **resolvido** da lista de conhecidos (D31), nunca como texto
+ * livre. O termo é texto do usuário e continua sendo texto até o fim: quem
+ * monta o endereço é `enderecoDe`, que o codifica. Uma intenção que
+ * carregasse a URL pronta deixaria a garantia na mão de quem a construiu.
+ */
+export interface BuscaNaWeb {
+  readonly tipo: 'buscar_na_web'
+  readonly servico: ServicoWeb
+  /** Vazio abre a página inicial do serviço. */
+  readonly termo: string
+}
+
+/**
+ * "Ensine que quando eu disser cinema, apague a luz da sala."
+ *
+ * O usuário cria uma `Rotina` falando — antes só dava pelo painel. O que fica
+ * guardado é dele: a frase que ele escolheu e o efeito que ele quis.
+ *
+ * **Exige o verbo de ensinar, e isso não é cerimônia.** A frase ensinada
+ * carrega um comando dentro ("apague a luz da sala"), e sem um marcador
+ * explícito no começo o resolvedor encontraria o verbo de ação e apagaria a
+ * luz na hora — em vez de ensinar. É o mesmo raciocínio do `FatoDitado`: o que
+ * o agente guarda, ele guarda porque foi mandado, nunca por dedução.
+ *
+ * O gatilho e o efeito viajam como **texto**. Quem os resolve em `Comando` é o
+ * caso de uso, que tem a lista de dispositivos em mãos — o resolvedor não faz
+ * I/O, e adivinhar aqui qual lâmpada é "a luz da sala" seria decidir sem a
+ * casa à vista.
+ */
+export interface RotinaEnsinada {
+  readonly tipo: 'ensinar_rotina'
+  /** A frase que vai disparar a rotina, como ele a disse. */
+  readonly gatilho: string
+  readonly efeito: EfeitoEnsinado
+}
+
+/**
+ * O que a rotina faz: mexe na casa, ou responde.
+ *
+ * União e não dois campos opcionais porque são excludentes, e um objeto com os
+ * dois vazios não deveria existir nem no tipo.
+ */
+export type EfeitoEnsinado =
+  /** "apague a luz da sala" — vira `Comando` no caso de uso. */
+  | { readonly tipo: 'ordem'; readonly texto: string }
+  /** "responda que já está tarde" — vira a `resposta` da rotina. */
+  | { readonly tipo: 'resposta'; readonly texto: string }
+
+/**
  * Uma frase que dispara vários comandos de uma vez — "cheguei", "boa noite".
  *
  * Fica ao lado de `ComandoResolvido` e não dentro dele porque a resposta é
@@ -252,6 +325,15 @@ export interface RespostaDeErro {
     | 'acao_nao_suportada'
     /** D20: pediu um programa que não está na lista de permissão. */
     | 'programa_nao_permitido'
+    /**
+     * Começou a ensinar uma rotina e a frase não fechou.
+     *
+     * Erro, e não conversa: o verbo de ensinar já é intenção declarada. Deixar
+     * cair no LLM faria o modelo responder "certo, aprendi" sem nada ter sido
+     * guardado — a mesma alucinação de execução que a fase 4 tirou dos
+     * comandos e D20 tirou dos programas.
+     */
+    | 'ensino_incompleto'
   readonly mensagem: string
 }
 

@@ -35,6 +35,10 @@ import { RelogioDoSistema } from './infrastructure/relogio-do-sistema.js'
 import { RepositorioDeSessoesEmMemoria } from './infrastructure/sessoes/repositorio-em-memoria.js'
 import { criarServidor } from './interface/http/servidor.js'
 import { ControladorDoComputadorPermitido } from './infrastructure/computador/controlador-do-computador-permitido.js'
+import { NavegadorDoSistema } from './infrastructure/computador/navegador-do-sistema.js'
+import { LocalizadorNoYoutube } from './infrastructure/computador/localizador-no-youtube.js'
+import { LocalizadorNoMenuIniciar } from './infrastructure/computador/localizador-no-menu-iniciar.js'
+import { RepositorioDeAplicativosSqlite } from './infrastructure/persistencia/repositorio-de-aplicativos-sqlite.js'
 import { AvisoDeEscuta } from './infrastructure/painel/aviso-de-escuta.js'
 
 /**
@@ -90,6 +94,22 @@ async function principal(): Promise<void> {
   const semeadas = rotinas.semear(ROTINAS_DE_PARTIDA, relogio.agora())
   const hub = new HubDeEventos()
 
+  /*
+   * A lista de permissão nasce do `.env` e **cresce com o que foi ensinado**.
+   *
+   * Nesta ordem: o `.env` é semente, e o aprendido vem depois para poder
+   * corrigi-lo. Quem ensinou um caminho melhor por voz não deve ver o valor
+   * antigo do arquivo voltar no boot seguinte.
+   */
+  const computador = new ControladorDoComputadorPermitido(
+    ambiente.PROGRAMAS_PERMITIDOS,
+    ambiente.DESLIGAR_PERMITIDO,
+  )
+  const aplicativos = new RepositorioDeAplicativosSqlite(banco)
+  for (const aprendido of await aplicativos.listar()) {
+    computador.aprender(aprendido.nome, aprendido.executavel)
+  }
+
   /**
    * D1: o padrão é o apresentador que **nega**. Trocar exige um ato
    * deliberado fora da aplicação, e o teste em `main.test.ts` reprova
@@ -124,10 +144,15 @@ async function principal(): Promise<void> {
       controlador,
       rotinas,
       registrarFato,
-      computador: new ControladorDoComputadorPermitido(
-        ambiente.PROGRAMAS_PERMITIDOS,
-        ambiente.DESLIGAR_PERMITIDO,
-      ),
+      computador,
+      // D31, passo 1. Sem lista de permissão própria: os serviços são fechados
+      // no código, e abrir uma busca no YouTube não executa nada na máquina.
+      navegador: new NavegadorDoSistema(),
+      // Sem chave de API: se o YouTube mudar o HTML, o agente volta a abrir a
+      // busca e diz que não escolheu. Degrada, não quebra.
+      localizador: new LocalizadorNoYoutube(),
+      localizadorDePrograma: new LocalizadorNoMenuIniciar(),
+      aplicativos,
       escuta: avisoDeEscuta,
       relogio,
       novoId,

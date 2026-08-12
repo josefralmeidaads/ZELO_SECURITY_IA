@@ -70,6 +70,10 @@ class ComputadorDeTeste implements ControladorDoComputador {
     return [BLOCO]
   }
 
+  aprender(): typeof BLOCO {
+    throw new Error('não deveria aprender programa aqui')
+  }
+
   abrir(): Promise<void> {
     this.chamadas.push('abrir')
     this.aberto = true

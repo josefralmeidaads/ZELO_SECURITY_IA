@@ -18,6 +18,19 @@ export interface ControladorDoComputador {
   permitidos(): readonly Aplicativo[]
 
   /**
+   * Acrescenta um aplicativo à lista de permissão, em tempo de execução.
+   *
+   * D31, passo 2. A lista deixa de ser fixa no boot — mas **não** deixa de ser
+   * a única fonte do que pode abrir. Continua não existindo caminho que receba
+   * texto e execute: `abrir` só aceita um `Aplicativo`, e a única fonte de
+   * `Aplicativo` continua sendo esta lista.
+   *
+   * O que muda é quem a escreve. Persistir é problema de quem chama — este
+   * método só faz o que aprendeu valer agora.
+   */
+  aprender(nome: string, executavel: string): Aplicativo
+
+  /**
    * Abre o aplicativo. Só é chamado com algo que veio de `permitidos()`.
    *
    * Lança se não abrir. Falhar em silêncio faria o agente dizer "pronto,

@@ -429,6 +429,111 @@ Pelo mesmo raciocínio, o verbo sozinho não vale: "desligue" é ordem de apagar
 
 ---
 
+## D29 — Fechar sem salvar é uma pergunta, e toda pergunta precisa de saída
+
+_Achado no uso real em 2026-08-12._
+
+**Contexto.** D20 já cuidava para o agente não mentir sobre fechar: `taskkill` educado, confere se o processo sumiu, e relata `ProgramaEsperandoSalvar` quando o programa fica na tela perguntando sobre o texto não salvo. O relato estava certo. O que não existia era **o que fazer depois dele**.
+
+No uso real isso travou a conversa inteira, e por três defeitos encadeados:
+
+1. "Fechar sem salvar" não resolvia como intenção nenhuma e caía em `Conversa`.
+2. O ditado continuava ligado — a caixa de diálogo tinha roubado o foco, então a frase foi digitada **dentro dela**, onde o campo em foco é o nome do arquivo. A frase dita para resolver o impasse virou nome de arquivo.
+3. Chegando como conversa, o modelo anunciou um fechamento que não aconteceu.
+
+**Decisão.** O impasse vira estado explícito, com as duas saídas faladas.
+
+- `DescartePedido` é intenção própria: "sem salvar" descarta, "deixe aberto" desiste.
+- O pendente vive no caso de uso e **expira em 45 segundos**, como a confirmação de D28 — o diálogo de dez minutos atrás já foi resolvido no mouse.
+- `fecharDescartando` é método separado na port, não um booleano em `fechar`. Ele apaga trabalho, e um parâmetro esconderia isso na assinatura de quem chama.
+- **O ditado morre quando o diálogo aparece.** Digitar às cegas numa janela que não é a esperada é o risco inteiro que `digitar` existe para não correr.
+
+**Por quê o descarte é lido antes da desistência.** As negações contêm as afirmações: "não salve" tem "salve" dentro. Lendo na outra ordem, quem mandava descartar era entendido como querendo guardar.
+
+**Muda.** `DescartePedido` em `intencao.ts`, `fecharDescartando` na port e no adapter, e o pendente de fechamento no `ProcessarEnunciado`.
+
+---
+
+## D30 — Ensinar rotina por voz exige o verbo de ensinar
+
+_Pedido do Jose em 2026-08-12._
+
+**Contexto.** Rotinas existiam desde a fase 7, mas só nasciam no painel. Criar por voz era o passo natural — e esbarra num problema que nenhuma outra intenção tem: **a frase ensinada carrega um comando dentro**.
+
+"Quando eu disser cinema, apague a luz da sala" tem "apague a luz da sala" ali. Sem marcador, o resolvedor acha o verbo de ação e **apaga a luz na hora**, em vez de guardar a rotina.
+
+**Decisão.** Dois marcadores, os dois obrigatórios: um verbo de ensinar (`ensine`, `aprenda`, `decore`) e o abridor de gatilho (`quando eu disser`). É o mesmo raciocínio do gatilho explícito de fato pessoal (D24): o que o agente guarda, ele guarda porque foi mandado.
+
+- O ensino é resolvido **antes de tudo o mais** — qualquer regra que interceptasse antes executaria o comando embutido.
+- Ensino começado e não terminado vira **erro falado**, nunca conversa. O verbo já declarou a intenção; cair no LLM faria o modelo dizer "aprendi, senhor" sem nada ter sido guardado.
+- O gatilho é recusado se **já significar outra coisa**. Uma rotina com gatilho "apague a luz" nasceria morta: o resolvedor acha o verbo antes de chegar às rotinas, e o usuário passaria a semana achando que ela funciona.
+- A rotina guarda o **efeito resolvido**, não a frase. Renomear a lâmpada no painel não pode calar uma rotina que já funcionava, e reinterpretar texto a cada disparo é uma chance nova de errar de alvo por dia.
+
+**Muda.** `RotinaEnsinada` e `EfeitoEnsinado` em `intencao.ts`, o reconhecimento no `ResolvedorDeIntencao`, `ensinarRotina` no `ProcessarEnunciado`, e a transmissão da lista na rota de conversa — para a rotina ensinada falando aparecer no painel sem recarregar.
+
+---
+
+## D31 — Capacidade é código; vocabulário e parâmetro se aprendem
+
+_Pedido do Jose em 2026-08-12, depois de pedir Spotify e YouTube._
+
+**Contexto.** As nove fases estão fechadas. O pedido que abriu esta decisão foi outro tipo de coisa: _"não quero ficar pedindo para ele aprender essas coisas mais por aqui; quero que ele tenha esse tipo de inteligência autônoma quando eu pedir"_.
+
+O incômodo é legítimo e o diagnóstico é preciso. Hoje, cada coisa nova exige editar código ou `.env`: um programa novo é uma linha em `PROGRAMAS_PERMITIDOS`, e uma frase nova é um item numa lista do `ResolvedorDeIntencao`. O agente não aprende — ele é reconfigurado.
+
+**O que trava não é o que parece.** A leitura natural é que a lista de permissão de D20 é o obstáculo. Não é. O obstáculo é o projeto **misturar duas coisas de naturezas diferentes**:
+
+|                             | O que é                                                   | Aprende?        |
+| --------------------------- | --------------------------------------------------------- | --------------- |
+| **Capacidade**              | _saber_ tocar no Spotify, abrir URL, acender luz          | Não — é adapter |
+| **Vocabulário e parâmetro** | _quais palavras_ disparam, _qual_ música, _qual_ programa | **Sim**         |
+
+Ninguém precisa que o agente aprenda a programar o Spotify. Precisa que, **tendo** a capacidade, ele descubra sozinho que "toca Grande é o Senhor do Ademar de Campos" significa `spotify.tocar(busca)`. Isso é seguro, e é justamente o que um modelo de linguagem faz bem.
+
+**Decisão.** Separar as duas, e deixar a segunda ser aprendida.
+
+1. **Capacidades formam um conjunto registrado, cada uma um adapter atrás de uma port.** Abrir programa, abrir URL, tocar no Spotify, agir num dispositivo. Crescer esse conjunto continua sendo escrever código — deliberadamente.
+
+2. **O LLM ganha um segundo passe, e só ele.** Quando as regras não reconhecem nada, o modelo local recebe a lista de capacidades e devolve **JSON validado por zod**: nome da capacidade e parâmetros tipados. Não validou, ou nomeou capacidade que não existe? Vira conversa. O modelo **preenche formulário; não emite comando**.
+
+3. **Programa se aprende falando.** "Aprenda a abrir o Spotify" procura o executável, confirma em voz alta e grava no SQLite. `PROGRAMAS_PERMITIDOS` deixa de ser a única fonte e passa a ser a semente.
+
+4. **A resposta continua vindo de quem executou.** Nada aqui afrouxa isso. O LLM propõe; o domínio executa e relata. É o que impede o "tocando, senhor" sem música — a mesma mentira de D20, agora mais convincente, porque música é fácil de imaginar tocando.
+
+**O que não muda, e não está em negociação.**
+
+Não existe caminho `texto → shell`. O wake word deste projeto tem falso positivo **medido** e o STT confunde palavras — transcrições reais saíram como "E já..." e "Ei, Javis!". Um interpretador que aceitasse comando arbitrário transformaria cada ruído numa chance de execução, e nenhum LLM no meio conserta isso: ele **aumenta** a superfície, porque passa a ser mais uma coisa que pode ser convencida.
+
+A diferença entre o que sai e o que fica é essa: sai a rigidez de precisar de um humano para cada frase nova; fica a barreira de o conjunto de ações possíveis ser finito, conhecido e escrito em TypeScript.
+
+**Por que o formulário é seguro e o comando não.** Um parâmetro cai numa variável tipada e validada — o pior caso de "toque `rm -rf /`" é buscar uma música com esse nome. Um comando cai num interpretador, e o pior caso é o interpretador fazer o que foi pedido. É a mesma razão de `digitar` passar o texto por variável de ambiente em vez de concatená-lo no script.
+
+**Os cinco passos.**
+
+| #   | Passo                              | Destrava                           |
+| --- | ---------------------------------- | ---------------------------------- |
+| 1   | Abrir URL no navegador             | YouTube, e qualquer site           |
+| 2   | Aprender programa por voz          | fim do `.env` para cada programa   |
+| 3   | Interpretador de capacidades (LLM) | fala livre vira ação parametrizada |
+| 4   | Spotify Web API                    | tocar de verdade (Premium + OAuth) |
+| 5   | Rotina que combina capacidades     | "quando eu disser louvor, toque X" |
+
+O passo 3 é o coração; os passos 1, 2 e 4 existem para dar a ele o que oferecer. O passo 5 junta isto com D30.
+
+**Riscos novos.**
+
+| Risco                                   | Mitigação                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------ |
+| LLM inventa capacidade que não existe   | zod valida contra o registro; o que não casa vira conversa               |
+| URL arbitrária dita por engano          | busca vai por endpoint conhecido, não por URL livre                      |
+| Programa aprendido por falso positivo   | confirmação falada antes de gravar, e o painel lista o que foi aprendido |
+| Credencial do Spotify no repositório    | `.env`, como a chave da Tuya; nunca em código nem em Git                 |
+| Segundo passe estourar a latência de D6 | só roda quando as regras falham, e o caminho determinístico não muda     |
+
+**Muda.** Uma port `Capacidade` com registro, `InterpretadorDeCapacidades` na infraestrutura de LLM, repositório de aplicativos aprendidos em SQLite, adapters de navegador e Spotify, e a `Rotina` passando a carregar capacidade além de `AcaoDaRotina`.
+
+---
+
 ## Roadmap revisado
 
 > ⚠️ **Registro histórico — não é o roadmap vigente.** Esta tabela é de

@@ -9,10 +9,12 @@ import type { PrepararContexto } from '../../../application/use-cases/preparar-c
 import type { ProcessarEnunciado } from '../../../application/use-cases/processar-enunciado.js'
 import type { RegistrarInteracao } from '../../../application/use-cases/registrar-interacao.js'
 import type { Interacao } from '../../../domain/entities/interacao.js'
+import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-rotinas.js'
 import type { RepositorioDeSessoes } from '../../../domain/ports/repositorio-de-sessoes.js'
 import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 import type { NomeDeEtapa } from '../../../domain/value-objects/etapa-da-interacao.js'
 import { Enunciado } from '../../../domain/value-objects/enunciado.js'
+import { rotinaParaDTO } from './painel.js'
 
 export interface DependenciasDeConversa {
   readonly conversar: Conversar
@@ -21,6 +23,14 @@ export interface DependenciasDeConversa {
   readonly registrar: RegistrarInteracao
   readonly sessoes: RepositorioDeSessoes
   readonly hub: HubDeEventos
+  /**
+   * Só para transmitir a lista depois de uma rotina ensinada por voz.
+   *
+   * O caso de uso não pode fazer isso: ele vive na camada de aplicação e não
+   * conhece o hub. Quem sabe que alguém está olhando o painel é esta camada,
+   * exatamente como já acontece com "abra o histórico".
+   */
+  readonly rotinas: RepositorioDeRotinas
 }
 
 const ETAPAS: readonly NomeDeEtapa[] = [
@@ -65,6 +75,7 @@ export function registrarRotaDeConversa(
     registrar,
     sessoes,
     hub,
+    rotinas,
   }: DependenciasDeConversa,
 ): void {
   servidor.post('/conversar', (requisicao, resposta) => {
@@ -97,6 +108,18 @@ export function registrarRotaDeConversa(
         }
         if (intencao?.tipo === 'interface') {
           hub.transmitir({ tipo: 'interface', mostrar: intencao.mostrar })
+        }
+        // Rotina ensinada falando aparece no painel sem recarregar, como a
+        // criada por lá. Só quando deu certo: o ensino recusado não muda lista
+        // nenhuma, e transmiti-la faria a tela piscar por nada.
+        if (
+          intencao?.tipo === 'ensinar_rotina' &&
+          desfecho.interacao.resultado === 'sucesso'
+        ) {
+          hub.transmitir({
+            tipo: 'rotinas',
+            rotinas: (await rotinas.listar()).map(rotinaParaDTO),
+          })
         }
 
         if (desfecho.tipo === 'responder') {

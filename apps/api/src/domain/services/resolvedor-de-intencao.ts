@@ -9,24 +9,30 @@ import type { Rotina } from '../entities/rotina.js'
 import type { Enunciado } from '../value-objects/enunciado.js'
 import type { Aplicativo } from '../value-objects/aplicativo.js'
 import { interpretarConta } from './interpretar-conta.js'
+import type { ServicoWeb } from '../ports/navegador.js'
 import type {
+  BuscaNaWeb,
   DescartePedido,
   DesligamentoPedido,
   DitadoPedido,
+  EfeitoEnsinado,
   FatoDitado,
   HoraPedida,
   Intencao,
   InterfacePedida,
   NomeDePainel,
   PainelPedido,
+  ProgramaAprendido,
   ProgramaPedido,
   RespostaDeErro,
+  RotinaEnsinada,
   RotinaResolvida,
 } from '../value-objects/intencao.js'
 import {
   contemExpressao,
   contemExpressaoParecida,
   depoisDaExpressao,
+  normalizar,
   palavras,
 } from '../value-objects/texto.js'
 import { classificarSensibilidade } from './classificador-de-sensibilidade.js'
@@ -225,6 +231,120 @@ const DESISTENCIAS_DE_FECHAR: readonly string[] = [
   'salva',
 ]
 
+/**
+ * O verbo que declara "o que vem agora é para guardar, não para fazer".
+ *
+ * Sem ele não há como ensinar por voz. A frase ensinada **contém** um comando
+ * — "ensine que quando eu disser cinema, apague a luz da sala" tem "apague a
+ * luz da sala" dentro —, e um resolvedor sem marcador explícito acharia o
+ * verbo de ação e apagaria a luz na hora. O marcador é o que separa falar
+ * sobre uma ordem de dá-la.
+ */
+const VERBOS_DE_ENSINAR: readonly string[] = [
+  'ensine',
+  'ensina',
+  'ensinar',
+  'aprenda',
+  'aprende',
+  'decore',
+  'decora',
+]
+
+/**
+ * O que vem antes do nome do programa a aprender.
+ *
+ * Formas com e sem o "a" porque as duas aparecem na fala, e o Whisper come a
+ * preposição com frequência: "aprenda abrir o Spotify" é transcrição real de
+ * "aprenda a abrir".
+ */
+const MARCADORES_DE_PROGRAMA: readonly string[] = [
+  'a abrir o',
+  'a abrir a',
+  'a abrir',
+  'abrir o',
+  'abrir a',
+  'abrir',
+  'a executar o',
+  'a executar',
+]
+
+/** Onde o gatilho começa, depois do verbo de ensinar. */
+const MARCADORES_DE_GATILHO: readonly string[] = [
+  'quando eu disser',
+  'quando eu falar',
+  'sempre que eu disser',
+  'sempre que eu falar',
+  'toda vez que eu disser',
+  'toda vez que eu falar',
+  'se eu disser',
+  'se eu falar',
+]
+
+/**
+ * Verbos de fala: a rotina responde em vez de mexer na casa.
+ *
+ * `Rotina.resposta` já existia para isso — "acorda criança" só fala. Aqui é o
+ * mesmo recurso, alcançável por voz.
+ */
+const VERBOS_DE_RESPOSTA: readonly string[] = [
+  'responda',
+  'responde',
+  'diga',
+  'fale',
+  'avise',
+  'avisa',
+]
+
+/**
+ * Como se manda procurar algo num serviço web, em voz alta.
+ *
+ * O verbo vem **antes** do serviço na fala natural ("procure no YouTube..."),
+ * e o termo vem depois do nome do serviço. É por isso que a busca é achada em
+ * duas etapas: primeiro o par verbo+serviço, depois o que sobrou.
+ *
+ * "toque" e "coloque" entram porque é assim que se pede música — e é o pedido
+ * que originou tudo isto.
+ */
+const VERBOS_DE_BUSCAR: readonly string[] = [
+  'procure',
+  'procura',
+  'procurar',
+  'pesquise',
+  'pesquisa',
+  'pesquisar',
+  'busque',
+  'busca',
+  'buscar',
+  'toque',
+  'toca',
+  'tocar',
+  'coloque',
+  'coloca',
+  'colocar',
+  'abra',
+  'abre',
+  'abrir',
+]
+
+/**
+ * Palavras que ligam o serviço ao que se procura, e que não são o termo.
+ *
+ * "procure no youtube **a música** grande é o senhor" — sem podá-las, a busca
+ * iria com "a música" dentro, o que piora o resultado sem ajudar ninguém.
+ */
+const RUIDO_ANTES_DO_TERMO: readonly string[] = [
+  'a musica',
+  'a música',
+  'o video',
+  'o vídeo',
+  'a cancao',
+  'a canção',
+  'o clipe',
+  'por',
+  'pelo',
+  'pela',
+]
+
 /** Como se liga e desliga o ditado. */
 const PEDIDOS_DE_DITADO: readonly string[] = [
   'escreva no',
@@ -334,6 +454,19 @@ const VERBOS: readonly {
 ]
 
 /**
+ * Onde termina o gatilho e começa o efeito, quando não há vírgula.
+ *
+ * O Whisper pontua quando quer, e "quando eu disser cinema apague a luz da
+ * sala" chega inteiro com frequência. O primeiro verbo de ordem é o corte
+ * natural: tudo antes é o nome que o usuário deu, tudo a partir dali é o que
+ * ele quer que aconteça.
+ */
+const PALAVRAS_QUE_ABREM_ORDEM: ReadonlySet<string> = new Set([
+  ...VERBOS.flatMap((verbo) => verbo.formas),
+  ...VERBOS_DE_RESPOSTA,
+])
+
+/**
  * Traduz `Enunciado` + dispositivos conhecidos em `Intencao` tipada.
  *
  * Os cinco caminhos de apps/api/CLAUDE.md, nesta ordem:
@@ -367,6 +500,10 @@ export class ResolvedorDeIntencao {
     // root. Um resolvedor que a guardasse precisaria ser recriado para a lista
     // mudar.
     aplicativos: readonly Aplicativo[] = [],
+    // Os serviços web conhecidos (D31). Argumento pelo mesmo motivo da lista
+    // de aplicativos: é o adapter que sabe o que consegue abrir, e um
+    // resolvedor que guardasse a lista precisaria ser recriado para ela mudar.
+    servicos: readonly ServicoWeb[] = [],
   ): Intencao {
     const texto = enunciado.texto
 
@@ -377,6 +514,19 @@ export class ResolvedorDeIntencao {
     ) {
       return { tipo: 'pedir_repeticao', confianca: enunciado.confianca }
     }
+
+    // **Ensino antes de tudo o mais**, e por um motivo forte: a frase ensinada
+    // carrega um comando dentro. "Ensine que quando eu disser cinema, apague a
+    // luz da sala" tem "apague a luz da sala" ali; qualquer regra que a
+    // interceptasse antes apagaria a luz em vez de guardar a rotina.
+    // Programa antes de rotina: os dois começam com verbo de ensinar, e
+    // "aprenda a abrir o Spotify" não tem "quando eu disser" — sem esta ordem
+    // cairia no ensino de rotina e voltaria como "não entendi o gatilho".
+    const programaNovo = this.programaAprendido(texto)
+    if (programaNovo !== undefined) return programaNovo
+
+    const ensino = this.rotinaEnsinada(texto)
+    if (ensino !== undefined) return ensino
 
     // Fato antes de rotina, e antes de verbo. As duas ordens têm motivo:
     //
@@ -425,6 +575,12 @@ export class ResolvedorDeIntencao {
 
     const ditado = this.ditadoPedido(texto, aplicativos)
     if (ditado !== undefined) return ditado
+
+    // Busca antes de programa: "abra o YouTube" tem verbo de abrir, e sem esta
+    // ordem cairia na lista de aplicativos — onde YouTube não está, e nem
+    // deveria estar. É site, não programa instalado.
+    const busca = this.buscaPedida(texto, servicos)
+    if (busca !== undefined) return busca
 
     const programa = this.programaPedido(texto, aplicativos)
     if (programa !== undefined) return programa
@@ -672,6 +828,83 @@ export class ResolvedorDeIntencao {
   }
 
   /**
+   * "Aprenda a abrir o Spotify" → procurar e guardar na lista de permissão.
+   *
+   * Exige o verbo de ensinar **e** um verbo de abrir, nesta ordem. "Abra o
+   * Spotify" continua sendo pedido de abrir, e falha se não estiver na lista —
+   * é a recusa de D20, e ela precisa continuar acontecendo. Só quem diz
+   * "aprenda" está pedindo para a lista crescer.
+   */
+  private programaAprendido(texto: string): ProgramaAprendido | undefined {
+    if (!VERBOS_DE_ENSINAR.some((verbo) => contemExpressao(texto, verbo))) {
+      return undefined
+    }
+
+    const nome = MARCADORES_DE_PROGRAMA.reduce<string | undefined>(
+      (achado, marcador) => achado ?? depoisDaExpressao(texto, marcador),
+      undefined,
+    )
+    if (nome === undefined) return undefined
+
+    const limpo = limparGatilho(nome)
+    // Sem nome não há o que procurar, e "aprenda a abrir" sozinho é frase pela
+    // metade — vai para o LLM, que pergunta o quê.
+    if (palavras(limpo).length === 0) return undefined
+
+    return { tipo: 'aprender_programa', nome: limpo }
+  }
+
+  /**
+   * "Ensine que quando eu disser cinema, apague a luz da sala."
+   *
+   * Dois marcadores, e os dois obrigatórios: o verbo de ensinar declara que a
+   * frase é para guardar, e "quando eu disser" abre o gatilho. Exigir os dois
+   * derruba o falso positivo a quase zero — e o custo de errar aqui não é uma
+   * rotina a mais na lista, é uma luz apagando no meio de uma explicação sobre
+   * rotinas.
+   *
+   * Começado o ensino, o que não fecha vira **erro falado**, nunca conversa. O
+   * verbo já declarou a intenção; deixar cair no LLM faria o modelo dizer
+   * "aprendi, senhor" sem nada ter sido guardado.
+   */
+  private rotinaEnsinada(
+    texto: string,
+  ): RotinaEnsinada | RespostaDeErro | undefined {
+    if (!VERBOS_DE_ENSINAR.some((verbo) => contemExpressao(texto, verbo))) {
+      return undefined
+    }
+
+    const resto = MARCADORES_DE_GATILHO.reduce<string | undefined>(
+      (achado, marcador) => achado ?? depoisDaExpressao(texto, marcador),
+      undefined,
+    )
+    if (resto === undefined || resto.trim() === '') {
+      return {
+        tipo: 'resposta_de_erro',
+        codigo: 'ensino_incompleto',
+        mensagem:
+          'Diga assim, senhor: ensine que quando eu disser cinema, apague a ' +
+          'luz da sala.',
+      }
+    }
+
+    const partes = separarGatilhoDoEfeito(resto)
+    if (partes === undefined) {
+      return {
+        tipo: 'resposta_de_erro',
+        codigo: 'ensino_incompleto',
+        mensagem: 'Entendi o gatilho, senhor, mas não o que fazer com ele.',
+      }
+    }
+
+    return {
+      tipo: 'ensinar_rotina',
+      gatilho: partes.gatilho,
+      efeito: partes.efeito,
+    }
+  }
+
+  /**
    * "Sem salvar" e "deixe aberto" — as duas saídas da caixa de diálogo.
    *
    * O descarte é checado primeiro porque as negações contêm as afirmações:
@@ -693,6 +926,36 @@ export class ResolvedorDeIntencao {
     ) {
       return { tipo: 'descartar', descartar: false }
     }
+    return undefined
+  }
+
+  /**
+   * "Toque no YouTube a música Grande é o Senhor" → serviço e termo.
+   *
+   * Exige **verbo e serviço juntos**, como o painel. Só o nome não basta: "o
+   * YouTube está lento hoje" é conversa, e abrir uma aba no meio dela seria o
+   * agente agindo por conta própria.
+   *
+   * O termo é o que sobra depois do nome do serviço, sem as palavras de
+   * ligação. Nada disso vira URL aqui — a intenção carrega texto, e quem monta
+   * o endereço é `enderecoDe`, que codifica.
+   */
+  private buscaPedida(
+    texto: string,
+    servicos: readonly ServicoWeb[],
+  ): BuscaNaWeb | undefined {
+    if (!VERBOS_DE_BUSCAR.some((verbo) => contemExpressao(texto, verbo))) {
+      return undefined
+    }
+
+    for (const servico of servicos) {
+      for (const apelido of servico.apelidos) {
+        const depois = depoisDaExpressao(texto, apelido)
+        if (depois === undefined) continue
+        return { tipo: 'buscar_na_web', servico, termo: podarTermo(depois) }
+      }
+    }
+
     return undefined
   }
 
@@ -822,6 +1085,99 @@ export class ResolvedorDeIntencao {
 
     return encontrados
   }
+}
+
+/**
+ * Tira as palavras de ligação do começo do termo de busca.
+ *
+ * "procure no youtube **a música** grande é o senhor" busca melhor sem elas.
+ * Poda repetida porque elas se acumulam: "a música por Ademar" tem duas.
+ */
+function podarTermo(bruto: string): string {
+  let termo = bruto.trim()
+  let podou = true
+
+  while (podou) {
+    podou = false
+    for (const ruido of RUIDO_ANTES_DO_TERMO) {
+      const resto = depoisDaExpressao(termo, ruido)
+      // Só poda no **começo**: "a música" no meio do nome faz parte dele.
+      if (resto === undefined) continue
+      if (normalizar(termo).startsWith(normalizar(ruido))) {
+        termo = resto
+        podou = true
+        break
+      }
+    }
+  }
+
+  return termo.replace(/^[\s,;:.!?-]+/, '').trim()
+}
+
+/**
+ * "cinema, apague a luz da sala" → gatilho e efeito.
+ *
+ * Pela vírgula quando ela existe, e pelo primeiro verbo de ordem quando não —
+ * o Whisper pontua quando quer, e a frase chega inteira com frequência.
+ *
+ * A busca pelo verbo começa na segunda palavra de propósito: um gatilho vazio
+ * criaria uma rotina que dispara com qualquer coisa.
+ */
+function separarGatilhoDoEfeito(
+  resto: string,
+): { gatilho: string; efeito: EfeitoEnsinado } | undefined {
+  const virgula = resto.search(/[,;]/)
+  if (virgula > 0) {
+    const gatilho = limparGatilho(resto.slice(0, virgula))
+    const efeito = resto.slice(virgula + 1).trim()
+    if (gatilho !== '' && efeito !== '') {
+      return { gatilho, efeito: classificarEfeito(efeito) }
+    }
+  }
+
+  const tokens = resto.split(/\s+/).filter((token) => token !== '')
+  for (let inicio = 1; inicio < tokens.length; inicio++) {
+    if (!PALAVRAS_QUE_ABREM_ORDEM.has(normalizar(tokens[inicio] ?? ''))) {
+      continue
+    }
+    const gatilho = limparGatilho(tokens.slice(0, inicio).join(' '))
+    if (gatilho === '') continue
+    return {
+      gatilho,
+      efeito: classificarEfeito(tokens.slice(inicio).join(' ')),
+    }
+  }
+
+  return undefined
+}
+
+/** Falar ou agir — o verbo que abre o efeito decide. */
+function classificarEfeito(texto: string): EfeitoEnsinado {
+  const primeira = normalizar(texto.split(/\s+/)[0] ?? '')
+  if (!VERBOS_DE_RESPOSTA.includes(primeira)) {
+    return { tipo: 'ordem', texto: texto.trim() }
+  }
+
+  // "responda que já está tarde" — o "que" é conectivo, não conteúdo.
+  const dito =
+    depoisDaExpressao(texto, `${primeira} que`) ??
+    depoisDaExpressao(texto, primeira) ??
+    ''
+  return { tipo: 'resposta', texto: dito.trim() }
+}
+
+/**
+ * Tira aspas e pontuação das pontas do gatilho.
+ *
+ * O Whisper transcreve `disser "cinema"` com aspas, e elas entrariam na frase
+ * guardada. `contemExpressao` normaliza e não se importa — mas o painel mostra
+ * o texto cru, e uma rotina chamada `"cinema"` parece defeito.
+ */
+function limparGatilho(bruto: string): string {
+  return bruto
+    .replace(/^[\s"'«»]+/, '')
+    .replace(/[\s"'«».,;:!?]+$/, '')
+    .trim()
 }
 
 /** "a, b ou c" — como se fala, não como se serializa. */

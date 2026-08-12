@@ -23,6 +23,39 @@ boost**, e regravar. Gravar mais tempo no mesmo SNR não melhora nada.
 
 ---
 
+## Câmera com YOLO — integração com o SAFE_HOUSE
+
+**Pedido do Jose em 2026-08-12. Fica para depois dos cinco passos de D31.**
+
+O `SAFE_HOUSE` já resolve a parte difícil: é um cliente Python de câmera PTZ
+Yoosee, com o protocolo UDP obtido por engenharia reversa. Autenticação,
+otimização e performance já existem lá. O que entra é o que vem por cima.
+
+Escopo, na ordem que ele pediu:
+
+1. **Detectar pessoa** passando na câmera — YOLO, e só para isso
+2. **Reconhecer se é conhecida.** Não sendo, cadastrar no banco
+3. **Anunciar por voz** quando alguém passar em frente à casa, dizendo quem
+4. **Carros** — depois, e só depois
+
+**A restrição que manda aqui é a GPU, não a acurácia.** Os 12GB da RTX 5070 já
+sustentam faster-whisper e, no perfil privado, o XTTS. Um YOLO rodando o dia
+inteiro disputa a mesma memória, e o sintoma não vai ser "a detecção está
+lenta" — vai ser **o agente demorando a responder**, que é o requisito
+não-funcional dominante do projeto (D6, §5 do planejamento).
+
+Consequência prática: a detecção precisa de orçamento próprio e medido antes
+de existir, como o XTTS teve em D22. Provavelmente modelo pequeno, resolução
+reduzida, e amostragem de quadros em vez de tempo real — o caso de uso é
+"alguém passou", não "rastrear em 30fps".
+
+O reconhecimento facial é o segundo problema, e o mais delicado: é dado
+pessoal de **terceiros**, não do usuário. Vale decidir antes de construir onde
+isso vive, por quanto tempo, e o que acontece com o rosto de quem só passou na
+calçada.
+
+---
+
 ## `integrations/CLAUDE.md` está desatualizado
 
 Descreve a topologia **Home Assistant + LocalTuya**, superada por D21: hoje é

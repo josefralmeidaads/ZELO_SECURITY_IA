@@ -56,6 +56,25 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
     return this.#aplicativos
   }
 
+  aprender(nome: string, executavel: string): Aplicativo {
+    // As mesmas recusas do construtor, e não uma versão relaxada: entrada
+    // aprendida por voz merece mais desconfiança que entrada escrita à mão,
+    // não menos.
+    if (/[&|;<>`$\n\r]/.test(executavel)) {
+      throw new ProgramaNaoAbriu(nome)
+    }
+
+    const app = aplicativo(nome)
+    // Sobrescreve pelo caminho novo quando o nome repete: aprender de novo é
+    // como o usuário corrige um executável errado, e recusar o obrigaria a
+    // mexer no banco à mão.
+    if (!this.#aplicativos.some((existente) => existente.chave === app.chave)) {
+      this.#aplicativos.push(app)
+    }
+    this.#executaveis.set(app.chave, executavel)
+    return app
+  }
+
   async desligar(segundos: number): Promise<void> {
     // A checagem vive aqui além do domínio de propósito: é a última porta
     // antes do comando, e uma barreira que só existe num lugar é uma barreira

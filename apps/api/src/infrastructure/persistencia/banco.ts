@@ -94,6 +94,16 @@ function migrar(banco: DatabaseSync): void {
       resposta TEXT
     );
 
+    -- D31: os programas que o usuário ensinou o agente a abrir, falando. O
+    -- nome e a chave da lista de permissão de D20 -- por isso ele e a chave
+    -- primaria, e aprender de novo sobrescreve o caminho. E assim que se
+    -- corrige um executavel errado sem mexer no banco a mao.
+    CREATE TABLE IF NOT EXISTS aplicativo_aprendido (
+      nome         TEXT PRIMARY KEY,
+      executavel   TEXT NOT NULL,
+      aprendido_em TEXT NOT NULL
+    );
+
     -- Escolhas que o painel faz e precisam sobreviver ao reboot, como o
     -- dispositivo de áudio. Ausência da chave e valor vazio são coisas
     -- diferentes: sem a chave vale o .env; com a chave vazia vale o padrão

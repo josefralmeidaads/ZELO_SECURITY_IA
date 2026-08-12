@@ -25,6 +25,23 @@ import type { Ambiente } from '../../../infrastructure/config/ambiente.js'
 import type { ConsultaDeInteracoes } from '../../../infrastructure/painel/consulta-de-interacoes.js'
 import type { EsquecerFatoPessoal } from '../../../application/use-cases/gerenciar-memoria.js'
 import { Rotina } from '../../../domain/entities/rotina.js'
+
+/**
+ * `Rotina` do domínio → o que o painel recebe.
+ *
+ * No módulo e exportada porque a rota de conversa também transmite a lista,
+ * desde que dá para ensinar rotina por voz. Duas conversões manuais da mesma
+ * entidade divergiriam no dia em que a `Rotina` ganhasse um campo.
+ */
+export function rotinaParaDTO(rotina: Rotina): RotinaDTO {
+  return {
+    id: rotina.id,
+    nome: rotina.nome,
+    frases: [...rotina.frases],
+    acoes: rotina.acoes.map((acao) => ({ ...acao })),
+    ...(rotina.resposta === undefined ? {} : { resposta: rotina.resposta }),
+  }
+}
 import type { RepositorioDeMemoria } from '../../../domain/ports/repositorio-de-memoria.js'
 import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-rotinas.js'
 import type { AutorizacaoPeloPainel } from '../../../infrastructure/autorizacao/pelo-painel.js'
@@ -308,16 +325,6 @@ export function registrarRotasDoPainel(
       origem: fato.origem as FatoPessoalDTO['origem'],
       sensibilidade: fato.sensibilidade as FatoPessoalDTO['sensibilidade'],
       registradoEm: fato.registradoEm.toISOString(),
-    }
-  }
-
-  function rotinaParaDTO(rotina: Rotina): RotinaDTO {
-    return {
-      id: rotina.id,
-      nome: rotina.nome,
-      frases: [...rotina.frases],
-      acoes: rotina.acoes.map((acao) => ({ ...acao })),
-      ...(rotina.resposta === undefined ? {} : { resposta: rotina.resposta }),
     }
   }
 

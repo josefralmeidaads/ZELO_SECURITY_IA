@@ -22,6 +22,37 @@ test('configuração vazia não permite nada', () => {
   assert.equal(new ControladorDoComputadorPermitido('').permitidos().length, 0)
 })
 
+test('a lista cresce com o que foi ensinado por voz', () => {
+  // D31, passo 2: a lista deixa de ser fixa no boot, e continua sendo lista.
+  const controlador = new ControladorDoComputadorPermitido('')
+
+  controlador.aprender('Spotify', 'C:\\WindowsApps\\Spotify.exe')
+
+  assert.deepEqual(
+    controlador.permitidos().map((app) => app.nome),
+    ['Spotify'],
+  )
+})
+
+test('aprender de novo corrige o caminho sem duplicar a entrada', () => {
+  // É assim que o usuário conserta um executável errado sem abrir o banco.
+  const controlador = new ControladorDoComputadorPermitido('')
+
+  controlador.aprender('Spotify', 'C:\\errado\\Spotify.exe')
+  controlador.aprender('Spotify', 'C:\\certo\\Spotify.exe')
+
+  assert.equal(controlador.permitidos().length, 1)
+})
+
+test('o que foi ensinado passa pelas mesmas recusas do arquivo', () => {
+  // Entrada vinda de voz merece mais desconfiança que entrada escrita à mão,
+  // não menos.
+  const controlador = new ControladorDoComputadorPermitido('')
+
+  assert.throws(() => controlador.aprender('mal', 'notepad.exe & del tudo'))
+  assert.equal(controlador.permitidos().length, 0)
+})
+
 test('recusa executável com metacaractere de shell', () => {
   // O `.env` já é confiável — guarda o `API_TOKEN`. Mas confiável não é o
   // mesmo que sem armadilha: `notepad & algo` seriam dois comandos no dia em

@@ -2,6 +2,14 @@ import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { AvisadorDeEscuta } from '../../domain/ports/avisador-de-escuta.js'
+import type {
+  LocalizadorDeVideo,
+  Navegador,
+} from '../../domain/ports/navegador.js'
+import type {
+  LocalizadorDePrograma,
+  RepositorioDeAplicativos,
+} from '../../domain/ports/localizador-de-programa.js'
 import {
   ProgramaEsperandoSalvar,
   type ControladorDoComputador,
@@ -18,7 +26,9 @@ import {
 import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 import type { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import type { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
-import type { Enunciado } from '../../domain/value-objects/enunciado.js'
+import { Rotina, type AcaoDaRotina } from '../../domain/entities/rotina.js'
+import { Enunciado } from '../../domain/value-objects/enunciado.js'
+import { palavras } from '../../domain/value-objects/texto.js'
 import type {
   Intencao,
   NomeDePainel,
@@ -65,6 +75,14 @@ export interface DependenciasDeProcessamento {
   readonly registrarFato: GravadorDeFato
   /** D20. Ausente = o agente não abre programa nenhum. */
   readonly computador?: ControladorDoComputador
+  /** D31, passo 1. Ausente = o agente não abre site nenhum. */
+  readonly navegador?: Navegador
+  /** Descobre o primeiro vídeo da busca. Ausente = abre a busca e diz isso. */
+  readonly localizador?: LocalizadorDeVideo
+  /** D31, passo 2. Ausente = o agente não aprende programa novo. */
+  readonly localizadorDePrograma?: LocalizadorDePrograma
+  /** Onde o programa aprendido sobrevive ao reinício. */
+  readonly aplicativos?: RepositorioDeAplicativos
   /** Avisa o pipeline para capturar sem palavra de ativação (ditado). */
   readonly escuta?: AvisadorDeEscuta
   readonly relogio: Relogio
@@ -173,6 +191,7 @@ export class ProcessarEnunciado {
       // se o pedido é permitido, e a decisão precisa ser tomada com a lista à
       // mão — não depois, no adapter, onde o teste de domínio não alcança.
       this.deps.computador?.permitidos() ?? [],
+      this.deps.navegador?.servicos() ?? [],
     )
     interacao.encerrarEtapa('resolucao')
     interacao.registrarIntencao(intencao)
@@ -210,6 +229,14 @@ export class ProcessarEnunciado {
 
     if (intencao.tipo === 'rotina') {
       return this.executarRotina(interacao, intencao, dispositivos)
+    }
+
+    if (intencao.tipo === 'ensinar_rotina') {
+      return this.ensinarRotina(interacao, intencao, dispositivos, rotinas)
+    }
+
+    if (intencao.tipo === 'aprender_programa') {
+      return this.aprenderPrograma(interacao, intencao.nome)
     }
 
     if (intencao.tipo === 'registrar_fato') {
@@ -439,6 +466,65 @@ export class ProcessarEnunciado {
       return { tipo: 'responder', texto, interacao }
     }
 
+    if (intencao.tipo === 'buscar_na_web') {
+      const { servico, termo } = intencao
+      if (this.deps.navegador === undefined) {
+        const texto = 'Não tenho navegador configurado, senhor.'
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      // Executa antes de responder, como D20 exige. A frase só é dita depois
+      // de o navegador ter aberto de verdade.
+      interacao.iniciarEtapa('execucao')
+
+      /*
+       * Tenta tocar o primeiro resultado; abre a busca quando não dá.
+       *
+       * Os dois desfechos são legítimos e **têm frases diferentes**. Dizer
+       * "tocando" com a página de resultados na tela seria a mentira de D20
+       * outra vez — e aqui ela sairia fácil, porque quem pede música espera
+       * música e não confere.
+       */
+      let tocando: string | undefined
+      if (termo !== '' && this.deps.localizador !== undefined) {
+        const id = await this.deps.localizador.primeiro(termo)
+        if (id !== undefined) {
+          try {
+            await this.deps.navegador.assistir(servico, id)
+            tocando = id
+          } catch {
+            // Cai para a busca abaixo. Um vídeo que não abriu não é motivo
+            // para o pedido inteiro falhar.
+          }
+        }
+      }
+
+      if (tocando === undefined) {
+        try {
+          await this.deps.navegador.buscar(servico, termo)
+        } catch {
+          interacao.encerrarEtapa('execucao')
+          const texto = `Não consegui abrir o ${servico.nome}, senhor.`
+          interacao.registrarResposta(texto)
+          interacao.concluir('falha')
+          return { tipo: 'responder', texto, interacao }
+        }
+      }
+      interacao.encerrarEtapa('execucao')
+
+      const texto =
+        tocando !== undefined
+          ? `Tocando ${termo} no ${servico.nome}, senhor.`
+          : termo === ''
+            ? `Abrindo o ${servico.nome}, senhor.`
+            : `Não escolhi por conta própria, senhor — abri a busca por ${termo} no ${servico.nome}.`
+      interacao.registrarResposta(texto)
+      interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
     if (intencao.tipo === 'hora') {
       // O domínio responde, e o LLM não vê a pergunta. Ver `HoraPedida`.
       const agora = this.deps.relogio.agora()
@@ -519,6 +605,179 @@ export class ProcessarEnunciado {
       ? `Guardado, senhor: ${fato.texto}`
       : `Disso eu já sabia, senhor.`
 
+    interacao.registrarResposta(texto)
+    interacao.concluir('sucesso')
+    return { tipo: 'responder', texto, interacao }
+  }
+
+  /**
+   * "Aprenda a abrir o Spotify" — procura no disco e amplia a lista.
+   *
+   * **Lê de volta o que aprendeu, com o caminho completo.** É a mesma escolha
+   * de D24 para o fato pessoal: releitura em vez de confirmação. Perguntar
+   * "guardo?" seria fricção sobre algo que a pessoa acabou de pedir, e o que
+   * de fato precisa ser conferido não é _se_ guardou, é **qual executável** —
+   * e isso um "sim/não" não mostraria.
+   *
+   * Vários candidatos viram pergunta, nunca palpite. Escolher entre "Chrome" e
+   * "Chrome Remote Desktop" sozinho deixaria o errado guardado para sempre.
+   */
+  private async aprenderPrograma(
+    interacao: Interacao,
+    nome: string,
+  ): Promise<Desfecho> {
+    const responder = (texto: string, ok: boolean): Desfecho => {
+      interacao.registrarResposta(texto)
+      interacao.concluir(ok ? 'sucesso' : 'falha')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    const computador = this.deps.computador
+    if (
+      computador === undefined ||
+      this.deps.localizadorDePrograma === undefined
+    ) {
+      return responder('Não sei procurar programas, senhor.', false)
+    }
+
+    interacao.iniciarEtapa('execucao')
+    const achados = await this.deps.localizadorDePrograma.procurar(nome)
+    interacao.encerrarEtapa('execucao')
+
+    if (achados.length === 0) {
+      return responder(
+        `Não achei nenhum programa chamado ${nome} instalado, senhor.`,
+        false,
+      )
+    }
+
+    if (achados.length > 1) {
+      // Três, e não todos: uma lista falada longa não é escutável, e quem
+      // ouviu cinco nomes não lembra o primeiro.
+      const nomes = achados.slice(0, 3).map((achado) => achado.nome)
+      const ultimo = nomes.pop() ?? ''
+      const lista =
+        nomes.length === 0 ? ultimo : `${nomes.join(', ')} ou ${ultimo}`
+      return responder(`Achei mais de um, senhor: ${lista}. Qual deles?`, false)
+    }
+
+    const escolhido = achados[0]
+    if (escolhido === undefined) return responder('Não achei, senhor.', false)
+
+    // A lista vale agora; o banco faz valer no próximo boot. Nesta ordem: se a
+    // escrita falhar, o usuário ainda consegue usar o que pediu nesta sessão,
+    // e o pior caso é ter de ensinar de novo amanhã.
+    computador.aprender(escolhido.nome, escolhido.executavel)
+    await this.deps.aplicativos?.guardar(escolhido)
+
+    return responder(
+      `Aprendi, senhor. ${escolhido.nome}, em ${escolhido.executavel}. ` +
+        `Agora é só pedir para abrir.`,
+      true,
+    )
+  }
+
+  /**
+   * Cria a `Rotina` que o usuário acabou de ensinar falando.
+   *
+   * O resolvedor entrega gatilho e efeito como texto; quem os transforma em
+   * `Comando` é este caso de uso, porque é ele que tem a casa em mãos. Um
+   * serviço de domínio sem I/O não pode saber qual lâmpada é "a luz da sala".
+   *
+   * **Guarda o efeito resolvido, não a frase.** A rotina fica com o id do
+   * dispositivo, e não com "apague a luz da sala" para reinterpretar a cada
+   * disparo: renomear a lâmpada no painel não pode calar uma rotina que já
+   * funcionava, e reinterpretar texto todo dia é uma chance nova de errar de
+   * alvo por dia.
+   */
+  private async ensinarRotina(
+    interacao: Interacao,
+    intencao: Extract<Intencao, { tipo: 'ensinar_rotina' }>,
+    dispositivos: readonly Dispositivo[],
+    rotinas: readonly Rotina[],
+  ): Promise<Desfecho> {
+    const recusar = (motivo: string): Desfecho => {
+      interacao.registrarResposta(motivo)
+      interacao.concluir('falha')
+      return { tipo: 'responder', texto: motivo, interacao }
+    }
+
+    const gatilho = intencao.gatilho
+    if (palavras(gatilho).length === 0) {
+      return recusar('Não entendi qual seria a frase, senhor.')
+    }
+
+    /*
+     * **O gatilho não pode já querer dizer outra coisa.**
+     *
+     * Ensinar "apague a luz" como gatilho criaria uma frase que o resolvedor
+     * encontra antes de chegar às rotinas — a rotina nasceria morta, e o
+     * usuário passaria a semana achando que ela funciona. Resolver o gatilho
+     * sozinho responde exatamente essa pergunta: se ele não cai em conversa,
+     * já tem dono.
+     */
+    const jaSignifica = this.deps.resolvedor.resolver(
+      Enunciado.de(gatilho),
+      dispositivos,
+      rotinas,
+      this.deps.computador?.permitidos() ?? [],
+    )
+    if (jaSignifica.tipo !== 'conversa') {
+      return recusar(
+        `"${gatilho}" já significa outra coisa para mim, senhor. Escolha ` +
+          `outra frase.`,
+      )
+    }
+
+    let acoes: readonly AcaoDaRotina[] = []
+    let resposta: string | undefined
+    let efeitoFalado: string
+
+    if (intencao.efeito.tipo === 'resposta') {
+      if (intencao.efeito.texto.trim() === '') {
+        return recusar('Não entendi o que eu deveria responder, senhor.')
+      }
+      resposta = intencao.efeito.texto
+      efeitoFalado = `respondo: ${resposta}`
+    } else {
+      // Sem rotinas na lista: uma frase de gatilho dentro do efeito não pode
+      // sequestrar o que está sendo ensinado agora.
+      const alvo = this.deps.resolvedor.resolver(
+        Enunciado.de(intencao.efeito.texto),
+        dispositivos,
+      )
+      if (alvo.tipo === 'pedir_desambiguacao') {
+        return recusar(
+          'Preciso saber qual aparelho, senhor. Diga o nome dele na frase.',
+        )
+      }
+      if (alvo.tipo !== 'comando') {
+        return recusar('Não entendi o que fazer quando eu ouvir isso, senhor.')
+      }
+
+      acoes = [
+        { dispositivoId: alvo.comando.dispositivoId, acao: alvo.comando.acao },
+      ]
+      efeitoFalado = `${alvo.comando.acao === 'ligar' ? 'acendo' : 'apago'} ${
+        alvo.alvo.nome
+      }`
+    }
+
+    interacao.iniciarEtapa('execucao')
+    await this.deps.rotinas.guardar(
+      Rotina.de({
+        id: this.deps.novoId(),
+        nome: gatilho,
+        frases: [gatilho],
+        acoes,
+        resposta,
+      }),
+    )
+    interacao.encerrarEtapa('execucao')
+
+    // Repete o que guardou, como o fato pessoal faz. Se o STT ouviu outra
+    // coisa, aparece agora — e não na primeira vez que a rotina não disparar.
+    const texto = `Guardado, senhor. Quando o senhor disser "${gatilho}", eu ${efeitoFalado}.`
     interacao.registrarResposta(texto)
     interacao.concluir('sucesso')
     return { tipo: 'responder', texto, interacao }
