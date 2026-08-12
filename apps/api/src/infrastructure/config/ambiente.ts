@@ -38,6 +38,29 @@ const EsquemaAmbiente = z.object({
     .default('false')
     .transform((valor) => valor === 'true'),
   /**
+   * Se desligar exige a confirmação do segundo turno (D28, trava 2).
+   *
+   * `true` é o padrão e continua sendo o certo para quem não pediu o
+   * contrário. Em `false`, o pedido reconhecido desliga na hora — a pedido do
+   * Jose, que quer "hey jarvis, desligue o computador" imediato.
+   *
+   * **Nunca dispensa o que veio do classificador de D31.** O usuário pode
+   * abrir mão da confirmação sobre o que ele mesmo disse; sobre o que um
+   * modelo deduziu, não.
+   */
+  DESLIGAR_CONFIRMACAO: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((valor) => valor === 'true'),
+  /**
+   * Contagem antes do apagão, em segundos.
+   *
+   * Sem a confirmação, esta deixa de ser redundância e vira **a única chance
+   * de voltar atrás** depois de um wake word disparado por engano. Zero é
+   * aceito e desaconselhado: nem a frase "desligando, senhor" caberia.
+   */
+  DESLIGAR_SEGUNDOS: z.coerce.number().int().min(0).max(600).default(20),
+  /**
    * Se requisição vinda da própria máquina dispensa o token.
    *
    * `true` por padrão, e é o certo no uso normal: o pipeline de voz e o

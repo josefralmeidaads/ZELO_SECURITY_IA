@@ -43,6 +43,21 @@ test('a primeira pessoa do Whisper também é pedido', () => {
   }
 })
 
+test('as formas de confirmar que o Whisper devolve', () => {
+  /*
+   * "Confirma!" foi o que o Jose disse. Fora da lista, caiu em conversa e o
+   * modelo respondeu a data do dia — com a máquina esperando confirmação.
+   *
+   * Ampliar aqui é seguro por construção: a confirmação só significa algo
+   * quando há um desligamento pendente, e quem checa isso é o caso de uso.
+   */
+  for (const frase of ['confirma', 'confirmar', 'confirmo', 'pode confirmar']) {
+    const intencao = resolver(frase)
+    assert.equal(intencao.tipo, 'desligar', frase)
+    assert.equal((intencao as { confirmado: boolean }).confirmado, true, frase)
+  }
+})
+
 test('verbo sozinho NÃO desliga a máquina', () => {
   // "desligue" sem alvo é ordem de apagar luz. Desligar o computador por causa
   // de um verbo solto seria o pior falso positivo que este agente poderia ter.

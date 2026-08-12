@@ -27,6 +27,24 @@ export type ChamadaDeCapacidade =
       readonly servico: string
       readonly termo: string
     }
+  /**
+   * **Sem parâmetro, e isso é a metade da garantia.**
+   *
+   * A ação mais destrutiva do agente entra no catálogo porque a alternativa
+   * medida era pior: sem ela, "desligo o computador" escapava das regras, caía
+   * em conversa, e o modelo respondia que não sabia desligar e **inventava um
+   * estado da máquina**. Escapar não é seguro — é só imprevisível.
+   *
+   * O que o modelo consegue pedir aqui é **a pergunta**, nunca o desligamento:
+   * `intencaoDaChamada` devolve sempre `confirmado: false`. A confirmação é
+   * casamento exato no `ResolvedorDeIntencao`, e as regras rodam **antes** do
+   * modelo — não existe caminho em que ele produza um "confirmar".
+   *
+   * As três travas de D28 continuam inteiras por cima: `DESLIGAR_PERMITIDO`,
+   * a confirmação num segundo turno que expira em 45s, e os vinte segundos de
+   * contagem canceláveis.
+   */
+  | { readonly nome: 'desligar_computador' }
 
 /**
  * O catálogo que vai no prompt, em português.
@@ -71,6 +89,15 @@ export const CATALOGO_DE_CAPACIDADES: readonly {
       '{"nome":"buscar_na_web","servico":"youtube|google","termo":"<o que procurar>"}',
     exemplo: 'toca no YouTube a música Grande é o Senhor',
   },
+  {
+    nome: 'desligar_computador',
+    descricao:
+      'Desligar, encerrar ou apagar o COMPUTADOR inteiro. Use só quando o ' +
+      'pedido nomear o computador, o PC ou a máquina — nunca para luz, ' +
+      'lâmpada, tomada ou programa.',
+    parametros: '{"nome":"desligar_computador"}',
+    exemplo: 'desligo o computador',
+  },
 ]
 
 /**
@@ -89,6 +116,32 @@ export function intencaoDaChamada(
   aplicativos: readonly Aplicativo[],
   servicos: readonly ServicoWeb[],
 ): Intencao | undefined {
+  if (chamada.nome === 'desligar_computador') {
+    /*
+     * **`confirmado: false`, sempre, e sem exceção possível.**
+     *
+     * É o que separa "o modelo pode pedir para perguntar" de "o modelo pode
+     * desligar a máquina". A confirmação nasce só do casamento exato no
+     * `ResolvedorDeIntencao`, que roda antes deste caminho — o modelo nunca é
+     * consultado sobre uma frase que as regras já reconheceram, então não
+     * existe rota em que ele produza um "confirmar".
+     *
+     * Escrito como literal e não como variável de propósito: um dia alguém vai
+     * querer "passar adiante o que o modelo disse", e esta linha precisa
+     * resistir a essa leitura.
+     */
+    return {
+      tipo: 'desligar',
+      confirmado: false,
+      cancelar: false,
+      // Vindo do modelo, a confirmação é obrigatória **mesmo com ela
+      // desligada na configuração**. Dispensar o segundo turno é uma escolha
+      // do usuário sobre o que ele disse; o que o modelo deduziu não entra
+      // nessa conta.
+      exigeConfirmacao: true,
+    }
+  }
+
   if (chamada.nome === 'buscar_na_web') {
     const alvo = normalizar(chamada.servico)
     const servico = servicos.find((candidato) =>

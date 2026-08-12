@@ -91,6 +91,15 @@ export interface DependenciasDeProcessamento {
   readonly aplicativos?: RepositorioDeAplicativos
   /** D31, passo 3. Ausente = só as regras resolvem, como antes. */
   readonly interpretador?: InterpretadorDeCapacidades
+  /**
+   * `false` dispensa a confirmação do segundo turno ao desligar.
+   *
+   * Ausente é `true`: D28 continua valendo para quem não pediu o contrário.
+   * Nunca dispensa o que veio do classificador — ver `exigeConfirmacao`.
+   */
+  readonly exigirConfirmacaoParaDesligar?: boolean
+  /** Segundos de contagem antes do apagão. Ausente = os vinte de D28. */
+  readonly segundosAteDesligar?: number
   /** Avisa o pipeline para capturar sem palavra de ativação (ditado). */
   readonly escuta?: AvisadorDeEscuta
   readonly relogio: Relogio
@@ -326,9 +335,39 @@ export class ProcessarEnunciado {
         return { tipo: 'responder', texto, interacao }
       }
 
-      if (!intencao.confirmado) {
+      /*
+       * Com a confirmação dispensada, o pedido reconhecido desliga na hora.
+       *
+       * Pedido do Jose em 2026-08-12: "ao dizer hey jarvis desligue o
+       * computador é para desligar imediatamente". Cai a trava 2 de D28.
+       *
+       * **A trava 3 fica, e vira a que protege sozinha.** Sem a confirmação, a
+       * contagem regressiva deixa de ser redundância e passa a ser a única
+       * chance de voltar atrás depois de um wake word disparado por engano —
+       * e este projeto tem falso positivo medido.
+       *
+       * `exigeConfirmacao` ignora tudo isto quando o pedido veio do modelo.
+       */
+      const podeDispensar =
+        this.deps.exigirConfirmacaoParaDesligar === false &&
+        intencao.exigeConfirmacao !== true
+
+      if (!intencao.confirmado && !podeDispensar) {
         this.#desligamentoPendente.set(sessaoId, agora)
-        const texto = `Desligar o computador, senhor? Diga "confirmar" para eu prosseguir.`
+        // A frase pedida é longa de propósito (pedido do Jose): cinco palavras
+        // não saem por acidente nem de um wake word disparado por ruído.
+        const texto =
+          `Desligar o computador, senhor? Diga "confirmar o desligamento do ` +
+          `computador" para eu prosseguir.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('sucesso')
+        return { tipo: 'responder', texto, interacao }
+      }
+
+      if (!intencao.confirmado) {
+        const segundos = this.deps.segundosAteDesligar ?? SEGUNDOS_ATE_DESLIGAR
+        await computador.desligar(segundos)
+        const texto = `Desligando, senhor. Diga "cancele o desligamento" se mudar de ideia.`
         interacao.registrarResposta(texto)
         interacao.concluir('sucesso')
         return { tipo: 'responder', texto, interacao }
@@ -348,10 +387,10 @@ export class ProcessarEnunciado {
         return { tipo: 'responder', texto, interacao }
       }
 
-      await computador.desligar(SEGUNDOS_ATE_DESLIGAR)
-      const texto =
-        `Desligando em vinte segundos, senhor. Diga "cancele o desligamento" ` +
-        `se mudar de ideia.`
+      await computador.desligar(
+        this.deps.segundosAteDesligar ?? SEGUNDOS_ATE_DESLIGAR,
+      )
+      const texto = `Desligando, senhor. Diga "cancele o desligamento" se mudar de ideia.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }

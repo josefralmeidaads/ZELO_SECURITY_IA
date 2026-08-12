@@ -52,6 +52,28 @@ test('a recusa ensina a saída: mandar aprender', () => {
   assert.match((intencao as { mensagem: string }).mensagem, /aprenda a abrir/i)
 })
 
+test('o modelo pode pedir a pergunta de desligar, nunca a confirmação', () => {
+  /*
+   * A trava inteira do `desligar_computador` no catálogo.
+   *
+   * Entrou porque a alternativa medida era pior: sem ele, "desligo o
+   * computador" escapava das regras e o modelo inventava — respondeu que não
+   * sabia desligar e emendou um status de máquina que não existia.
+   *
+   * O que o modelo consegue é a **pergunta**. A confirmação nasce só do
+   * casamento exato no resolvedor, que roda antes deste caminho.
+   */
+  const intencao = intencaoDaChamada(
+    { nome: 'desligar_computador' },
+    PERMITIDOS,
+    SERVICOS_CONHECIDOS,
+  )
+
+  assert.equal(intencao?.tipo, 'desligar')
+  assert.equal((intencao as { confirmado: boolean }).confirmado, false)
+  assert.equal((intencao as { cancelar: boolean }).cancelar, false)
+})
+
 test('serviço web desconhecido não vira busca', () => {
   // A lista fechada de D31 vale igual para o que veio do modelo.
   const intencao = intencaoDaChamada(

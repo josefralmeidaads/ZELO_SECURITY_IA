@@ -184,6 +184,19 @@ export interface DesligamentoPedido {
   readonly confirmado: boolean
   /** "cancele o desligamento" — aborta a contagem em andamento. */
   readonly cancelar: boolean
+  /**
+   * Exige a confirmação do segundo turno **mesmo com ela desligada**.
+   *
+   * Existe por uma razão só: quando o pedido veio do classificador de D31, e
+   * não das regras. A configuração pode dispensar a confirmação para o que o
+   * usuário disse de forma reconhecida — nunca para o que um modelo achou que
+   * ele quis dizer.
+   *
+   * Sem este campo, desligar a confirmação abriria uma rota em que o LLM
+   * derruba a máquina. A trava mais forte de D28 viraria a mais fácil de
+   * contornar.
+   */
+  readonly exigeConfirmacao?: boolean
 }
 
 export interface DitadoPedido {

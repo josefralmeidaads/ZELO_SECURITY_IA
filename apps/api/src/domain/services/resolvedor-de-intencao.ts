@@ -180,9 +180,32 @@ const PEDIDOS_DE_DESLIGAR: readonly string[] = [
 
 /** A confirmacao do segundo turno. Curta, porque e dita sob pressao. */
 const CONFIRMACOES: readonly string[] = [
+  // A frase que o agente **pede**, a pedido do Jose. Longa de propósito: uma
+  // expressão de cinco palavras não sai por acidente nem de um wake word
+  // disparado por ruído, que é o risco que a confirmação existe para cobrir.
+  'confirmar o desligamento do computador',
+  'confirmo o desligamento do computador',
+  'confirmar o desligamento',
+  'confirmo o desligamento',
+  // As curtas continuam valendo. Recusá-las recriaria o defeito que acabou de
+  // ser corrigido: o usuário responde algo razoável, não é reconhecido, e o
+  // modelo responde outra coisa com a máquina esperando.
   'confirmar',
   'confirmo',
   'confirmado',
+  // "Confirma!" foi o que o Jose disse, e o que o Whisper transcreveu. Fora
+  // da lista, caiu em conversa e o modelo respondeu a data do dia.
+  //
+  // Ampliar aqui é seguro por construção: a confirmação **só significa alguma
+  // coisa quando há um desligamento pendente**, e o caso de uso checa isso.
+  // Dita sozinha, a resposta é "não há nada para confirmar, senhor".
+  'confirma',
+  'confirmando',
+  'confirmada',
+  'confirmo sim',
+  'sim confirmo',
+  'pode confirmar',
+  'esta confirmado',
   'pode desligar',
   'pode sim',
   'sim pode desligar',
@@ -1139,6 +1162,14 @@ const VERBOS_DE_ACAO: ReadonlySet<string> = new Set([
   ...VERBOS_DE_ENSINAR,
   ...VERBOS_DE_ESCONDER,
   ...VERBOS.flatMap((verbo) => verbo.formas),
+  // Primeira pessoa. Não entra em `VERBOS` porque lá viraria comando de
+  // dispositivo — "eu desligo a luz toda noite" apagaria a lâmpada. Aqui só
+  // abre o portão do segundo passe, onde o classificador ainda decide.
+  'desligo',
+  'apago',
+  'acendo',
+  'fecho',
+  'toco',
 ])
 
 /**

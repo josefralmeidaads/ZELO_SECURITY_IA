@@ -164,6 +164,8 @@ async function principal(): Promise<void> {
         url: ambiente.OLLAMA_URL,
         modelo: ambiente.OLLAMA_MODELO,
       }),
+      exigirConfirmacaoParaDesligar: ambiente.DESLIGAR_CONFIRMACAO,
+      segundosAteDesligar: ambiente.DESLIGAR_SEGUNDOS,
       escuta: avisoDeEscuta,
       relogio,
       novoId,

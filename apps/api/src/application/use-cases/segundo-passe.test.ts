@@ -205,6 +205,36 @@ test('modelo sem resposta deixa a conversa seguir', async () => {
   assert.equal(desfecho.tipo, 'conversar')
 })
 
+test('desligar que escapou das regras vira a pergunta, e não o desligamento', async () => {
+  /*
+   * O caso real de 2026-08-12, ponta a ponta: dito "desligue o computador", o
+   * Whisper devolveu "desligo o computador", as regras não casaram, e o modelo
+   * respondeu que não sabia desligar e inventou um status de máquina.
+   *
+   * Agora o pedido chega como capacidade e o domínio faz a pergunta de D28.
+   * O computador não é tocado — este dublê nem sabe desligar.
+   */
+  const { dizer } = montar({ nome: 'desligar_computador' })
+
+  const desfecho = await dizer('então eu desligo o computador agora')
+
+  assert.equal(desfecho.tipo, 'responder')
+  // `podeDesligar` é falso neste dublê: a recusa de D28 continua sendo a
+  // primeira trava, e nem a pergunta sai sem ela.
+  assert.match(falado(desfecho), /não tenho permissão/i)
+})
+
+test('o segundo passe nunca produz uma confirmação de desligamento', async () => {
+  // A trava que importa: mesmo que o modelo insista, o que sai é a pergunta.
+  // Confirmar é casamento exato nas regras, e regras rodam antes do modelo.
+  const { dizer, interpretador } = montar({ nome: 'desligar_computador' })
+
+  await dizer('confirmar')
+
+  // "Confirmar" casou na regra, então o modelo nem foi consultado.
+  assert.deepEqual(interpretador.perguntas, [])
+})
+
 test('ditando, o segundo passe fica desligado', async () => {
   // Ditar um documento não pode virar campo minado de comandos: "abra" no
   // meio de uma frase ditada é texto, não pedido.

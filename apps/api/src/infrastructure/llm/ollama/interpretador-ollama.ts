@@ -22,6 +22,9 @@ const ChamadaSchema = z.discriminatedUnion('nome', [
     servico: z.string().min(1),
     termo: z.string(),
   }),
+  // Sem campo nenhum: não há o que o modelo possa dizer sobre desligar além
+  // de "é isso". A confirmação vem de outro lugar, e por outro caminho.
+  z.object({ nome: z.literal('desligar_computador') }),
 ])
 
 const RespostaSchema = z.object({
