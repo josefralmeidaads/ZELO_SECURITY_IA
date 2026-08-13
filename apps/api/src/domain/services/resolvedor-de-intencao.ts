@@ -512,43 +512,37 @@ const VERBOS: readonly {
 ]
 
 /**
- * Onde termina o gatilho e começa o efeito, quando não há vírgula.
+ * Todo verbo que abre uma ordem — o vocabulário inteiro, não o da casa.
  *
- * O Whisper pontua quando quer, e "quando eu disser cinema apague a luz da
- * sala" chega inteiro com frequência. O primeiro verbo de ordem é o corte
- * natural: tudo antes é o nome que o usuário deu, tudo a partir dali é o que
- * ele quer que aconteça.
- */
-const PALAVRAS_QUE_ABREM_ORDEM: ReadonlySet<string> = new Set([
-  ...VERBOS.flatMap((verbo) => verbo.formas),
-  ...VERBOS_DE_RESPOSTA,
-])
-
-/**
- * A frase **começa com verbo de ordem**? — vocabulário, não interpretação.
+ * Responde a "este pedaço de frase é um pedido por si só?", e dois lugares
+ * dependem disso:
  *
- * Serve a quem precisa saber se um pedaço de frase é um pedido por si só, sem
- * se importar com qual. Quem usa é o ensino de rotina de D31: "apague a luz da
- * sala **e abra o Photoshop**" tem duas ordens, e a segunda não ter alvo
- * conhecido precisa derrubar a rotina inteira — enquanto "apague a luz da sala
- * **e da cozinha**" tem uma ordem só, e a segunda metade é continuação do
- * alvo.
+ * 1. **Onde termina o gatilho e começa o efeito**, quando não há vírgula. O
+ *    Whisper pontua quando quer, e "quando eu disser cinema apague a luz"
+ *    chega inteiro com frequência. O primeiro verbo de ordem é o corte natural.
+ * 2. **Se uma metade que falhou era um efeito de verdade** (D31, passo 5).
+ *    "Apague a luz da sala **e abra o Photoshop**" tem duas ordens, e a segunda
+ *    sem alvo conhecido precisa derrubar a rotina inteira — enquanto "apague a
+ *    luz da sala **e da cozinha**" tem uma ordem só, e a segunda metade é
+ *    continuação do alvo. Confundir os dois guarda meia rotina em silêncio, que
+ *    é o pior desfecho possível: ela fica na lista e faz metade todo dia.
  *
- * Confundir os dois casos guarda meia rotina em silêncio, que é o pior
- * desfecho possível: ela fica na lista, dispara todo dia, e faz metade.
- *
- * Lista mais larga que `PALAVRAS_QUE_ABREM_ORDEM` de propósito — aquela corta
- * gatilho de efeito e só precisa dos verbos da casa; esta responde por todas
- * as capacidades de D31, onde abrir e fechar programa são ordens tanto quanto
- * acender luz.
+ * Uma lista só para os dois porque a pergunta é a mesma, e porque tê-las
+ * separadas já custou caro: a versão anterior do corte conhecia acender, apagar
+ * e responder, mas **não abrir e fechar**. Sem vírgula, "quando eu disser subir
+ * deve abrir o docker" não achava corte nenhum, o ensino falhava, e o segundo
+ * passe lia a frase inteira como um pedido para aprender um programa chamado
+ * "docker e o insômeno". Abrir programa é ordem tanto quanto acender luz.
  */
 const VERBOS_DE_ORDEM: ReadonlySet<string> = new Set([
-  ...PALAVRAS_QUE_ABREM_ORDEM,
+  ...VERBOS.flatMap((verbo) => verbo.formas),
+  ...VERBOS_DE_RESPOSTA,
   ...VERBOS_DE_ABRIR,
   ...VERBOS_DE_FECHAR,
   ...VERBOS_DE_BUSCAR,
 ])
 
+/** A frase começa com verbo de ordem? Ver `VERBOS_DE_ORDEM`. */
 export function abreOrdem(texto: string): boolean {
   return VERBOS_DE_ORDEM.has(normalizar(texto.trim().split(/\s+/)[0] ?? ''))
 }
@@ -1270,9 +1264,21 @@ function separarGatilhoDoEfeito(
     }
   }
 
+  /*
+   * **Todos os verbos de ordem, e não só os da casa.**
+   *
+   * A primeira versão usava uma lista com acender, apagar e responder. Abrir e
+   * fechar ficaram de fora, e o efeito foi medido no uso real: "quando eu
+   * disser subir deve abrir o docker e o insômeno" não encontrou corte nenhum,
+   * o ensino inteiro falhou, e a frase caiu no segundo passe — que a leu como
+   * um pedido para **aprender um programa chamado "docker e o insômeno"**.
+   *
+   * Com vírgula funcionava, sem vírgula não. Como o Whisper pontua quando quer,
+   * o mesmo pedido dava certo numa vez e errado na seguinte.
+   */
   const tokens = resto.split(/\s+/).filter((token) => token !== '')
   for (let inicio = 1; inicio < tokens.length; inicio++) {
-    if (!PALAVRAS_QUE_ABREM_ORDEM.has(normalizar(tokens[inicio] ?? ''))) {
+    if (!VERBOS_DE_ORDEM.has(normalizar(tokens[inicio] ?? ''))) {
       continue
     }
     const gatilho = limparGatilho(tokens.slice(0, inicio).join(' '))
@@ -1309,10 +1315,29 @@ function classificarEfeito(texto: string): EfeitoEnsinado {
  * o texto cru, e uma rotina chamada `"cinema"` parece defeito.
  */
 function limparGatilho(bruto: string): string {
-  return bruto
+  const limpo = bruto
     .replace(/^[\s"'«»]+/, '')
     .replace(/[\s"'«».,;:!?]+$/, '')
     .trim()
+
+  /*
+   * O artigo solto na frente sai, e isso conserta um disparo que não acontecia.
+   *
+   * Aconteceu de verdade: a rotina foi guardada como **"a trabalhar"**, e dizer
+   * "trabalhar" não disparava — `contemExpressao` procura a frase inteira, e
+   * "trabalhar" não contém "a trabalhar". O agente caía em conversa, e o LLM
+   * respondeu que os dois programas estavam abertos sem que nada tivesse sido
+   * aberto.
+   *
+   * Podar é seguro no sentido que importa: o gatilho mais curto casa em mais
+   * frases, nunca em menos. Quem ensinar "a casa está fria" fica com "casa está
+   * fria", que continua casando com a frase inteira dita.
+   *
+   * Só quando sobra alguma coisa: um gatilho que é só "a" viraria vazio, e
+   * gatilho vazio dispara com qualquer coisa.
+   */
+  const semArtigo = limpo.replace(/^(?:o|a|os|as|ao|à)\s+/i, '')
+  return semArtigo === '' ? limpo : semArtigo
 }
 
 /** "a, b ou c" — como se fala, não como se serializa. */

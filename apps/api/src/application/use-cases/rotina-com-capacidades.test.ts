@@ -312,6 +312,47 @@ test('a metade que não resolve derruba a rotina inteira', async () => {
   assert.deepEqual(rotinas.guardadas, [])
 })
 
+test('ensina sem vírgula, porque o Whisper pontua quando quer', async () => {
+  /*
+   * O defeito medido no uso real, em 2026-08-13. Sem vírgula, quem corta o
+   * gatilho do efeito é o primeiro verbo de ordem — e a lista tinha acender,
+   * apagar e responder, mas **não abrir**. "Quando eu disser subir deve abrir o
+   * docker" não achava corte, o ensino falhava, e o segundo passe lia a frase
+   * inteira como um pedido para aprender um programa chamado "docker e o
+   * insômeno".
+   *
+   * Com vírgula dava certo; sem vírgula, não. O mesmo pedido, duas respostas.
+   */
+  const { dizer, rotinas } = montar()
+
+  await dizer('ensine que quando eu disser trabalhar abra o Insomnia')
+
+  const rotina = rotinas.guardadas[0]
+  assert.ok(rotina, 'a frase sem vírgula precisa virar rotina')
+  assert.deepEqual(rotina.frases, ['trabalhar'])
+  assert.deepEqual(rotina.capacidades, [
+    { tipo: 'programa', chave: 'insomnia', nome: 'Insomnia', acao: 'abrir' },
+  ])
+})
+
+test('o artigo solto não fica dentro do gatilho', async () => {
+  /*
+   * Também do uso real: a rotina ficou guardada como "a trabalhar", e dizer
+   * "trabalhar" não disparava — `contemExpressao` procura a frase inteira. O
+   * agente caía em conversa, e o LLM respondeu que os dois programas estavam
+   * abertos sem nada ter sido aberto.
+   */
+  const { dizer, rotinas, computador } = montar()
+
+  await dizer('ensine que quando eu disser a trabalhar, abra o Insomnia')
+  assert.deepEqual(rotinas.guardadas[0]?.frases, ['trabalhar'])
+
+  // E dispara pelas duas formas: o gatilho curto cabe dentro da frase longa.
+  await dizer('trabalhar')
+  await dizer('a trabalhar')
+  assert.deepEqual(computador.abertos, ['Insomnia', 'Insomnia'])
+})
+
 test('"e" que continua o alvo não vira efeito solto', async () => {
   /*
    * O outro lado da divisão por "e". "Apague a luz da sala e da cozinha" tem
