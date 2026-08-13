@@ -39,7 +39,7 @@ import {
   type AcaoDaRotina,
   type CapacidadeDaRotina,
 } from '../../domain/entities/rotina.js'
-import type { Comando } from '../../domain/value-objects/comando.js'
+import { Comando } from '../../domain/value-objects/comando.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
 import { palavras } from '../../domain/value-objects/texto.js'
 import type {
@@ -315,6 +315,24 @@ export class ProcessarEnunciado {
     if (intencao.tipo === 'conversa') {
       // Não conclui: quem fecha é quem terminar de transmitir a resposta.
       return { tipo: 'conversar', interacao }
+    }
+
+    /*
+     * "Abra o Insomnia e o Docker" dito na hora — as duas metades, e não a
+     * primeira.
+     *
+     * A divisão nasceu no ensino de rotina, e o uso real mostrou que faltava
+     * aqui: "abra o insomnio e o dog" abriu só o Insomnia, calado sobre a
+     * outra metade. Quem pede duas coisas numa frase não espera que a segunda
+     * suma.
+     *
+     * **Só quando a frase inteira já resolveu em algo executável.** É esse
+     * portão que mantém o custo no lugar: uma conversa com "e" no meio não
+     * paga divisão nenhuma, e o caminho de sempre continua sendo o de sempre.
+     */
+    const lote = await this.loteDoPedido(intencao, enunciado, dispositivos)
+    if (lote !== undefined) {
+      return this.executarLote(interacao, lote, dispositivos)
     }
 
     if (intencao.tipo === 'rotina') {
@@ -1086,14 +1104,14 @@ export class ProcessarEnunciado {
     }
 
     if (intencao.tipo === 'comando') {
+      const ligando = intencao.comando.acao === 'ligar'
       return {
         acao: {
           dispositivoId: intencao.comando.dispositivoId,
           acao: intencao.comando.acao,
         },
-        fala: `${intencao.comando.acao === 'ligar' ? 'acendo' : 'apago'} ${
-          intencao.alvo.nome
-        }`,
+        fala: `${ligando ? 'acendo' : 'apago'} ${intencao.alvo.nome}`,
+        gerundio: `${ligando ? 'acendendo' : 'apagando'} ${intencao.alvo.nome}`,
       }
     }
 
@@ -1107,6 +1125,9 @@ export class ProcessarEnunciado {
           acao,
         },
         fala: `${acao === 'abrir' ? 'abro' : 'fecho'} ${aplicativo.nome}`,
+        gerundio: `${acao === 'abrir' ? 'abrindo' : 'fechando'} ${
+          aplicativo.nome
+        }`,
       }
     }
 
@@ -1118,6 +1139,10 @@ export class ProcessarEnunciado {
           termo === ''
             ? `abro o ${servico.nome}`
             : `procuro ${termo} no ${servico.nome}`,
+        gerundio:
+          termo === ''
+            ? `abrindo o ${servico.nome}`
+            : `procurando ${termo} no ${servico.nome}`,
       }
     }
 
@@ -1186,13 +1211,17 @@ export class ProcessarEnunciado {
      * que o usuário ditou existe justamente porque ele quer uma na frente da
      * outra.
      */
-    const [estados, falhasDeCapacidade] = await Promise.all([
+    const [estados, desfechos] = await Promise.all([
       Promise.all(
         comandos.map((comando) => this.deps.controlador.aplicar(comando)),
       ),
       this.executarCapacidades(capacidades),
     ])
     interacao.encerrarEtapa('execucao')
+
+    const falhasDeCapacidade = capacidades
+      .filter((_, posicao) => desfechos[posicao] !== true)
+      .map(descreverCapacidade)
 
     const falharam: string[] = []
     for (const [posicao, comando] of comandos.entries()) {
@@ -1251,6 +1280,130 @@ export class ProcessarEnunciado {
     return { tipo: 'responder', texto, interacao }
   }
 
+  /**
+   * O pedido tem mais de uma ordem dentro? Devolve todas, ou `undefined`.
+   *
+   * `undefined` quer dizer "siga o caminho de sempre" — e é a resposta na
+   * maioria esmagadora das frases. Três portões, nesta ordem, porque cada um é
+   * mais barato que o seguinte:
+   *
+   * 1. **A frase inteira já resolveu em algo executável.** Conversa não divide:
+   *    "gosto de café e chá" não paga nada.
+   * 2. **Há mais de um pedaço.** Sem "e" nem vírgula, não há o que juntar.
+   * 3. **Todos os pedaços resolvem.** Um só que não resolva devolve o controle
+   *    à intenção da frase inteira, que é exatamente o comportamento anterior.
+   *
+   * O passe 3 pode custar uma ida ao modelo por pedaço, e vale: é ele que faz
+   * "abra o insominar" virar Insomnia dentro de um pedido de duas metades.
+   */
+  private async loteDoPedido(
+    intencao: Intencao,
+    enunciado: Enunciado,
+    dispositivos: readonly Dispositivo[],
+  ): Promise<EfeitoResolvido[] | undefined> {
+    if (
+      intencao.tipo !== 'comando' &&
+      intencao.tipo !== 'abrir_programa' &&
+      intencao.tipo !== 'buscar_na_web'
+    ) {
+      return undefined
+    }
+
+    const partes = separarEfeitos(enunciado.texto)
+    if (partes.length < 2) return undefined
+
+    const resolvidas = await Promise.all(
+      partes.map((parte, posicao) =>
+        this.resolverUmEfeito(
+          parte,
+          dispositivos,
+          posicao === 0 ? undefined : primeiraPalavra(partes[0] ?? ''),
+        ),
+      ),
+    )
+
+    const efeitos = resolvidas.filter(
+      (efeito): efeito is EfeitoResolvido =>
+        efeito !== undefined && typeof efeito !== 'string',
+    )
+    return efeitos.length === partes.length ? efeitos : undefined
+  }
+
+  /**
+   * Executa várias ordens de uma frase só, e conta o que aconteceu em cada uma.
+   *
+   * A frase de volta é montada com o **gerúndio de cada efeito** — "Abrindo
+   * Insomnia e Docker Desktop, senhor" —, e não com um "pronto" genérico. É a
+   * mesma exigência de D20 de sempre: a resposta descreve o que foi feito, e
+   * num pedido de duas metades ela precisa provar que as duas aconteceram.
+   */
+  private async executarLote(
+    interacao: Interacao,
+    efeitos: readonly EfeitoResolvido[],
+    dispositivos: readonly Dispositivo[],
+  ): Promise<Desfecho> {
+    const comandos = efeitos
+      .map((efeito) => efeito.acao)
+      .filter((acao) => acao !== undefined)
+      .map((acao) => Comando.de(acao.acao, acao.dispositivoId))
+    const capacidades = efeitos
+      .map((efeito) => efeito.capacidade)
+      .filter((capacidade) => capacidade !== undefined)
+
+    interacao.iniciarEtapa('execucao')
+    const [estados, desfechos] = await Promise.all([
+      Promise.all(
+        comandos.map((comando) => this.deps.controlador.aplicar(comando)),
+      ),
+      this.executarCapacidades(capacidades),
+    ])
+    interacao.encerrarEtapa('execucao')
+
+    const porId = new Map(dispositivos.map((d) => [d.id, d]))
+    const feitos: string[] = []
+    const falharam: string[] = []
+    let posicaoDeComando = 0
+    let posicaoDeCapacidade = 0
+
+    for (const efeito of efeitos) {
+      const deuCerto =
+        efeito.acao === undefined
+          ? desfechos[posicaoDeCapacidade++] === true
+          : estados[posicaoDeComando++]?.alcancavel === true
+
+      if (deuCerto) {
+        const comando = comandos[posicaoDeComando - 1]
+        if (efeito.acao !== undefined && comando !== undefined) {
+          interacao.registrarComando(comando)
+        }
+        feitos.push(efeito.gerundio)
+      } else {
+        falharam.push(
+          efeito.acao === undefined
+            ? efeito.gerundio
+            : (porId.get(efeito.acao.dispositivoId)?.nome ??
+                efeito.acao.dispositivoId),
+        )
+      }
+    }
+
+    if (feitos.length === 0) {
+      const texto = 'Não consegui, senhor. Nada respondeu.'
+      interacao.registrarResposta(texto)
+      interacao.concluir('falha')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    let texto = `${maiuscula(juntarGerundios(feitos))}, senhor.`
+    if (falharam.length > 0) {
+      texto = `${texto} Mas não consegui ${listar(falharam, 'nem')}.`
+    }
+
+    interacao.registrarResposta(texto)
+    interacao.concluir(falharam.length > 0 ? 'falha' : 'sucesso')
+    return { tipo: 'responder', texto, interacao }
+  }
+
   /** "Luz ligada" só quando havia luz; senão, o genérico honesto. */
   private falaPadrao(comandos: readonly Comando[]): string {
     if (comandos.length === 0) return 'Pronto, senhor.'
@@ -1273,8 +1426,8 @@ export class ProcessarEnunciado {
    */
   private async executarCapacidades(
     capacidades: readonly CapacidadeDaRotina[],
-  ): Promise<string[]> {
-    const falhas: string[] = []
+  ): Promise<boolean[]> {
+    const desfechos: boolean[] = []
 
     for (const capacidade of capacidades) {
       if (capacidade.tipo === 'busca') {
@@ -1287,9 +1440,7 @@ export class ProcessarEnunciado {
             ? 'falhou'
             : await this.abrirNaWeb(servico, capacidade.termo)
 
-        if (desfecho === 'falhou') {
-          falhas.push(`abrir o ${capacidade.servico}`)
-        }
+        desfechos.push(desfecho !== 'falhou')
         continue
       }
 
@@ -1298,7 +1449,7 @@ export class ProcessarEnunciado {
         .find((candidato) => candidato.chave === capacidade.chave)
 
       if (aplicativo === undefined) {
-        falhas.push(`${capacidade.acao} ${capacidade.nome}`)
+        desfechos.push(false)
         continue
       }
 
@@ -1308,16 +1459,17 @@ export class ProcessarEnunciado {
         } else {
           await this.deps.computador?.fechar(aplicativo)
         }
+        desfechos.push(true)
       } catch {
-        // Inclui o `ProgramaEsperandoSalvar`: numa rotina, a caixa de diálogo
-        // não tem como ser respondida no turno seguinte — o usuário disse uma
-        // frase que faz cinco coisas, e não pediu para fechar aquele programa.
-        // Dizer que ficou faltando é a única resposta honesta.
-        falhas.push(`${capacidade.acao} ${capacidade.nome}`)
+        // Inclui o `ProgramaEsperandoSalvar`: num lote, a caixa de diálogo não
+        // tem como ser respondida no turno seguinte — o usuário disse uma frase
+        // que faz cinco coisas, e não pediu para fechar aquele programa. Dizer
+        // que ficou faltando é a única resposta honesta.
+        desfechos.push(false)
       }
     }
 
-    return falhas
+    return desfechos
   }
 }
 
@@ -1368,7 +1520,10 @@ function frasear(intencao: Intencao): string {
  * procurar de novo o que já estava em mãos.
  */
 type EfeitoResolvido = {
+  /** Como o agente promete o efeito: "acendo a luz da sala". */
   readonly fala: string
+  /** Como ele relata o efeito acontecendo: "acendendo a luz da sala". */
+  readonly gerundio: string
 } & (
   | { readonly acao: AcaoDaRotina; readonly capacidade?: undefined }
   | { readonly capacidade: CapacidadeDaRotina; readonly acao?: undefined }
@@ -1413,6 +1568,39 @@ function separarEfeitos(texto: string): string[] {
     )
     .map((parte) => parte.trim())
     .filter((parte) => parte !== '')
+}
+
+/** "abrir Netflix", "abrir o YouTube" — o que ficou faltando, dito em voz. */
+function descreverCapacidade(capacidade: CapacidadeDaRotina): string {
+  return capacidade.tipo === 'busca'
+    ? `abrir o ${capacidade.servico}`
+    : `${capacidade.acao} ${capacidade.nome}`
+}
+
+/**
+ * "abrindo Insomnia e Docker Desktop" — e não "abrindo X e abrindo Y".
+ *
+ * O verbo repetido é como ninguém fala. Quando os efeitos são de naturezas
+ * diferentes ele fica, porque aí não é repetição: "acendendo a luz da sala e
+ * abrindo o Insomnia" precisa dos dois verbos para dizer as duas coisas.
+ */
+function juntarGerundios(feitos: readonly string[]): string {
+  const verbo = primeiraPalavra(feitos[0] ?? '')
+  if (
+    verbo === undefined ||
+    feitos.length < 2 ||
+    !feitos.every((feito) => primeiraPalavra(feito) === verbo)
+  ) {
+    return listar(feitos, 'e')
+  }
+
+  const alvos = feitos.map((feito) => feito.slice(verbo.length).trim())
+  return `${verbo} ${listar(alvos, 'e')}`
+}
+
+/** Primeira letra maiúscula — a frase falada começa como frase. */
+function maiuscula(texto: string): string {
+  return texto.charAt(0).toUpperCase() + texto.slice(1)
 }
 
 /** O verbo que abre a frase — herdado pelas partes que vieram sem um. */

@@ -373,6 +373,65 @@ test('"e" que continua o alvo não vira efeito solto', async () => {
   assert.ok(rotina.acoes.every((acao) => acao.acao === 'desligar'))
 })
 
+test('pedido direto com duas metades abre as duas', async () => {
+  /*
+   * Do uso real: "abra o insomnio e o dog" abriu **só o Insomnia**, calado
+   * sobre a outra metade. A divisão nasceu no ensino de rotina e faltava aqui —
+   * quem pede duas coisas numa frase não espera que a segunda suma.
+   */
+  const { dizer, computador } = montar()
+
+  const desfecho = await dizer('abra o Insomnia e o Docker')
+
+  assert.deepEqual(computador.abertos, ['Insomnia', 'Docker Desktop'])
+  // A frase prova as duas: um "pronto, senhor" genérico não provaria nada.
+  assert.match(falado(desfecho), /Abrindo Insomnia e Docker Desktop/)
+})
+
+test('pedido direto mistura casa e computador na mesma frase', async () => {
+  const { dizer, casa, computador } = montar()
+
+  const desfecho = await dizer('acenda a luz da sala e abra o Insomnia')
+
+  assert.equal(casa.aplicados[0]?.dispositivoId, 'luz-sala')
+  assert.deepEqual(computador.abertos, ['Insomnia'])
+  assert.match(falado(desfecho), /Acendendo luz da sala e abrindo Insomnia/i)
+})
+
+test('a metade que falha é dita, e a que funcionou não é negada', async () => {
+  const { dizer, computador } = montar()
+  computador.recusar = 'docker'
+
+  const desfecho = await dizer('abra o Insomnia e o Docker')
+
+  assert.deepEqual(computador.abertos, ['Insomnia'])
+  assert.match(falado(desfecho), /Abrindo Insomnia/)
+  assert.match(falado(desfecho), /não consegui abrindo Docker Desktop|Docker/i)
+})
+
+test('uma metade que não resolve deixa o pedido como era antes', async () => {
+  // "abra o Insomnia e o dog": "dog" não é programa nenhum. O pedido volta a
+  // ser o que sempre foi — abre o que dá — em vez de virar uma recusa nova.
+  const { dizer, computador } = montar()
+
+  const desfecho = await dizer('abra o Insomnia e o dog')
+
+  assert.deepEqual(computador.abertos, ['Insomnia'])
+  assert.match(falado(desfecho), /Abrindo Insomnia, senhor./)
+})
+
+test('conversa com "e" no meio não vira pedido de duas metades', async () => {
+  // O portão que segura o custo: sem ele, toda frase com "e" pagaria uma
+  // divisão e possíveis idas ao modelo antes de qualquer resposta.
+  const { dizer, casa, computador } = montar()
+
+  const desfecho = await dizer('eu gosto de café e de chá')
+
+  assert.deepEqual(casa.aplicados, [])
+  assert.deepEqual(computador.abertos, [])
+  assert.equal(desfecho.tipo, 'conversar')
+})
+
 test('desligar o computador não vira rotina', async () => {
   /*
    * As três travas de D28 vivem no caminho falado. Uma rotina que desligasse a
