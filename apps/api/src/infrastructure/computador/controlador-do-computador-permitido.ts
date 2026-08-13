@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { win32 as caminho } from 'node:path'
 
 import {
   DesligarNaoPermitido,
@@ -406,6 +407,78 @@ function executar(
 type DesfechoDoFechamento = 'ausente' | 'fechou' | 'aberto'
 
 /**
+ * Pastas onde mora meio mundo, e que por isso não identificam programa nenhum.
+ *
+ * Lidas do ambiente porque `C:\Program Files` é o padrão e não a garantia —
+ * quem instala o Windows em outro disco tem outro caminho, e uma lista fixa
+ * aqui deixaria de proteger exatamente essa máquina.
+ */
+function pastasCompartilhadas(): readonly (string | undefined)[] {
+  const windows = process.env.WINDIR ?? process.env.windir
+  const local = process.env.LOCALAPPDATA
+  return [
+    process.env.ProgramFiles,
+    process.env['ProgramFiles(x86)'],
+    windows,
+    windows && `${windows}\\System32`,
+    local,
+    process.env.APPDATA,
+    local && `${local}\\Programs`,
+    local && `${local}\\Microsoft\\WindowsApps`,
+  ]
+}
+
+/**
+ * A pasta que identifica aquele programa — ou vazio, quando nenhuma identifica.
+ *
+ * Existe porque a versão anterior desta regra vivia dentro do PowerShell, sem
+ * teste, e **fechou a máquina do usuário**. O pedido foi "feche o bloco de
+ * notas", e o `.env` traz `bloco de notas=notepad.exe`, sem caminho:
+ *
+ * - a pasta de `notepad.exe` é vazia;
+ * - vazio não casava com nenhuma pasta compartilhada, então a busca por pasta
+ *   era considerada segura;
+ * - e `"qualquer caminho".StartsWith("")` é **verdadeiro** para todo processo
+ *   da máquina.
+ *
+ * O agente mandou fechar tudo o que tinha janela: o VS Code foi junto, e o
+ * `explorer.exe` recebendo `CloseMainWindow` é o que abriu a caixa de
+ * "Desligar o Windows". Os blocos de notas com texto não salvo foram os únicos
+ * que resistiram — pararam no diálogo de salvar.
+ *
+ * Três casos devolvem vazio, e cada um por si já teria evitado aquilo:
+ *
+ * 1. **Sem pasta** (`notepad.exe`) — não há critério nenhum a aplicar.
+ * 2. **Raiz de disco** (`C:\`) — casa com tudo que está instalado no disco.
+ * 3. **Pasta compartilhada** (`C:\Program Files`) — casa com metade da máquina.
+ *
+ * O que volta termina em `\`, e isso também conserta um erro menor da versão
+ * anterior: sem o separador, a pasta `...\App` casava com `...\App2`.
+ */
+export function pastaParaBuscar(
+  executavel: string,
+  compartilhadas: readonly (string | undefined)[] = pastasCompartilhadas(),
+): string {
+  const pasta = caminho.dirname(executavel)
+  // `dirname` devolve `.` para um nome sem caminho. É o caso do `.env`.
+  if (pasta === '.' || pasta === '') return ''
+  // `C:` (de `C:\programa.exe`) e `C:\` — o disco inteiro não é um programa.
+  if (/^[a-z]:[\\/]?$/i.test(pasta)) return ''
+
+  const alvo = chaveDePasta(pasta)
+  for (const compartilhada of compartilhadas) {
+    if (compartilhada && chaveDePasta(compartilhada) === alvo) return ''
+  }
+
+  return `${pasta.replace(/\//g, '\\').replace(/\\+$/, '')}\\`
+}
+
+/** Compara pasta com pasta: barra de um jeito só, sem barra no fim, sem caixa. */
+function chaveDePasta(pasta: string): string {
+  return pasta.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+}
+
+/**
  * Fecha pela **janela**, e acha o processo por duas vias.
  *
  * Substituiu o `taskkill /IM`, que errava por uma premissa falsa: a de que o
@@ -431,9 +504,7 @@ type DesfechoDoFechamento = 'ausente' | 'fechou' | 'aberto'
  * lançar o aplicativo, então a busca por nome achava ele — sem janela —,
  * parava ali, e o agente relatava "fechou" com a janela na tela.
  *
- * A busca por pasta é pulada quando a pasta é **compartilhada**: um programa
- * instalado direto em `C:\Program Files` faria a varredura casar com metade da
- * máquina. Nesse caso vale só o nome.
+ * Quando a pasta não serve de critério, vale só o nome — ver `pastaParaBuscar`.
  *
  * `CloseMainWindow` e não `taskkill`: é o equivalente exato a clicar no X, e é
  * o que deixa o programa perguntar sobre o que não foi salvo em vez de perder.
@@ -446,16 +517,14 @@ function operarFechamento(
     '$ErrorActionPreference = "SilentlyContinue"',
     '$exe = $env:IRON_ALVO',
     '$nome = [System.IO.Path]::GetFileNameWithoutExtension($exe)',
-    '$base = [System.IO.Path]::GetDirectoryName($exe)',
+    // Quem decide se a pasta serve de critério é o TypeScript, em
+    // `pastaParaBuscar` — vazio aqui quer dizer "só pelo nome". A decisão
+    // saiu do script porque aqui ela não tinha teste, e foi exatamente ela
+    // que falhou.
+    '$base = $env:IRON_BASE',
+    '$usarPasta = -not [string]::IsNullOrEmpty($base)',
+    '$protegidos = @($env:IRON_PROTEGIDOS -split ";")',
     '$cmp = [System.StringComparison]::OrdinalIgnoreCase',
-    '',
-    // Pasta compartilhada não serve de critério: um programa instalado direto
-    // em `C:\Program Files` faria a varredura casar com metade da máquina.
-    '$compartilhadas = @($env:ProgramFiles, ${env:ProgramFiles(x86)},',
-    '  $env:WINDIR, "$env:WINDIR\\System32", $env:LOCALAPPDATA, $env:APPDATA,',
-    '  "$env:LOCALAPPDATA\\Programs", "$env:LOCALAPPDATA\\Microsoft\\WindowsApps")',
-    '$usarPasta = -not ($compartilhadas | Where-Object {',
-    '  $_ -and $base.TrimEnd("\\") -ieq $_.TrimEnd("\\") })',
     '',
     'function Alvos {',
     '  $achados = @(Get-Process -Name $nome)',
@@ -463,6 +532,12 @@ function operarFechamento(
     '    $achados += @(Get-Process | Where-Object {',
     '      $_.Path -and $_.Path.StartsWith($base, $cmp) })',
     '  }',
+    // A última barreira, e ela vale para o conjunto inteiro, não só para o
+    // alvo pedido. Uma busca ampla demais varria peças do Windows junto, e
+    // `CloseMainWindow` no `explorer.exe` é o que abriu a caixa de
+    // "Desligar o Windows" na tela do usuário.
+    '  $achados = @($achados | Where-Object {',
+    '    $protegidos -notcontains $_.ProcessName.ToLower() })',
     // Somadas, e sem repetir: o stub aparece nas duas listas.
     '  return @($achados | Sort-Object -Property Id -Unique)',
     '}',
@@ -503,7 +578,14 @@ function operarFechamento(
         shell: false,
         stdio: ['ignore', 'pipe', 'ignore'],
         windowsHide: true,
-        env: { ...process.env, IRON_ALVO: executavel },
+        env: {
+          ...process.env,
+          IRON_ALVO: executavel,
+          IRON_BASE: pastaParaBuscar(executavel),
+          IRON_PROTEGIDOS: [...PROCESSOS_DO_WINDOWS]
+            .map((processo) => processo.replace(/\.exe$/i, ''))
+            .join(';'),
+        },
       },
     )
     let saida = ''

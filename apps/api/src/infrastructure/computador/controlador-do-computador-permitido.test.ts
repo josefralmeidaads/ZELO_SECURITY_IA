@@ -5,6 +5,7 @@ import { aplicativo } from '../../domain/value-objects/aplicativo.js'
 import {
   ControladorDoComputadorPermitido,
   escaparParaTeclado,
+  pastaParaBuscar,
 } from './controlador-do-computador-permitido.js'
 
 test('a lista sai da configuração, e só dela', () => {
@@ -146,6 +147,50 @@ test('escapa o que o SendKeys trataria como tecla', () => {
   assert.equal(escaparParaTeclado('a+b'), 'a{+}b')
   assert.equal(escaparParaTeclado('(um) [dois]'), '{(}um{)} {[}dois{]}')
   assert.equal(escaparParaTeclado('texto normal'), 'texto normal')
+})
+
+test('executável sem caminho não vira busca por pasta', () => {
+  /*
+   * O defeito que fechou a máquina. `PROGRAMAS_PERMITIDOS` traz
+   * `bloco de notas=notepad.exe`, sem caminho; a pasta disso é vazia, e
+   * `StartsWith("")` é verdadeiro para todo processo do Windows. O pedido
+   * "feche o bloco de notas" mandou fechar tudo o que tinha janela — o VS Code
+   * foi junto, e o `explorer.exe` abriu a caixa de "Desligar o Windows".
+   */
+  assert.equal(pastaParaBuscar('notepad.exe'), '')
+  assert.equal(pastaParaBuscar('calc.exe'), '')
+})
+
+test('raiz de disco e pasta compartilhada também não servem de critério', () => {
+  // Cada uma casaria com metade da máquina, que é o mesmo estrago por outro
+  // caminho.
+  const compartilhadas = ['C:\\Program Files', 'C:\\Windows\\System32']
+
+  assert.equal(pastaParaBuscar('C:\\programa.exe', compartilhadas), '')
+  assert.equal(
+    pastaParaBuscar('C:\\Program Files\\app.exe', compartilhadas),
+    '',
+  )
+  // A comparação ignora caixa e barra no fim: é a mesma pasta escrita de outro
+  // jeito, e tratá-la como diferente devolveria a varredura ampla.
+  assert.equal(
+    pastaParaBuscar('c:\\program files\\app.exe', ['C:\\Program Files\\']),
+    '',
+  )
+  assert.equal(
+    pastaParaBuscar('C:\\WINDOWS\\SYSTEM32\\x.exe', compartilhadas),
+    '',
+  )
+})
+
+test('pasta própria serve, e termina em barra', () => {
+  // A barra final é o que impede `...\insomnia` de casar com `...\insomnia2`.
+  assert.equal(
+    pastaParaBuscar('C:\\Users\\Jose\\AppData\\Local\\insomnia\\Insomnia.exe', [
+      'C:\\Program Files',
+    ]),
+    'C:\\Users\\Jose\\AppData\\Local\\insomnia\\',
+  )
 })
 
 test('apelidos apontam para o mesmo programa e falam o nome principal', () => {
