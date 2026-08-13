@@ -8,6 +8,39 @@ export interface AcaoDaRotina {
 }
 
 /**
+ * O que a rotina faz **fora da casa** — programa e web (D31, passo 5).
+ *
+ * Separado de `AcaoDaRotina` e não unificado num tipo só porque a natureza é
+ * outra: uma ação de dispositivo é aplicada pelo `ControladorDeDispositivos` e
+ * devolve estado; uma capacidade é executada por adapters diferentes, cada um
+ * com o seu jeito de falhar. Um campo `tipo` numa união seria a mesma coisa —
+ * mas a coluna do banco e o schema do painel já existem para `acoes`, e mudar
+ * o formato delas calaria as rotinas que o usuário já tem.
+ *
+ * **Guarda o efeito resolvido, como D30 exige** — e "resolvido" aqui é a
+ * chave, não o `Aplicativo`. A barreira de D20 diz que só se abre o que veio
+ * de `permitidos()`, então o objeto precisa nascer da lista **no disparo**;
+ * guardá-lo dentro da rotina criaria um segundo caminho, que sobreviveria à
+ * remoção do programa da lista. O que fica é a chave — estável como o id do
+ * dispositivo — e o nome, que serve para o agente dizer o que não achou.
+ */
+export type CapacidadeDaRotina =
+  | {
+      readonly tipo: 'programa'
+      /** Como a lista de permissão o reconhece. */
+      readonly chave: string
+      /** Como o agente o chama ao falar. */
+      readonly nome: string
+      readonly acao: 'abrir' | 'fechar'
+    }
+  | {
+      readonly tipo: 'busca'
+      /** O nome do `ServicoWeb`, procurado na lista fechada no disparo. */
+      readonly servico: string
+      readonly termo: string
+    }
+
+/**
  * Sequência de comandos disparada por uma frase — apps/api/CLAUDE.md.
  *
  * Existe porque "boa noite" e "cheguei" **não têm verbo de controle**. O
@@ -24,6 +57,15 @@ export class Rotina {
     readonly nome: string,
     readonly frases: readonly string[],
     readonly acoes: readonly AcaoDaRotina[],
+    /**
+     * Programa e web, na ordem em que o usuário ditou.
+     *
+     * Ordem preservada porque ela é dele: "abra o Insomnia e o Docker" tem uma
+     * sequência, e reordenar seria decidir por ele. As da casa continuam em
+     * paralelo — apagar três luzes uma de cada vez seria três vezes mais lento
+     * sem ganho nenhum.
+     */
+    readonly capacidades: readonly CapacidadeDaRotina[],
     /**
      * O que ele responde, quando há algo a dizer.
      *
@@ -43,6 +85,7 @@ export class Rotina {
     nome: string
     frases: readonly string[]
     acoes?: readonly AcaoDaRotina[] | undefined
+    capacidades?: readonly CapacidadeDaRotina[] | undefined
     resposta?: string | undefined
   }): Rotina {
     const resposta = dados.resposta?.trim()
@@ -51,8 +94,20 @@ export class Rotina {
       dados.nome,
       [...dados.frases],
       [...(dados.acoes ?? [])],
+      [...(dados.capacidades ?? [])],
       resposta === '' ? undefined : resposta,
     )
+  }
+
+  /**
+   * A rotina tem algo a fazer, ou é só uma fala ensinada?
+   *
+   * Existe porque "nada a executar" deixou de ser `acoes.length === 0` no dia
+   * em que a rotina passou a abrir programa. A pergunta é feita em dois
+   * lugares, e escrevê-la à mão nos dois é como um deles fica para trás.
+   */
+  get vazia(): boolean {
+    return this.acoes.length === 0 && this.capacidades.length === 0
   }
 
   /**

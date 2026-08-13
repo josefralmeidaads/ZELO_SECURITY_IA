@@ -19,6 +19,7 @@ import type { RepositorioDeCompartilhamentos } from '../../../domain/ports/repos
 import type { RepositorioDeMemoria } from '../../../domain/ports/repositorio-de-memoria.js'
 import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-rotinas.js'
 import type { AutorizacaoPeloPainel } from '../../../infrastructure/autorizacao/pelo-painel.js'
+import { rotinaParaDTO } from './painel.js'
 
 export interface DependenciasDeMemoria {
   readonly memoria: RepositorioDeMemoria
@@ -103,13 +104,11 @@ export function registrarRotasDeMemoria(
 
   servidor.get('/rotinas', async (): Promise<RotinaDTO[]> => {
     const rotinas = await deps.rotinas.listar()
-    return rotinas.map((rotina) => ({
-      id: rotina.id,
-      nome: rotina.nome,
-      frases: [...rotina.frases],
-      acoes: rotina.acoes.map((acao) => ({ ...acao })),
-      ...(rotina.resposta === undefined ? {} : { resposta: rotina.resposta }),
-    }))
+    // `rotinaParaDTO` e não uma conversão daqui: o comentário dela avisava que
+    // duas conversões manuais divergiriam no dia em que a `Rotina` ganhasse um
+    // campo, e foi o que aconteceu quando ela ganhou `capacidades` — esta rota
+    // continuou devolvendo rotinas sem elas.
+    return rotinas.map(rotinaParaDTO)
   })
 
   servidor.post('/rotinas', async (requisicao, resposta) => {

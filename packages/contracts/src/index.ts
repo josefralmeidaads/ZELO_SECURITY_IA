@@ -430,6 +430,31 @@ export const AcaoDaRotinaSchema = z.object({
 })
 
 /**
+ * O que a rotina faz fora da casa — programa e web (D31, passo 5).
+ *
+ * União discriminada e não um objeto com campos opcionais: um item com `chave`
+ * e `termo` ao mesmo tempo não deveria existir nem no schema, e é o painel que
+ * decide como desenhar cada um.
+ */
+export const CapacidadeDaRotinaSchema = z.discriminatedUnion('tipo', [
+  z.object({
+    tipo: z.literal('programa'),
+    /** Como a lista de permissão o reconhece. */
+    chave: z.string(),
+    /** Como o agente o chama ao falar. */
+    nome: z.string(),
+    acao: z.enum(['abrir', 'fechar']),
+  }),
+  z.object({
+    tipo: z.literal('busca'),
+    servico: z.string(),
+    termo: z.string(),
+  }),
+])
+
+export type CapacidadeDaRotina = z.infer<typeof CapacidadeDaRotinaSchema>
+
+/**
  * Frase gatilho → efeito.
  *
  * Um conceito só para dois casos que pareciam diferentes: "cheguei" acende a
@@ -442,6 +467,12 @@ export const RotinaSchema = z.object({
   /** O que dizer para disparar. Frase inteira, não palavra solta. */
   frases: z.array(z.string().trim().min(2)).min(1),
   acoes: z.array(AcaoDaRotinaSchema).default([]),
+  /**
+   * Programa e web. `default` e não obrigatório porque as rotinas que já
+   * existem em disco nasceram antes deste campo — e a tela precisa continuar
+   * mostrando as antigas.
+   */
+  capacidades: z.array(CapacidadeDaRotinaSchema).default([]),
   /** O que ele responde. Ausente = usa a frase padrão do comando. */
   resposta: z.string().trim().optional(),
 })

@@ -86,12 +86,17 @@ function migrar(banco: DatabaseSync): void {
     -- Frases que o usuário ensinou. A resposta é anulável: rotina que só
     -- acende a luz não diz nada de especial, e a frase padrão do comando
     -- serve. (Sem crase no comentário: isto vive num template literal.)
+    -- capacidades e o que a rotina faz fora da casa (D31, passo 5): abrir
+    -- programa, buscar na web. Coluna separada de acoes porque as duas sao
+    -- executadas por caminhos diferentes, e porque mudar o formato de acoes
+    -- calaria as rotinas que ja estao em disco.
     CREATE TABLE IF NOT EXISTS rotina (
-      id       TEXT PRIMARY KEY,
-      nome     TEXT NOT NULL,
-      frases   TEXT NOT NULL,
-      acoes    TEXT NOT NULL,
-      resposta TEXT
+      id           TEXT PRIMARY KEY,
+      nome         TEXT NOT NULL,
+      frases       TEXT NOT NULL,
+      acoes        TEXT NOT NULL,
+      resposta     TEXT,
+      capacidades  TEXT NOT NULL DEFAULT '[]'
     );
 
     -- D31: os programas que o usuário ensinou o agente a abrir, falando. O
@@ -140,7 +145,7 @@ function migrar(banco: DatabaseSync): void {
   `)
 
   /*
-   * A primeira coluna acrescentada a uma tabela que já existe em disco.
+   * As colunas acrescentadas a tabelas que já existem em disco.
    *
    * `IF NOT EXISTS` cobre tabela nova e não cobre coluna nova: quem já rodou a
    * versão anterior tem `aplicativo_aprendido` sem `apelidos`, e o `CREATE`
@@ -148,15 +153,26 @@ function migrar(banco: DatabaseSync): void {
    *
    * Em try/catch porque o SQLite não tem `ADD COLUMN IF NOT EXISTS`, e a única
    * forma de perguntar "já tem?" seria ler o esquema para depois decidir —
-   * duas idas ao banco onde uma exceção esperada resolve. Ainda não justifica
-   * uma ferramenta de migração (ver acima); a segunda coluna talvez justifique.
+   * duas idas ao banco onde uma exceção esperada resolve.
+   *
+   * A segunda coluna chegou, e a lista continua sendo a resposta certa: uma
+   * ferramenta de migração cobra versionamento, ordem e histórico para o que
+   * aqui são duas linhas idempotentes. Ela passa a valer quando alguma
+   * migração precisar **reescrever dado**, e não só acrescentar coluna com
+   * padrão.
    */
-  try {
-    banco.exec(
-      `ALTER TABLE aplicativo_aprendido
-         ADD COLUMN apelidos TEXT NOT NULL DEFAULT '[]'`,
-    )
-  } catch {
-    // Já existe. É o caso normal em toda execução depois da primeira.
+  const colunasNovas = [
+    `ALTER TABLE aplicativo_aprendido
+       ADD COLUMN apelidos TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE rotina
+       ADD COLUMN capacidades TEXT NOT NULL DEFAULT '[]'`,
+  ]
+
+  for (const alteracao of colunasNovas) {
+    try {
+      banco.exec(alteracao)
+    } catch {
+      // Já existe. É o caso normal em toda execução depois da primeira.
+    }
   }
 }

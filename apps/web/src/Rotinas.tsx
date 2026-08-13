@@ -1,5 +1,20 @@
-import type { NovaRotina, Rotina } from '@iron/contracts'
+import type { CapacidadeDaRotina, NovaRotina, Rotina } from '@iron/contracts'
 import { useState } from 'react'
+
+/**
+ * Como a rotina descreve o que faz fora da casa.
+ *
+ * No presente do indicativo — "abre o Insomnia", e não "abrir" — porque a
+ * linha responde "o que esta frase faz?", e não "o que fazer?".
+ */
+function descrever(capacidade: CapacidadeDaRotina): string {
+  if (capacidade.tipo === 'busca') {
+    return capacidade.termo === ''
+      ? `abre o ${capacidade.servico}`
+      : `procura ${capacidade.termo} no ${capacidade.servico}`
+  }
+  return `${capacidade.acao === 'abrir' ? 'abre' : 'fecha'} ${capacidade.nome}`
+}
 
 /**
  * As frases que o usuário ensina ao agente.
@@ -49,6 +64,10 @@ export function Rotinas({
       nome: lista[0] ?? 'nova',
       frases: lista,
       acoes: [],
+      // A tela ensina fala; programa e web entram por voz, onde o agente
+      // resolve o nome contra a lista de permissão. Um campo aqui pediria ao
+      // usuário a chave interna do aplicativo.
+      capacidades: [],
       resposta: resposta.trim(),
     })
     setFrases('')
@@ -121,6 +140,17 @@ export function Rotinas({
                 {rotina.acoes.length > 0 && (
                   <p className="mt-0.5 text-2xs text-muted-foreground">
                     {rotina.acoes.length} ação(ões) de dispositivo
+                  </p>
+                )}
+                {/*
+                  Descritas, e não contadas como as ações de dispositivo: aqui
+                  o nome é a informação inteira. "1 capacidade" não diria se a
+                  rotina abre o Insomnia ou fecha o Docker, e é justamente essa
+                  a pergunta de quem olha a lista.
+                */}
+                {rotina.capacidades.length > 0 && (
+                  <p className="mt-0.5 text-2xs text-muted-foreground">
+                    {rotina.capacidades.map(descrever).join(' · ')}
                   </p>
                 )}
               </div>

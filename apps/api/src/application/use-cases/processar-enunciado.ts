@@ -5,6 +5,7 @@ import type { AvisadorDeEscuta } from '../../domain/ports/avisador-de-escuta.js'
 import type {
   LocalizadorDeVideo,
   Navegador,
+  ServicoWeb,
 } from '../../domain/ports/navegador.js'
 import type {
   LocalizadorDePrograma,
@@ -26,13 +27,19 @@ import {
 } from '../../domain/services/hora-por-extenso.js'
 import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 import {
+  abreOrdem,
   parecePedido,
   type ResolvedorDeIntencao,
 } from '../../domain/services/resolvedor-de-intencao.js'
 import type { InterpretadorDeCapacidades } from '../../domain/ports/interpretador-de-capacidades.js'
 import { intencaoDaChamada } from '../../domain/value-objects/capacidade.js'
 import type { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
-import { Rotina, type AcaoDaRotina } from '../../domain/entities/rotina.js'
+import {
+  Rotina,
+  type AcaoDaRotina,
+  type CapacidadeDaRotina,
+} from '../../domain/entities/rotina.js'
+import type { Comando } from '../../domain/value-objects/comando.js'
 import { Enunciado } from '../../domain/value-objects/enunciado.js'
 import { palavras } from '../../domain/value-objects/texto.js'
 import type {
@@ -644,44 +651,18 @@ export class ProcessarEnunciado {
       // Executa antes de responder, como D20 exige. A frase só é dita depois
       // de o navegador ter aberto de verdade.
       interacao.iniciarEtapa('execucao')
-
-      /*
-       * Tenta tocar o primeiro resultado; abre a busca quando não dá.
-       *
-       * Os dois desfechos são legítimos e **têm frases diferentes**. Dizer
-       * "tocando" com a página de resultados na tela seria a mentira de D20
-       * outra vez — e aqui ela sairia fácil, porque quem pede música espera
-       * música e não confere.
-       */
-      let tocando: string | undefined
-      if (termo !== '' && this.deps.localizador !== undefined) {
-        const id = await this.deps.localizador.primeiro(termo)
-        if (id !== undefined) {
-          try {
-            await this.deps.navegador.assistir(servico, id)
-            tocando = id
-          } catch {
-            // Cai para a busca abaixo. Um vídeo que não abriu não é motivo
-            // para o pedido inteiro falhar.
-          }
-        }
-      }
-
-      if (tocando === undefined) {
-        try {
-          await this.deps.navegador.buscar(servico, termo)
-        } catch {
-          interacao.encerrarEtapa('execucao')
-          const texto = `Não consegui abrir o ${servico.nome}, senhor.`
-          interacao.registrarResposta(texto)
-          interacao.concluir('falha')
-          return { tipo: 'responder', texto, interacao }
-        }
-      }
+      const desfecho = await this.abrirNaWeb(servico, termo)
       interacao.encerrarEtapa('execucao')
 
+      if (desfecho === 'falhou') {
+        const texto = `Não consegui abrir o ${servico.nome}, senhor.`
+        interacao.registrarResposta(texto)
+        interacao.concluir('falha')
+        return { tipo: 'responder', texto, interacao }
+      }
+
       const texto =
-        tocando !== undefined
+        desfecho === 'tocando'
           ? `Tocando ${termo} no ${servico.nome}, senhor.`
           : termo === ''
             ? `Abrindo o ${servico.nome}, senhor.`
@@ -907,6 +888,7 @@ export class ProcessarEnunciado {
     }
 
     let acoes: readonly AcaoDaRotina[] = []
+    let capacidades: readonly CapacidadeDaRotina[] = []
     let resposta: string | undefined
     let efeitoFalado: string
 
@@ -917,27 +899,15 @@ export class ProcessarEnunciado {
       resposta = intencao.efeito.texto
       efeitoFalado = `respondo: ${resposta}`
     } else {
-      // Sem rotinas na lista: uma frase de gatilho dentro do efeito não pode
-      // sequestrar o que está sendo ensinado agora.
-      const alvo = this.deps.resolvedor.resolver(
-        Enunciado.de(intencao.efeito.texto),
+      const resolvido = await this.resolverEfeitos(
+        intencao.efeito.texto,
         dispositivos,
       )
-      if (alvo.tipo === 'pedir_desambiguacao') {
-        return recusar(
-          'Preciso saber qual aparelho, senhor. Diga o nome dele na frase.',
-        )
-      }
-      if (alvo.tipo !== 'comando') {
-        return recusar('Não entendi o que fazer quando eu ouvir isso, senhor.')
-      }
+      if (typeof resolvido === 'string') return recusar(resolvido)
 
-      acoes = [
-        { dispositivoId: alvo.comando.dispositivoId, acao: alvo.comando.acao },
-      ]
-      efeitoFalado = `${alvo.comando.acao === 'ligar' ? 'acendo' : 'apago'} ${
-        alvo.alvo.nome
-      }`
+      acoes = resolvido.acoes
+      capacidades = resolvido.capacidades
+      efeitoFalado = listar(resolvido.falas, 'e')
     }
 
     interacao.iniciarEtapa('execucao')
@@ -947,6 +917,7 @@ export class ProcessarEnunciado {
         nome: gatilho,
         frases: [gatilho],
         acoes,
+        capacidades,
         resposta,
       }),
     )
@@ -958,6 +929,227 @@ export class ProcessarEnunciado {
     interacao.registrarResposta(texto)
     interacao.concluir('sucesso')
     return { tipo: 'responder', texto, interacao }
+  }
+
+  /**
+   * Toca o primeiro resultado; abre a busca quando não dá.
+   *
+   * Os três desfechos são legítimos e **têm frases diferentes**. Dizer
+   * "tocando" com a página de resultados na tela seria a mentira de D20 outra
+   * vez — e aqui ela sairia fácil, porque quem pede música espera música e não
+   * confere.
+   *
+   * Devolve o desfecho em vez de falar: quem chama é o pedido direto ou uma
+   * rotina, e a mesma execução vira frases diferentes nos dois casos.
+   */
+  private async abrirNaWeb(
+    servico: ServicoWeb,
+    termo: string,
+  ): Promise<'tocando' | 'busca' | 'falhou'> {
+    if (this.deps.navegador === undefined) return 'falhou'
+
+    if (termo !== '' && this.deps.localizador !== undefined) {
+      const id = await this.deps.localizador.primeiro(termo)
+      if (id !== undefined) {
+        try {
+          await this.deps.navegador.assistir(servico, id)
+          return 'tocando'
+        } catch {
+          // Cai para a busca abaixo. Um vídeo que não abriu não é motivo para
+          // o pedido inteiro falhar.
+        }
+      }
+    }
+
+    try {
+      await this.deps.navegador.buscar(servico, termo)
+      return 'busca'
+    } catch {
+      return 'falhou'
+    }
+  }
+
+  /**
+   * "apague a luz da sala e abra o Netflix" → os dois efeitos, resolvidos.
+   *
+   * D31, passo 5. Devolve **texto** quando recusa, e não uma exceção: recusar é
+   * desfecho comum aqui — a metade dos pedidos de ensino nomeia algo que o
+   * agente não conhece — e cada recusa tem a sua frase.
+   *
+   * **Parte pelo "e" primeiro, e só cai para a frase inteira se alguma parte
+   * não resolver.** A ordem inversa parece mais segura e é pior: "apague a luz
+   * da sala e abra o Netflix" resolve inteira como um comando de dispositivo —
+   * o resolvedor acha verbo e alvo no começo e ignora o resto **em silêncio**.
+   * A rotina nasceria pela metade, e o usuário só descobriria no dia em que o
+   * Netflix não abrisse.
+   *
+   * O caminho de volta cobre o outro caso: "apague a luz da sala e da cozinha"
+   * quebra em duas, "da cozinha" não resolve sozinha, e a frase inteira volta a
+   * valer — que é exatamente o que este método fazia antes de existir.
+   */
+  private async resolverEfeitos(
+    texto: string,
+    dispositivos: readonly Dispositivo[],
+  ): Promise<EfeitosResolvidos | string> {
+    const partes = separarEfeitos(texto)
+    let recusaDasPartes: string | undefined
+
+    if (partes.length > 1) {
+      const resolvidas = await Promise.all(
+        partes.map((parte, posicao) =>
+          // O verbo da primeira parte é herdado pelas seguintes: "abra o
+          // Insomnia e o Docker" tem um verbo só, e a segunda metade sem ele
+          // não é pedido nenhum.
+          this.resolverUmEfeito(
+            parte,
+            dispositivos,
+            posicao === 0 ? undefined : primeiraPalavra(partes[0] ?? ''),
+          ),
+        ),
+      )
+
+      const efeitos = resolvidas.filter(
+        (efeito): efeito is EfeitoResolvido =>
+          efeito !== undefined && typeof efeito !== 'string',
+      )
+      if (efeitos.length === partes.length) return juntar(efeitos)
+
+      /*
+       * **A metade que falhou tinha verbo próprio? Então não há volta.**
+       *
+       * É o que separa os dois casos que a divisão produz. "Apague a luz da
+       * sala e da cozinha" tem uma ordem só, e "da cozinha" é continuação do
+       * alvo: a frase inteira ainda é a leitura certa. "Apague a luz da sala e
+       * abra o Photoshop" tem duas, e a segunda falhou de verdade — voltar
+       * para a frase inteira aqui guardaria só a luz, **em silêncio**, e a
+       * rotina faria metade do que foi pedido todo dia até alguém reparar.
+       */
+      const falhouUmaOrdem = partes.some(
+        (parte, posicao) =>
+          typeof resolvidas[posicao] !== 'object' && abreOrdem(parte),
+      )
+
+      // A recusa fica guardada, não devolvida ainda: quando há volta, a frase
+      // inteira ainda tem chance. Ela vale se a volta também falhar — "não
+      // conheço o Photoshop" explica muito mais que "não entendi".
+      recusaDasPartes = resolvidas.find((efeito) => typeof efeito === 'string')
+
+      if (falhouUmaOrdem) {
+        return (
+          recusaDasPartes ??
+          'Não entendi o que fazer quando eu ouvir isso, senhor.'
+        )
+      }
+    }
+
+    const unico = await this.resolverUmEfeito(texto, dispositivos, undefined)
+    if (unico !== undefined && typeof unico !== 'string') return juntar([unico])
+
+    return (
+      recusaDasPartes ??
+      (typeof unico === 'string'
+        ? unico
+        : 'Não entendi o que fazer quando eu ouvir isso, senhor.')
+    )
+  }
+
+  /**
+   * Um pedaço do efeito, resolvido pelo mesmo caminho de um pedido falado.
+   *
+   * Reusa `resolverComSegundoPasse`, e é o que faz "toque tal música no
+   * YouTube" virar rotina: sem o segundo passe, só o que as regras reconhecem
+   * poderia ser ensinado, e a lista de capacidades de D31 ficaria de fora
+   * justamente na hora em que ela é mais útil.
+   *
+   * Sem rotinas na lista, de propósito: uma frase de gatilho dentro do efeito
+   * não pode sequestrar o que está sendo ensinado agora.
+   */
+  private async resolverUmEfeito(
+    texto: string,
+    dispositivos: readonly Dispositivo[],
+    verboHerdado: string | undefined,
+  ): Promise<EfeitoResolvido | string | undefined> {
+    let intencao = await this.resolverComSegundoPasse(
+      Enunciado.de(texto),
+      dispositivos,
+      [],
+      false,
+    )
+
+    if (intencao.tipo === 'conversa' && verboHerdado !== undefined) {
+      intencao = await this.resolverComSegundoPasse(
+        Enunciado.de(`${verboHerdado} ${texto}`),
+        dispositivos,
+        [],
+        false,
+      )
+    }
+
+    if (intencao.tipo === 'comando') {
+      return {
+        acao: {
+          dispositivoId: intencao.comando.dispositivoId,
+          acao: intencao.comando.acao,
+        },
+        fala: `${intencao.comando.acao === 'ligar' ? 'acendo' : 'apago'} ${
+          intencao.alvo.nome
+        }`,
+      }
+    }
+
+    if (intencao.tipo === 'abrir_programa') {
+      const { aplicativo, acao } = intencao
+      return {
+        capacidade: {
+          tipo: 'programa',
+          chave: aplicativo.chave,
+          nome: aplicativo.nome,
+          acao,
+        },
+        fala: `${acao === 'abrir' ? 'abro' : 'fecho'} ${aplicativo.nome}`,
+      }
+    }
+
+    if (intencao.tipo === 'buscar_na_web') {
+      const { servico, termo } = intencao
+      return {
+        capacidade: { tipo: 'busca', servico: servico.nome, termo },
+        fala:
+          termo === ''
+            ? `abro o ${servico.nome}`
+            : `procuro ${termo} no ${servico.nome}`,
+      }
+    }
+
+    if (intencao.tipo === 'pedir_desambiguacao') {
+      return 'Preciso saber qual aparelho, senhor. Diga o nome dele na frase.'
+    }
+
+    /*
+     * **Desligar não vira rotina, e a recusa é da natureza da ação.**
+     *
+     * As três travas de D28 vivem no caminho falado: a permissão no `.env`, a
+     * confirmação num segundo turno, e a contagem cancelável. Uma rotina que
+     * desligasse a máquina seria um quarto caminho até o `shutdown` — disparado
+     * por uma frase que o usuário escolheu justamente por ser curta, e que
+     * portanto sai fácil de um falso positivo do wake word.
+     *
+     * Recusar aqui não tira nada de ninguém: "desligue o computador" continua
+     * funcionando dito na hora, com as travas inteiras.
+     */
+    if (intencao.tipo === 'desligar') {
+      return (
+        'Não guardo o desligamento numa frase, senhor. Prefiro que o senhor ' +
+        'me peça na hora.'
+      )
+    }
+
+    // `resposta_de_erro` traz a frase certa pronta — "não conheço o Netflix,
+    // diga aprenda a abrir o Netflix". Repeti-la é melhor que a recusa
+    // genérica, porque ela ensina a saída.
+    if (intencao.tipo === 'resposta_de_erro') return intencao.mensagem
+
+    return undefined
   }
 
   /**
@@ -973,10 +1165,11 @@ export class ProcessarEnunciado {
     dispositivos: readonly Dispositivo[],
   ): Promise<Desfecho> {
     const comandos = intencao.rotina.comandos
+    const capacidades = intencao.rotina.capacidades
     const porId = new Map(dispositivos.map((d) => [d.id, d]))
 
     // Rotina que só fala: nada a executar, nada que possa falhar.
-    if (comandos.length === 0) {
+    if (intencao.rotina.vazia) {
       const texto = intencao.rotina.resposta ?? 'Pois não, senhor.'
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
@@ -984,9 +1177,21 @@ export class ProcessarEnunciado {
     }
 
     interacao.iniciarEtapa('execucao')
-    const estados = await Promise.all(
-      comandos.map((comando) => this.deps.controlador.aplicar(comando)),
-    )
+    /*
+     * A casa em paralelo, o computador em fila.
+     *
+     * Apagar três luzes uma de cada vez seria três vezes mais lento sem ganho
+     * nenhum — cada lâmpada é uma requisição independente. Já abrir dois
+     * programas ao mesmo tempo faz as janelas brigarem pelo foco, e a ordem
+     * que o usuário ditou existe justamente porque ele quer uma na frente da
+     * outra.
+     */
+    const [estados, falhasDeCapacidade] = await Promise.all([
+      Promise.all(
+        comandos.map((comando) => this.deps.controlador.aplicar(comando)),
+      ),
+      this.executarCapacidades(capacidades),
+    ])
     interacao.encerrarEtapa('execucao')
 
     const falharam: string[] = []
@@ -1001,27 +1206,118 @@ export class ProcessarEnunciado {
       }
     }
 
-    if (falharam.length === comandos.length) {
-      const texto = 'Não consegui, senhor. Nada respondeu.'
+    const total = comandos.length + capacidades.length
+    if (falharam.length + falhasDeCapacidade.length === total) {
+      /*
+       * Falhou tudo, e mesmo aqui a frase precisa dizer **o quê**.
+       *
+       * "Nada respondeu" descreve lâmpada que não atende; um programa que não
+       * abriu não respondeu coisa nenhuma — ele nem foi encontrado. Dizer a
+       * mesma coisa dos dois mandaria o usuário conferir a casa por causa de
+       * um Insomnia que saiu da lista.
+       */
+      const texto =
+        falhasDeCapacidade.length === 0
+          ? 'Não consegui, senhor. Nada respondeu.'
+          : `Não consegui ${listar(falhasDeCapacidade, 'nem')}, senhor.` +
+            (falharam.length > 0 ? ` E ${listar(falharam)} não respondeu.` : '')
+
       interacao.registrarResposta(texto)
       interacao.concluir('falha')
       return { tipo: 'responder', texto, interacao }
     }
 
-    // A resposta ensinada ganha da padrão: se o usuário escreveu o que ele
-    // deve dizer ao chegar em casa, é isso que ele diz.
-    const ligou = comandos[0]?.acao === 'ligar'
-    let texto =
-      intencao.rotina.resposta ??
-      (ligou ? 'Luz ligada, senhor.' : 'Luz desligada, senhor.')
+    /*
+     * A resposta ensinada ganha da padrão: se o usuário escreveu o que ele deve
+     * dizer ao chegar em casa, é isso que ele diz.
+     *
+     * Sem ela, a frase depende do que a rotina faz. "Luz ligada, senhor" era a
+     * padrão quando rotina só mexia em lâmpada; com programa e web na jogada,
+     * ela passaria a anunciar uma luz que ninguém acendeu.
+     */
+    let texto = intencao.rotina.resposta ?? this.falaPadrao(comandos)
 
     if (falharam.length > 0) {
       texto = `${texto} Mas ${listar(falharam)} não respondeu.`
     }
+    if (falhasDeCapacidade.length > 0) {
+      texto = `${texto} E não consegui ${listar(falhasDeCapacidade, 'nem')}.`
+    }
 
     interacao.registrarResposta(texto)
-    interacao.concluir(falharam.length > 0 ? 'falha' : 'sucesso')
+    interacao.concluir(
+      falharam.length + falhasDeCapacidade.length > 0 ? 'falha' : 'sucesso',
+    )
     return { tipo: 'responder', texto, interacao }
+  }
+
+  /** "Luz ligada" só quando havia luz; senão, o genérico honesto. */
+  private falaPadrao(comandos: readonly Comando[]): string {
+    if (comandos.length === 0) return 'Pronto, senhor.'
+    return comandos[0]?.acao === 'ligar'
+      ? 'Luz ligada, senhor.'
+      : 'Luz desligada, senhor.'
+  }
+
+  /**
+   * Executa as capacidades da rotina, em ordem, e devolve o que não deu certo.
+   *
+   * As falhas voltam **descritas** ("abrir o Netflix"), e não contadas: a
+   * frase precisa dizer o que ficou faltando, senão o usuário vai conferir a
+   * casa inteira para descobrir.
+   *
+   * **A lista de permissão é consultada agora, e não no ensino.** É o que
+   * mantém a barreira de D20 de pé: o programa que saiu da lista para de abrir
+   * no dia seguinte, em vez de continuar abrindo por uma rotina antiga que
+   * guardou o objeto. Some da lista, vira falha honesta.
+   */
+  private async executarCapacidades(
+    capacidades: readonly CapacidadeDaRotina[],
+  ): Promise<string[]> {
+    const falhas: string[] = []
+
+    for (const capacidade of capacidades) {
+      if (capacidade.tipo === 'busca') {
+        const servico = this.deps.navegador
+          ?.servicos()
+          .find((candidato) => candidato.nome === capacidade.servico)
+
+        const desfecho =
+          servico === undefined
+            ? 'falhou'
+            : await this.abrirNaWeb(servico, capacidade.termo)
+
+        if (desfecho === 'falhou') {
+          falhas.push(`abrir o ${capacidade.servico}`)
+        }
+        continue
+      }
+
+      const aplicativo = this.deps.computador
+        ?.permitidos()
+        .find((candidato) => candidato.chave === capacidade.chave)
+
+      if (aplicativo === undefined) {
+        falhas.push(`${capacidade.acao} ${capacidade.nome}`)
+        continue
+      }
+
+      try {
+        if (capacidade.acao === 'abrir') {
+          await this.deps.computador?.abrir(aplicativo)
+        } else {
+          await this.deps.computador?.fechar(aplicativo)
+        }
+      } catch {
+        // Inclui o `ProgramaEsperandoSalvar`: numa rotina, a caixa de diálogo
+        // não tem como ser respondida no turno seguinte — o usuário disse uma
+        // frase que faz cinco coisas, e não pediu para fechar aquele programa.
+        // Dizer que ficou faltando é a única resposta honesta.
+        falhas.push(`${capacidade.acao} ${capacidade.nome}`)
+      }
+    }
+
+    return falhas
   }
 }
 
@@ -1063,8 +1359,75 @@ function frasear(intencao: Intencao): string {
   }
 }
 
-/** "a, b ou c" — como se fala, não como se serializa. */
-function listar(nomes: readonly string[]): string {
+/**
+ * Um efeito de rotina já resolvido, com a frase que o descreve.
+ *
+ * A fala anda junto porque quem sabe descrever o efeito é quem acabou de
+ * resolvê-lo: ali existe o `Dispositivo` e o `Aplicativo`, com os nomes que o
+ * usuário reconhece. Remontar a frase depois, a partir do id guardado, seria
+ * procurar de novo o que já estava em mãos.
+ */
+type EfeitoResolvido = {
+  readonly fala: string
+} & (
+  | { readonly acao: AcaoDaRotina; readonly capacidade?: undefined }
+  | { readonly capacidade: CapacidadeDaRotina; readonly acao?: undefined }
+)
+
+interface EfeitosResolvidos {
+  readonly acoes: readonly AcaoDaRotina[]
+  readonly capacidades: readonly CapacidadeDaRotina[]
+  readonly falas: readonly string[]
+}
+
+function juntar(efeitos: readonly EfeitoResolvido[]): EfeitosResolvidos {
+  return {
+    acoes: efeitos
+      .map((efeito) => efeito.acao)
+      .filter((acao) => acao !== undefined),
+    capacidades: efeitos
+      .map((efeito) => efeito.capacidade)
+      .filter((capacidade) => capacidade !== undefined),
+    falas: efeitos.map((efeito) => efeito.fala),
+  }
+}
+
+/**
+ * "apague a luz e abra o Netflix" → as duas metades.
+ *
+ * Separa por "e" e por vírgula, que é como se dita uma sequência em voz alta.
+ * O "e" precisa estar cercado de espaço — sem isso, "abra o **e**dge" perderia
+ * a primeira letra do programa.
+ *
+ * As palavras que costumam vir grudadas no "e" saem junto: "e depois",
+ * "e também". Elas são cola, não efeito, e ficariam na frente do verbo da
+ * segunda metade.
+ *
+ * Pedaço vazio é descartado em vez de virar erro: "apague a luz e" é uma frase
+ * que o Whisper produz sozinho quando corta o áudio no fim.
+ */
+function separarEfeitos(texto: string): string[] {
+  return texto
+    .split(
+      /\s*[,;]\s*|\s+e\s+(?:depois\s+|então\s+|entao\s+|também\s+|tambem\s+)?/i,
+    )
+    .map((parte) => parte.trim())
+    .filter((parte) => parte !== '')
+}
+
+/** O verbo que abre a frase — herdado pelas partes que vieram sem um. */
+function primeiraPalavra(texto: string): string | undefined {
+  return texto.trim().split(/\s+/)[0]
+}
+
+/**
+ * "a, b ou c" — como se fala, não como se serializa.
+ *
+ * O conector é parâmetro porque a mesma frase serve para escolher e para
+ * enumerar: "qual delas, a da sala **ou** a do quarto?" e "apago a luz **e**
+ * abro o Netflix". Duas funções quase iguais divergiriam na primeira vírgula.
+ */
+function listar(nomes: readonly string[], conector = 'ou'): string {
   if (nomes.length <= 1) return nomes[0] ?? ''
-  return `${nomes.slice(0, -1).join(', ')} ou ${nomes.at(-1) ?? ''}`
+  return `${nomes.slice(0, -1).join(', ')} ${conector} ${nomes.at(-1) ?? ''}`
 }

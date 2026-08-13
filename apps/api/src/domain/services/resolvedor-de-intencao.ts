@@ -525,6 +525,35 @@ const PALAVRAS_QUE_ABREM_ORDEM: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * A frase **começa com verbo de ordem**? — vocabulário, não interpretação.
+ *
+ * Serve a quem precisa saber se um pedaço de frase é um pedido por si só, sem
+ * se importar com qual. Quem usa é o ensino de rotina de D31: "apague a luz da
+ * sala **e abra o Photoshop**" tem duas ordens, e a segunda não ter alvo
+ * conhecido precisa derrubar a rotina inteira — enquanto "apague a luz da sala
+ * **e da cozinha**" tem uma ordem só, e a segunda metade é continuação do
+ * alvo.
+ *
+ * Confundir os dois casos guarda meia rotina em silêncio, que é o pior
+ * desfecho possível: ela fica na lista, dispara todo dia, e faz metade.
+ *
+ * Lista mais larga que `PALAVRAS_QUE_ABREM_ORDEM` de propósito — aquela corta
+ * gatilho de efeito e só precisa dos verbos da casa; esta responde por todas
+ * as capacidades de D31, onde abrir e fechar programa são ordens tanto quanto
+ * acender luz.
+ */
+const VERBOS_DE_ORDEM: ReadonlySet<string> = new Set([
+  ...PALAVRAS_QUE_ABREM_ORDEM,
+  ...VERBOS_DE_ABRIR,
+  ...VERBOS_DE_FECHAR,
+  ...VERBOS_DE_BUSCAR,
+])
+
+export function abreOrdem(texto: string): boolean {
+  return VERBOS_DE_ORDEM.has(normalizar(texto.trim().split(/\s+/)[0] ?? ''))
+}
+
+/**
  * Traduz `Enunciado` + dispositivos conhecidos em `Intencao` tipada.
  *
  * Os cinco caminhos de apps/api/CLAUDE.md, nesta ordem:

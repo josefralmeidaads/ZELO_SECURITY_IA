@@ -1,6 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-import { Rotina, type AcaoDaRotina } from '../../domain/entities/rotina.js'
+import {
+  Rotina,
+  type AcaoDaRotina,
+  type CapacidadeDaRotina,
+} from '../../domain/entities/rotina.js'
 import type { RepositorioDeRotinas } from '../../domain/ports/repositorio-de-rotinas.js'
 
 interface LinhaDeRotina {
@@ -9,6 +13,8 @@ interface LinhaDeRotina {
   frases: string
   acoes: string
   resposta: string | null
+  /** Anulável na leitura: a coluna nasceu depois das rotinas que já existem. */
+  capacidades: string | null
 }
 
 /**
@@ -35,6 +41,9 @@ export class RepositorioDeRotinasSqlite implements RepositorioDeRotinas {
           nome: linha.nome,
           frases: JSON.parse(linha.frases) as string[],
           acoes: JSON.parse(linha.acoes) as AcaoDaRotina[],
+          capacidades: JSON.parse(
+            linha.capacidades ?? '[]',
+          ) as CapacidadeDaRotina[],
           ...(linha.resposta === null ? {} : { resposta: linha.resposta }),
         }),
       ),
@@ -44,8 +53,9 @@ export class RepositorioDeRotinasSqlite implements RepositorioDeRotinas {
   guardar(rotina: Rotina): Promise<void> {
     this.banco
       .prepare(
-        `INSERT OR REPLACE INTO rotina (id, nome, frases, acoes, resposta)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO rotina
+           (id, nome, frases, acoes, resposta, capacidades)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         rotina.id,
@@ -53,6 +63,7 @@ export class RepositorioDeRotinasSqlite implements RepositorioDeRotinas {
         JSON.stringify(rotina.frases),
         JSON.stringify(rotina.acoes),
         rotina.resposta ?? null,
+        JSON.stringify(rotina.capacidades),
       )
     return Promise.resolve()
   }

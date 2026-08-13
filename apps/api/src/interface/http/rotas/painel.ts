@@ -39,6 +39,7 @@ export function rotinaParaDTO(rotina: Rotina): RotinaDTO {
     nome: rotina.nome,
     frases: [...rotina.frases],
     acoes: rotina.acoes.map((acao) => ({ ...acao })),
+    capacidades: rotina.capacidades.map((capacidade) => ({ ...capacidade })),
     ...(rotina.resposta === undefined ? {} : { resposta: rotina.resposta }),
   }
 }
