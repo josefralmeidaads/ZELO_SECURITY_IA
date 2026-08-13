@@ -20,6 +20,7 @@ test('alvo permitido vira ordem de abrir', () => {
     { nome: 'abrir_programa', alvo: 'Spotify' },
     PERMITIDOS,
     SERVICOS_CONHECIDOS,
+    'abra o Spotify',
   )
 
   assert.equal(intencao?.tipo, 'abrir_programa')
@@ -31,6 +32,7 @@ test('alvo fora da lista vira recusa, e nunca execução', () => {
     { nome: 'abrir_programa', alvo: 'formatador de disco' },
     PERMITIDOS,
     SERVICOS_CONHECIDOS,
+    'abra o formatador de disco',
   )
 
   assert.equal(intencao?.tipo, 'resposta_de_erro')
@@ -47,9 +49,68 @@ test('a recusa ensina a saída: mandar aprender', () => {
     { nome: 'abrir_programa', alvo: 'Photoshop' },
     PERMITIDOS,
     SERVICOS_CONHECIDOS,
+    'abra o Photoshop',
   )
 
   assert.match((intencao as { mensagem: string }).mensagem, /aprenda a abrir/i)
+})
+
+test('o modelo corrige o que o reconhecimento de fala estragou', () => {
+  /*
+   * O defeito que trouxe a lista de programas para o prompt.
+   *
+   * "fechar ou insominar" é o Whisper ouvindo "fechar o Insomnia". Sem a
+   * lista, o classificador não via pedido nenhum ali: virava conversa, e o
+   * modelo respondeu que o programa estava "aberto e funcionando normalmente,
+   * mas não sei desligá-lo" — com a janela na tela e nada tendo sido feito.
+   *
+   * O nome volta escrito certo, e é aqui que ele precisa ser aceito: três
+   * edições separam "insominar" de "insomnia", longe demais para a tolerância
+   * de uma letra das regras.
+   */
+  const intencao = intencaoDaChamada(
+    { nome: 'fechar_programa', alvo: 'Insomnia' },
+    [aplicativo('Insomnia')],
+    SERVICOS_CONHECIDOS,
+    'fechar ou insominar.',
+  )
+
+  assert.equal(intencao?.tipo, 'abrir_programa')
+  assert.equal((intencao as { acao: string }).acao, 'fechar')
+})
+
+test('o modelo não troca um programa por outro que a fala não tem', () => {
+  /*
+   * O preço da lista, e o que o paga.
+   *
+   * Com os programas conhecidos à vista, o modelo tende a encaixar à força: um
+   * "abrir ou ir soar-me" — fala destroçada, confiança de 0,2 — voltou como
+   * "Bloco de Notas" na medição. Abriria um programa que ninguém pediu.
+   *
+   * Corrigir a transcrição, pode; trocar por outro programa, não.
+   */
+  const intencao = intencaoDaChamada(
+    { nome: 'abrir_programa', alvo: 'bloco de notas' },
+    PERMITIDOS,
+    SERVICOS_CONHECIDOS,
+    'Abrir ou ir soar-me.',
+  )
+
+  assert.equal(intencao?.tipo, 'resposta_de_erro')
+  assert.equal((intencao as { codigo: string }).codigo, 'programa_incerto')
+})
+
+test('um apelido curto na fala basta para o nome completo', () => {
+  // Quem diz "fecha o docker" não diz "Docker Desktop". Uma palavra que ecoe
+  // já serve — exigir o nome inteiro recusaria o pedido mais comum.
+  const intencao = intencaoDaChamada(
+    { nome: 'fechar_programa', alvo: 'Docker Desktop' },
+    [aplicativo('Docker Desktop')],
+    SERVICOS_CONHECIDOS,
+    'fechar o docker',
+  )
+
+  assert.equal(intencao?.tipo, 'abrir_programa')
 })
 
 test('o modelo pode pedir a pergunta de desligar, nunca a confirmação', () => {
@@ -67,6 +128,7 @@ test('o modelo pode pedir a pergunta de desligar, nunca a confirmação', () => 
     { nome: 'desligar_computador' },
     PERMITIDOS,
     SERVICOS_CONHECIDOS,
+    'desligo o computador',
   )
 
   assert.equal(intencao?.tipo, 'desligar')
@@ -80,6 +142,7 @@ test('serviço web desconhecido não vira busca', () => {
     { nome: 'buscar_na_web', servico: 'siteQualquer', termo: 'algo' },
     PERMITIDOS,
     SERVICOS_CONHECIDOS,
+    'procure algo no siteQualquer',
   )
 
   assert.equal(intencao, undefined)
@@ -90,6 +153,7 @@ test('serviço conhecido vira busca com o termo', () => {
     { nome: 'buscar_na_web', servico: 'youtube', termo: 'grande é o senhor' },
     PERMITIDOS,
     SERVICOS_CONHECIDOS,
+    'toca no youtube grande é o senhor',
   )
 
   assert.equal(intencao?.tipo, 'buscar_na_web')
@@ -103,6 +167,7 @@ test('alvo vazio não vira ação nenhuma', () => {
       { nome: 'abrir_programa', alvo: '   ' },
       PERMITIDOS,
       SERVICOS_CONHECIDOS,
+      'abra o',
     ),
     undefined,
   )
@@ -113,6 +178,7 @@ test('aprender programa não exige lista — é o que faz a lista crescer', () =
     { nome: 'aprender_programa', alvo: 'Photoshop' },
     [],
     SERVICOS_CONHECIDOS,
+    'aprenda a abrir o Photoshop',
   )
 
   assert.equal(intencao?.tipo, 'aprender_programa')
@@ -125,6 +191,7 @@ test('lista vazia recusa igual, e ensina a saída do mesmo jeito', () => {
     { nome: 'abrir_programa', alvo: 'Spotify' },
     [],
     SERVICOS_CONHECIDOS,
+    'abra o Spotify',
   )
 
   assert.equal(intencao?.tipo, 'resposta_de_erro')

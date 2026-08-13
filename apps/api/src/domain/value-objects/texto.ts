@@ -154,3 +154,36 @@ export function contemExpressaoParecida(
   }
   return false
 }
+
+/**
+ * O nome **aparece na fala**, ainda que o reconhecimento o tenha estragado?
+ *
+ * Mais frouxo que `contemExpressaoParecida` de propósito, e por um uso
+ * diferente: lá se procura o nome inteiro numa frase qualquer, e uma letra de
+ * tolerância é o certo. Aqui já se sabe qual nome se procura — o que falta é
+ * confirmar que o usuário chegou a dizer alguma coisa parecida com ele.
+ *
+ * "insominar" e "insomnia" são a mesma palavra falada, e estão a três edições
+ * de distância: o Whisper trocou a ordem de duas letras e colou um "r". Exigir
+ * a distância curta aí é exigir do STT uma precisão que ele não tem. Quatro
+ * letras iniciais em comum bastam, e **uma palavra que ecoe já serve** — quem
+ * diz "fecha o docker" não diz "Docker Desktop".
+ *
+ * O que isto recusa é o outro extremo: "ir soar-me" não ecoa "bloco de notas"
+ * por prefixo nenhum, e é justamente o caso que precisa ser recusado.
+ */
+export function ecoaNaFala(fala: string, expressao: string): boolean {
+  const ditas = palavras(fala)
+  // Abaixo de quatro letras não há prefixo que signifique alguma coisa: aí
+  // vale a comparação estrita, que é a de sempre.
+  const alvos = palavras(expressao).filter((palavra) => palavra.length >= 4)
+  if (alvos.length === 0) return contemExpressaoParecida(fala, expressao)
+
+  return alvos.some((esperada) =>
+    ditas.some(
+      (dita) =>
+        pareceA(dita, esperada) ||
+        (dita.length >= 4 && dita.slice(0, 4) === esperada.slice(0, 4)),
+    ),
+  )
+}

@@ -225,13 +225,33 @@ export class ProcessarEnunciado {
     if (this.deps.interpretador === undefined) return porRegra
     if (!parecePedido(enunciado.texto)) return porRegra
 
-    const chamada = await this.deps.interpretador.interpretar(enunciado.texto)
+    /*
+     * Os nomes conhecidos vão junto, e é o que faz o passe entender fala
+     * estragada: "fechar ou insominar" só vira Insomnia quando o modelo sabe
+     * que existe um Insomnia. Sem isso, a frase caía em conversa e a resposta
+     * era inventada — o programa continuou aberto, e o agente disse que não
+     * sabia fechá-lo.
+     *
+     * Vão os **nomes falados**, sem repetir: a lista chega com uma entrada por
+     * apelido, e mandar "Insomnia, insônia, Docker Desktop, docker" seria
+     * gastar prompt para dizer a mesma coisa duas vezes.
+     */
+    const conhecidos = [...new Set(aplicativos.map((app) => app.nome))]
+
+    const chamada = await this.deps.interpretador.interpretar(
+      enunciado.texto,
+      conhecidos,
+    )
     if (chamada === undefined) return porRegra
 
     // O modelo escolheu o que **tentar**; quem decide o que acontece é o
-    // domínio, contra as mesmas listas de permissão. Não deu para converter?
+    // domínio, contra as mesmas listas de permissão — e contra a fala, que é
+    // quem diz se o nome escolhido foi mesmo pedido. Não deu para converter?
     // Conversa, como antes.
-    return intencaoDaChamada(chamada, aplicativos, servicos) ?? porRegra
+    return (
+      intencaoDaChamada(chamada, aplicativos, servicos, enunciado.texto) ??
+      porRegra
+    )
   }
 
   async executar(sessaoId: string, enunciado: Enunciado): Promise<Desfecho> {

@@ -38,12 +38,44 @@ const RespostaSchema = z.object({
  * descrever num lugar e validar noutro faria as duas divergirem, e o sintoma
  * seria o modelo pedindo algo que o domínio recusa em silêncio.
  */
-function instrucoes(): string {
+function instrucoes(conhecidos: readonly string[]): string {
   const linhas = CATALOGO_DE_CAPACIDADES.map(
     (capacidade) =>
       `- ${capacidade.descricao}\n  Formato: ${capacidade.parametros}\n` +
       `  Exemplo de pedido: "${capacidade.exemplo}"`,
   ).join('\n')
+
+  /*
+   * O vocabulário, que é a metade que faltava.
+   *
+   * Sem esta lista, "fechar ou insominar" — Insomnia, saindo destroçado do
+   * Whisper — foi classificado como pedido nenhum, virou conversa, e o modelo
+   * respondeu que o programa "está aberto e funcionando normalmente, mas não
+   * sei desligá-lo". Com ela, o mesmo áudio vira `fechar_programa` com o alvo
+   * escrito certo, em 360ms. A frase com ponto final e a sem ponto passaram a
+   * dar o mesmo resultado, o que antes não acontecia.
+   *
+   * É vocabulário, não permissão: D31 diz que capacidade é código e vocabulário
+   * se aprende, e a lista de programas é exatamente o lado que se aprende. A
+   * permissão continua sendo conferida no domínio, contra a lista de D20.
+   *
+   * A última linha é a que impede o efeito colateral medido: com a lista à
+   * vista, o modelo tende a **encaixar à força** qualquer pedido no nome mais
+   * próximo — "abra o Photoshop" voltou como "Docker Desktop" até a instrução
+   * existir.
+   */
+  const vocabulario =
+    conhecidos.length === 0
+      ? []
+      : [
+          '',
+          `Programas conhecidos: ${conhecidos.join(', ')}.`,
+          'O pedido vem de reconhecimento de fala e pode estar mal transcrito.',
+          'Se o programa pedido for um da lista, copie o nome exatamente como',
+          'está escrito nela.',
+          'Se não for nenhum da lista, copie o nome como o usuário falou.',
+          'NUNCA troque um programa que não está na lista por um que está.',
+        ]
 
   return [
     'Você classifica pedidos em português para um assistente doméstico.',
@@ -51,6 +83,7 @@ function instrucoes(): string {
     '',
     'As ações possíveis são exatamente estas:',
     linhas,
+    ...vocabulario,
     '',
     // O escape mais importante do prompt. Sem ele o modelo força um encaixe
     // em qualquer frase, porque foi isso que a instrução pediu — e conversa
@@ -87,7 +120,10 @@ export class InterpretadorOllama implements InterpretadorDeCapacidades {
     this.buscar = opcoes.buscar ?? fetch
   }
 
-  async interpretar(texto: string): Promise<ChamadaDeCapacidade | undefined> {
+  async interpretar(
+    texto: string,
+    conhecidos: readonly string[] = [],
+  ): Promise<ChamadaDeCapacidade | undefined> {
     if (texto.trim() === '') return undefined
 
     try {
@@ -103,7 +139,7 @@ export class InterpretadorOllama implements InterpretadorDeCapacidades {
           format: 'json',
           keep_alive: '30m',
           messages: [
-            { role: 'system', content: instrucoes() },
+            { role: 'system', content: instrucoes(conhecidos) },
             { role: 'user', content: texto },
           ],
           options: {

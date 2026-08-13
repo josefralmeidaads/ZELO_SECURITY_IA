@@ -32,6 +32,26 @@ export class LocalizadorNoMenuIniciar implements LocalizadorDePrograma {
     const alvo = normalizar(nome)
     if (alvo === '') return []
 
+    /*
+     * Os embutidos vêm antes da busca, e sozinhos.
+     *
+     * Não é atalho de conveniência: é o único jeito de acertar. O atalho "File
+     * Explorer" do menu iniciar aponta para um lugar do shell, não para um
+     * `.exe`, então ele é descartado na leitura — e o que sobrava com o nome
+     * mais parecido era o **Internet Explorer**. Foi o que aconteceu de
+     * verdade: "aprenda a abrir o explorador de arquivos" guardou
+     * `iexplore.exe`, e o pedido seguinte abriu o Edge.
+     *
+     * Sozinhos porque aqui não há o que desambiguar. Devolver a lista com os
+     * concorrentes reabriria a porta pela qual o erro entrou.
+     */
+    const embutido = EMBUTIDOS.find((programa) =>
+      programa.chamados.some((chamado) => chamado === alvo),
+    )
+    if (embutido !== undefined) {
+      return [{ nome: embutido.nome, executavel: embutido.executavel }]
+    }
+
     const instalados = await this.#instalados()
     // O usuário fala português; o Windows instala em inglês. Sem isto,
     // "aprenda a abrir a calculadora" não acha o `Calculator` que está ali.
@@ -119,6 +139,38 @@ export class LocalizadorNoMenuIniciar implements LocalizadorDePrograma {
 }
 
 /**
+ * O que o menu iniciar não sabe dizer, e a lista precisa saber.
+ *
+ * O Explorador de Arquivos é peça do Windows, e o atalho dele não guarda um
+ * executável — guarda um lugar do shell. As três fontes de `lerAtalhos` leem
+ * caminho de `.exe`, então ele simplesmente não aparece em nenhuma delas.
+ *
+ * Curta pelo mesmo motivo da tabela de nomes em inglês: cresce quando um pedido
+ * real falhar, e não por antecipação.
+ *
+ * `explorer.exe` fecha por um caminho próprio no controlador — janela de pasta,
+ * nunca o processo, que é a área de trabalho inteira.
+ */
+const EMBUTIDOS: readonly {
+  readonly nome: string
+  readonly executavel: string
+  /** Como o usuário chama isto, já normalizado. */
+  readonly chamados: readonly string[]
+}[] = [
+  {
+    nome: 'Explorador de Arquivos',
+    executavel: `${process.env.WINDIR ?? 'C:\\Windows'}\\explorer.exe`,
+    chamados: [
+      'explorador de arquivos',
+      'explorador',
+      'gerenciador de arquivos',
+      'file explorer',
+      'windows explorer',
+    ],
+  },
+]
+
+/**
  * O nome em inglês do que o usuário pede em português.
  *
  * Não é tradução — é a lista curta do que **este Windows** chama de outro
@@ -136,7 +188,9 @@ const EM_INGLES: Readonly<Record<string, readonly string[]>> = {
   configuracoes: ['settings'],
   fotos: ['photos'],
   camera: ['camera'],
-  'explorador de arquivos': ['explorer'],
+  // "explorador de arquivos" não entra aqui: o apelido `explorer` casava com o
+  // **Internet Explorer**, que é o que ele tinha de mais parecido no disco.
+  // Quem responde por ele agora é `EMBUTIDOS`.
   'gravador de som': ['soundrecorder', 'sound recorder'],
   relogio: ['clock', 'alarms'],
   mapas: ['maps'],

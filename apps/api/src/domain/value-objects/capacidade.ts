@@ -1,7 +1,7 @@
 import type { Aplicativo } from './aplicativo.js'
 import type { Intencao } from './intencao.js'
 import type { ServicoWeb } from '../ports/navegador.js'
-import { contemExpressaoParecida, normalizar } from './texto.js'
+import { contemExpressaoParecida, ecoaNaFala, normalizar } from './texto.js'
 
 /**
  * O que o modelo pode pedir, e nada além disto (D31).
@@ -115,6 +115,8 @@ export function intencaoDaChamada(
   chamada: ChamadaDeCapacidade,
   aplicativos: readonly Aplicativo[],
   servicos: readonly ServicoWeb[],
+  /** O que o usuário falou. É contra isto que o nome escolhido é conferido. */
+  fala: string,
 ): Intencao | undefined {
   if (chamada.nome === 'desligar_computador') {
     /*
@@ -164,6 +166,31 @@ export function intencaoDaChamada(
   const permitido = aplicativos.find((candidato) =>
     contemExpressaoParecida(chamada.alvo, candidato.chave),
   )
+
+  /*
+   * **O nome escolhido precisa ecoar na fala.**
+   *
+   * O modelo recebe a lista de programas conhecidos para conseguir ler
+   * "insominar" como Insomnia — sem ela, esse pedido virava conversa e a
+   * resposta era inventada. O preço medido dessa lista é o modelo **encaixar à
+   * força**: uma frase destroçada pelo Whisper ("abrir ou ir soar-me") voltou
+   * como "Bloco de Notas", que abriria um programa que ninguém pediu.
+   *
+   * Então a normalização é dele, e a conferência é daqui: corrigir a
+   * transcrição, pode; trocar por outro programa, não. É a mesma regra do
+   * arquivo inteiro — o modelo escolhe o que tentar, o domínio decide o que
+   * acontece.
+   *
+   * Recusar aqui devolve **pergunta**, e não conversa: cair no LLM é onde ele
+   * responde que fechou o que continua aberto.
+   */
+  if (permitido !== undefined && !ecoaNaFala(fala, permitido.chave)) {
+    return {
+      tipo: 'resposta_de_erro',
+      codigo: 'programa_incerto',
+      mensagem: 'Não entendi qual programa, senhor. Pode repetir?',
+    }
+  }
 
   /*
    * **É aqui que a fresta de D20 fecha.**

@@ -90,11 +90,17 @@ class ComputadorDeTeste implements ControladorDoComputador {
 /** Registra o que foi perguntado, para provar quando o passe **não** roda. */
 class InterpretadorDeTeste implements InterpretadorDeCapacidades {
   readonly perguntas: string[] = []
+  /** O vocabulário da última pergunta — os programas que o agente conhece. */
+  vocabulario: readonly string[] = []
 
   constructor(private readonly resposta: ChamadaDeCapacidade | undefined) {}
 
-  interpretar(texto: string): Promise<ChamadaDeCapacidade | undefined> {
+  interpretar(
+    texto: string,
+    conhecidos: readonly string[],
+  ): Promise<ChamadaDeCapacidade | undefined> {
     this.perguntas.push(texto)
+    this.vocabulario = conhecidos
     return Promise.resolve(this.resposta)
   }
 }
@@ -233,6 +239,49 @@ test('o segundo passe nunca produz uma confirmação de desligamento', async () 
 
   // "Confirmar" casou na regra, então o modelo nem foi consultado.
   assert.deepEqual(interpretador.perguntas, [])
+})
+
+test('os programas conhecidos vão junto com a pergunta', async () => {
+  /*
+   * O vocabulário é o que faz o passe entender fala estragada.
+   *
+   * Sem a lista, "fechar ou insominar" — o Whisper ouvindo Insomnia — não foi
+   * classificado como pedido nenhum: caiu em conversa, e o modelo respondeu
+   * que o programa estava aberto e que ele não sabia fechá-lo. Com a lista, o
+   * mesmo áudio volta como `fechar_programa` com o nome escrito certo.
+   *
+   * Sem repetir: a lista de permissão traz uma entrada por apelido, e mandar
+   * "Insomnia, insônia" seria gastar prompt dizendo a mesma coisa duas vezes.
+   */
+  const { dizer, interpretador } = montar(undefined, [
+    aplicativo('Insomnia'),
+    aplicativo('Insomnia', 'insônia'),
+    aplicativo('bloco de notas'),
+  ])
+
+  await dizer('fechar ou insominar')
+
+  assert.deepEqual(interpretador.vocabulario, ['Insomnia', 'bloco de notas'])
+})
+
+test('o modelo não troca o programa pedido por outro da lista', async () => {
+  /*
+   * O preço da lista, e o portão que o paga — ponta a ponta.
+   *
+   * Com os programas à vista, o modelo encaixa à força o que não entende: uma
+   * fala destroçada voltou como "Bloco de Notas" na medição, e abriria um
+   * programa que ninguém pediu. O domínio confere o nome contra a fala e
+   * prefere perguntar.
+   */
+  const { dizer, computador } = montar(
+    { nome: 'abrir_programa', alvo: 'bloco de notas' },
+    [aplicativo('bloco de notas')],
+  )
+
+  const desfecho = await dizer('abrir ou ir soar-me')
+
+  assert.match(falado(desfecho), /não entendi qual programa/i)
+  assert.deepEqual(computador.abertos, [])
 })
 
 test('ditando, o segundo passe fica desligado', async () => {

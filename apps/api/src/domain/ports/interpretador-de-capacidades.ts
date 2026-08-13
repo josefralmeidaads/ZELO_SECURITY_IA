@@ -17,5 +17,16 @@ import type { ChamadaDeCapacidade } from '../value-objects/capacidade.js'
  * segundo passe que derruba a primeira resposta seria pior que não existir.
  */
 export interface InterpretadorDeCapacidades {
-  interpretar(texto: string): Promise<ChamadaDeCapacidade | undefined>
+  /**
+   * @param conhecidos Os programas que este agente sabe abrir, pelo nome que
+   * ele fala. Vão ao modelo como **vocabulário**, e não como permissão: sem
+   * eles, "fechar ou insominar" — o Whisper ouvindo Insomnia — não é
+   * classificado como pedido nenhum e vira conversa, onde a resposta é
+   * inventada. Quem confere se o nome escolhido bate com a fala é
+   * `intencaoDaChamada`, no domínio.
+   */
+  interpretar(
+    texto: string,
+    conhecidos: readonly string[],
+  ): Promise<ChamadaDeCapacidade | undefined>
 }

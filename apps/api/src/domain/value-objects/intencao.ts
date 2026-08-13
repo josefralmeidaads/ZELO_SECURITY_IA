@@ -345,6 +345,18 @@ export interface RespostaDeErro {
     /** D20: pediu um programa que não está na lista de permissão. */
     | 'programa_nao_permitido'
     /**
+     * O classificador nomeou um programa que a fala não contém.
+     *
+     * Não é o mesmo que "não permitido": o programa existe e está liberado — o
+     * que falta é a certeza de que foi ele que o usuário pediu. Acontece
+     * quando o Whisper destrói a frase e o modelo, vendo a lista de programas
+     * conhecidos, encaixa o pedido no mais próximo que encontra.
+     *
+     * Perguntar é a resposta certa aí, pelo mesmo motivo do
+     * `PedirDesambiguacao`: agir no alvo errado é o erro que mais irrita.
+     */
+    | 'programa_incerto'
+    /**
      * Começou a ensinar uma rotina e a frase não fechou.
      *
      * Erro, e não conversa: o verbo de ensinar já é intenção declarada. Deixar
