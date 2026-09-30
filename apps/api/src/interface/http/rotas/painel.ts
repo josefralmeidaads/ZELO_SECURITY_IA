@@ -111,6 +111,12 @@ interface SocketDeComandos {
   on(evento: 'close' | 'error', ouvinte: () => void): void
 }
 
+/** O que outras rotas usam daqui: o canal de ordens ao pipeline de voz. */
+export interface RotasDoPainel {
+  /** Devolve a quantos pipelines a ordem chegou. Zero é resposta legítima. */
+  mandarAoPipeline(ordem: Record<string, unknown>): number
+}
+
 export function registrarRotasDoPainel(
   servidor: FastifyInstance,
   {
@@ -128,7 +134,7 @@ export function registrarRotasDoPainel(
     autorizacaoPeloPainel,
     avisoDeEscuta,
   }: DependenciasDoPainel,
-): void {
+): RotasDoPainel {
   /**
    * O inventário de áudio é **estado vivo**, não histórico: vale enquanto o
    * pipeline estiver de pé e ele reporta de novo a cada mudança. Guardar em
@@ -289,7 +295,10 @@ export function registrarRotasDoPainel(
    * WebSocket no processo Python só para receber duas strings. O caminho
    * painel → pipeline não existia; este é o menor que resolve.
    */
-  servidor.get('/audio/escolha', (): EscolhaDeAudio => escolha())
+  // `warn`: a cada 2s, duas linhas de log por consulta afogavam o resto.
+  servidor.get('/audio/escolha', { logLevel: 'warn' }, (): EscolhaDeAudio =>
+    escolha(),
+  )
 
   servidor.post('/audio', (requisicao) => {
     const nova = EscolhaDeAudioSchema.parse(requisicao.body)
@@ -570,6 +579,8 @@ export function registrarRotasDoPainel(
       })
     },
   )
+
+  return { mandarAoPipeline }
 }
 
 /**

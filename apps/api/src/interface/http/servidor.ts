@@ -7,6 +7,7 @@ import { ErroDeDominio } from '@iron/domain-core'
 
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { exigirToken, redigirUrl } from './autenticacao.js'
+import { montarCameraEAvisos } from './camera-e-avisos.js'
 import {
   registrarRotaDeConversa,
   type DependenciasDeConversa,
@@ -134,7 +135,8 @@ export async function criarServidor(
   })
 
   registrarRotaDeConversa(servidor, dependencias)
-  registrarRotasDoPainel(servidor, { ...dependencias, ambiente })
+  const painel = registrarRotasDoPainel(servidor, { ...dependencias, ambiente })
+  montarCameraEAvisos(servidor, ambiente, dependencias.preferencias, painel)
   registrarRotasDeMemoria(servidor, dependencias)
 
   return servidor

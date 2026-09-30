@@ -12,10 +12,18 @@ import {
  * O host acompanha o da barra de endereço em vez de ser fixo: abrir o painel
  * em `localhost:5173` e falar com `127.0.0.1:3333` cruza origens que o
  * navegador considera diferentes.
+ *
+ * `VITE_API_URL` (o túnel do Tailscale) vale só para quem abriu o painel de
+ * fora. Nesta máquina a API está a um loopback de distância: passar pelo túnel
+ * fazia o painel local cair junto com o Tailscale — "orquestrador offline" com
+ * a API no ar.
  */
-export const API =
-  (import.meta.env['VITE_API_URL'] as string | undefined) ??
-  `http://${window.location.hostname}:3333`
+const NESTA_MAQUINA = new Set(['localhost', '127.0.0.1'])
+
+export const API = NESTA_MAQUINA.has(window.location.hostname)
+  ? `http://${window.location.hostname}:3333`
+  : ((import.meta.env['VITE_API_URL'] as string | undefined) ??
+    `http://${window.location.hostname}:3333`)
 
 /**
  * O token, quando a API está exposta na rede (D5).
@@ -35,9 +43,22 @@ const TOKEN = (import.meta.env['VITE_API_TOKEN'] as string | undefined) ?? ''
  * O navegador não deixa definir cabeçalho ao abrir um socket — a URL é o único
  * canal que sobra. A API redige o parâmetro antes de a linha chegar ao log.
  */
-function endereco(): string {
-  const base = `${API.replace(/^http/, 'ws')}/eventos`
+export function enderecoDoSocket(caminho: string): string {
+  const base = `${API.replace(/^http/, 'ws')}${caminho}`
   return TOKEN === '' ? base : `${base}?token=${encodeURIComponent(TOKEN)}`
+}
+
+/**
+ * Endereço HTTP com o token — só para `<img src>`, que não passa por CORS nem
+ * preflight. O resto da conversa com a API continua pelo socket.
+ */
+export function enderecoHttp(caminho: string): string {
+  const base = `${API}${caminho}`
+  return TOKEN === '' ? base : `${base}?token=${encodeURIComponent(TOKEN)}`
+}
+
+function endereco(): string {
+  return enderecoDoSocket('/eventos')
 }
 
 export interface Ligacao {

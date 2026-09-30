@@ -35,8 +35,13 @@ export function AnelOrbital({
   raio?: number
   className?: string
 }): React.JSX.Element {
+  // `z-10`: o Core vem depois no DOM e é um quadrado posicionado maior que o
+  // círculo que se vê. Sem isto, o canto dele cobria o nó que caísse ali — e
+  // com sete nós, o da câmera caiu, e o clique não chegava ao botão.
   return (
-    <div className={cn('pointer-events-none absolute inset-0', className)}>
+    <div
+      className={cn('pointer-events-none absolute inset-0 z-10', className)}
+    >
       {nos.map((no, posicao) => {
         // Começa no topo e distribui. O `-90°` põe o primeiro nó às 12h em vez
         // de às 3h, que é onde o olho procura o começo de um mostrador.

@@ -13,6 +13,9 @@ import base from '@iron/config/eslint/base'
  * congelar o mundo em volta dele.
  */
 export default [
+  // `dados/` guarda o perfil do Chrome da sessão do WhatsApp — JavaScript do
+  // próprio Chrome, que não é código nosso e reprovaria o lint aos milhares.
+  { ignores: ['dados/**', '.wwebjs_cache/**', 'dist/**'] },
   ...base,
   {
     files: ['src/domain/**/*.ts'],

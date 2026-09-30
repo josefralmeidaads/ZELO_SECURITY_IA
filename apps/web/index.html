@@ -6,6 +6,13 @@
     <!-- Sem isto o navegador pede /favicon.ico e leva 404 — ruído no console
          de uma tela cujo propósito é depurar. -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Instalável: no iPhone o push só existe para o painel adicionado à
+         Tela de Início (iOS 16.4+). Ver src/Notificacoes.tsx. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Jarvis" />
+    <meta name="theme-color" content="#0b0507" />
     <title>IRON_MAN_IA — painel</title>
   </head>
   <body>

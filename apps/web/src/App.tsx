@@ -39,12 +39,22 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 
 import { Audio } from './Audio.js'
+import { Camera } from './Camera.js'
+import { FotoDaPassagem } from './FotoDaPassagem.js'
 import { Memoria } from './Memoria.js'
+import { Notificacoes } from './Notificacoes.js'
 import { Rotinas } from './Rotinas.js'
 import { usePainel } from './use-painel.js'
 
 type NomeDeCamada =
-  'historico' | 'diagnostico' | 'latencia' | 'audio' | 'frases' | 'memoria'
+  | 'historico'
+  | 'diagnostico'
+  | 'latencia'
+  | 'audio'
+  | 'frases'
+  | 'memoria'
+  | 'camera'
+  | 'avisos'
 
 const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
   [
@@ -54,6 +64,8 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'audio', rotulo: 'áudio', atalho: '4' },
     { id: 'frases', rotulo: 'frases', atalho: '5' },
     { id: 'memoria', rotulo: 'memória', atalho: '6' },
+    { id: 'camera', rotulo: 'câmera', atalho: '7' },
+    { id: 'avisos', rotulo: 'avisos', atalho: '8' },
   ]
 
 const CHAVE_DA_MOLDURA = 'iron:moldura'
@@ -114,6 +126,34 @@ export function App(): React.JSX.Element {
   }, [])
 
   /**
+   * `?foto=<id>` — o push da câmera foi tocado. Lido uma vez, na abertura: é
+   * o service worker que navega para cá com o id da passagem.
+   */
+  const [foto, setFoto] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get('foto') ?? undefined,
+  )
+  const fecharFoto = useCallback(() => {
+    setFoto(undefined)
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [])
+
+  // Push tocado com o painel já aberto: o service worker avisa em vez de
+  // recarregar a página (ver public/sw.js).
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const aoAvisar = (evento: MessageEvent<unknown>): void => {
+      const dado = evento.data as { tipo?: unknown; id?: unknown } | null
+      if (dado?.tipo === 'abrir-foto' && typeof dado.id === 'string') {
+        setFoto(dado.id)
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', aoAvisar)
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', aoAvisar)
+    }
+  }, [])
+
+  /**
    * Qual camada está aberta: **o pedido mais recente ganha**.
    *
    * Derivado no render, e não sincronizado por efeito. Escrever estado dentro
@@ -165,7 +205,7 @@ export function App(): React.JSX.Element {
     [abrirCamada],
   )
 
-  // Atalhos `1` a `6`. Ignorados enquanto se digita, senão escrever "1" numa
+  // Atalhos `1` a `8`. Ignorados enquanto se digita, senão escrever "1" numa
   // frase abriria o histórico no meio da palavra.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent): void => {
@@ -418,6 +458,39 @@ export function App(): React.JSX.Element {
           aoCriar={painel.criarRotina}
           aoEsquecer={painel.esquecerRotina}
         />
+      </Camada>
+
+      <Camada
+        aberta={camada === 'camera'}
+        titulo="Câmera da entrada"
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="tela"
+      >
+        {/* Só montada aberta: a camada fechada continua no DOM, e a câmera
+            transmitindo escondida gastaria GPU e rede para ninguém. */}
+        {camada === 'camera' && <Camera />}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'avisos'}
+        titulo="Avisos da câmera"
+        descricao="Push e WhatsApp a cada pessoa que passar pela entrada: na chegada, com a foto, e na saída, com o tempo que ficou."
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="media"
+      >
+        {camada === 'avisos' && <Notificacoes />}
+      </Camada>
+
+      {/* A foto de uma passagem: é onde o push abre quando é tocado. */}
+      <Camada
+        aberta={foto !== undefined}
+        titulo="Pessoa na câmera da entrada"
+        aoFechar={fecharFoto}
+        largura="tela"
+      >
+        {foto !== undefined && <FotoDaPassagem key={foto} id={foto} />}
       </Camada>
 
       <Camada

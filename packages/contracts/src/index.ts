@@ -515,6 +515,8 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('identidade'), id: z.string() }),
   /** "Abra o histórico" — o domínio resolveu, o painel obedece. */
   z.object({ tipo: z.literal('abrir'), painel: z.string() }),
+  /** "Feche a câmera" — a camada aberta sai. */
+  z.object({ tipo: z.literal('fechar'), painel: z.string() }),
   /** "Esconda a interface" — a moldura de instrumentos sai ou volta. */
   z.object({ tipo: z.literal('interface'), mostrar: z.boolean() }),
   /**
@@ -651,3 +653,105 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
 export type ComandoDoPainel = z.infer<typeof ComandoDoPainelSchema>
 
 export type EventoDoPainel = z.infer<typeof EventoDoPainelSchema>
+
+// --- Notificações da câmera (push e WhatsApp) ------------------------------
+
+/**
+ * O celular do Jose no formato E.164 brasileiro: +55, DDD e os nove dígitos
+ * (sempre com o 9 do celular). Mesma regra do imw-guiricema.
+ */
+export const CelularBrasileiroSchema = z
+  .string()
+  .regex(/^\+55\d{2}9\d{8}$/, 'celular no formato +55 DDD 9XXXX-XXXX')
+
+export const EstadoDoWhatsAppSchema = z.enum([
+  'desconectado',
+  'iniciando',
+  'aguardando_qr',
+  'conectado',
+  'falhou',
+])
+
+/**
+ * Tudo o que a camada de notificações mostra. Empurrado inteiro a cada
+ * mudança — é pouco, e mandar o todo evita dois lados discordando do estado.
+ */
+export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
+  z.object({
+    tipo: z.literal('estado'),
+    push: z.object({
+      /** A chave VAPID que o `PushManager` do navegador precisa para assinar. */
+      chavePublica: z.string(),
+      aparelhos: z.array(
+        z.object({ endpoint: z.string(), nome: z.string(), em: z.string() }),
+      ),
+    }),
+    whatsapp: z.object({
+      estado: EstadoDoWhatsAppSchema,
+      /** O texto do QR — o painel desenha. `null` fora de `aguardando_qr`. */
+      qr: z.string().nullable(),
+      erro: z.string().nullable(),
+      numero: z.string(),
+    }),
+    /** Câmera e YOLO rodando mesmo com o painel fechado. */
+    vigilancia: z.boolean(),
+    /** Quem o dono já nomeou, e com quantas fotos do rosto cada um. */
+    conhecidos: z.array(z.object({ nome: z.string(), fotos: z.number() })),
+  }),
+  /** Uma passagem pela câmera — o que a tela da foto mostra. */
+  z.object({
+    tipo: z.literal('passagem'),
+    id: z.string(),
+    em: z.string(),
+    confianca: z.number(),
+    temRosto: z.boolean(),
+    /** Havia rosto de frente — dá para nomear e reconhecer depois. */
+    reconhecivel: z.boolean(),
+    reconhecida: z
+      .object({ nome: z.string(), semelhanca: z.number() })
+      .nullable(),
+    /** A resposta do dono: nome, `null` para anônima, ausente se não respondeu. */
+    nome: z.string().nullable().optional(),
+  }),
+  /** A resposta de um "testar": o que chegou e o que falhou, por canal. */
+  z.object({
+    tipo: z.literal('resultado'),
+    mensagem: z.string(),
+    ok: z.boolean(),
+  }),
+])
+
+export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
+  z.object({
+    tipo: z.literal('push.vincular'),
+    /** O `PushSubscription.toJSON()` do navegador. */
+    assinatura: z.object({
+      endpoint: z.url(),
+      keys: z.object({ p256dh: z.string(), auth: z.string() }),
+    }),
+    /** A origem do painel como este aparelho a vê (o endereço do Tailscale). */
+    origem: z.string(),
+    nome: z.string().max(60),
+  }),
+  z.object({ tipo: z.literal('push.desvincular'), endpoint: z.string() }),
+  z.object({ tipo: z.literal('whatsapp.conectar') }),
+  z.object({ tipo: z.literal('whatsapp.desconectar') }),
+  z.object({
+    tipo: z.literal('whatsapp.numero'),
+    numero: CelularBrasileiroSchema,
+  }),
+  z.object({ tipo: z.literal('vigilancia'), ligada: z.boolean() }),
+  z.object({ tipo: z.literal('testar') }),
+  z.object({ tipo: z.literal('passagem.ler'), id: z.string() }),
+  z.object({
+    tipo: z.literal('passagem.nomear'),
+    id: z.string(),
+    /** `null` = deixar anônima. */
+    nome: z.string().trim().min(1).max(40).nullable(),
+  }),
+  /** Esquecer alguém de verdade: nome e todas as fotos do rosto. */
+  z.object({ tipo: z.literal('rosto.esquecer'), nome: z.string() }),
+])
+
+export type EventoDeNotificacao = z.infer<typeof EventoDeNotificacaoSchema>
+export type PedidoDeNotificacao = z.infer<typeof PedidoDeNotificacaoSchema>

@@ -436,6 +436,34 @@ test('"mostre o áudio" abre a camada de áudio', async () => {
   assert.match(desfecho.tipo === 'responder' ? desfecho.texto : '', /áudio/)
 })
 
+test('"abre a câmera da entrada" abre a camada da câmera', async () => {
+  const desfecho = await processar('abre a câmera da entrada')
+
+  assert.equal(desfecho.interacao.intencao?.tipo, 'abrir_painel')
+  assert.deepEqual(desfecho.interacao.intencao, {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+  })
+  assert.match(
+    desfecho.tipo === 'responder' ? desfecho.texto : '',
+    /Abrindo a câmera da entrada, senhor/,
+  )
+})
+
+test('"feche a câmera" fecha — o nome curto não pode virar pedido de abrir', async () => {
+  const desfecho = await processar('feche a câmera')
+
+  assert.deepEqual(desfecho.interacao.intencao, {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+    fechar: true,
+  })
+  assert.match(
+    desfecho.tipo === 'responder' ? desfecho.texto : '',
+    /Fechando a câmera da entrada, senhor/,
+  )
+})
+
 test('"abra o painel" sem nome cai no histórico', async () => {
   // Quem diz só "abra o painel" quer ver o que aconteceu, não a configuração.
   const desfecho = await processar('abra o painel')

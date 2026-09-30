@@ -50,6 +50,15 @@ build/
 .eslintcache
 coverage/
 
+# Pesos do YOLO da câmera: 20MB de binário, e vêm do SAFE_HOUSE ou do download
+# da Ultralytics. Ver integrations/camera/transmissao.py.
+integrations/camera/modelos/
+*.pt
+
+# Cache do WhatsApp Web que o whatsapp-web.js baixa (HTML da versão).
+.wwebjs_cache/
+.wwebjs_auth/
+
 # === Python (voice/) ===
 __pycache__/
 *.py[cod]

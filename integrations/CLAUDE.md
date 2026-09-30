@@ -55,3 +55,41 @@ Se dois dispositivos tiverem nomes parecidos, o `ResolvedorDeIntencao` vai cair 
 ## Conviver com a Alexa
 
 Não é necessário remover a Alexa. Ambas podem controlar os mesmos dispositivos via Tuya. Só tenha em mente que o estado pode mudar por fora — mais um motivo para o cache ter TTL curto e o sistema nunca assumir que conhece o estado atual.
+
+---
+
+## Câmera da Entrada (`camera/`)
+
+A câmera Yoosee do SAFE_HOUSE, ao vivo no painel, com **pessoa** marcada pelo
+YOLO e o aviso falado "Senhor, pessoa identificada passando na câmera." Só isso:
+sem coletor, histórico de eventos, segunda opinião ou treino.
+
+```
+DLL Yoosee ─► NVDEC (hevc_cuvid) ─► NVENC (h264_nvenc) ─► WS /fluxo ─► API /camera ─► WebCodecs
+                     └─► YOLO yolo26s, só classe pessoa, BoT-SORT
+```
+
+- **Hardware nas duas pontas, e no navegador também.** Encode no próprio
+  processo, pelo PyAV; o navegador decodifica H.264 cru com `VideoDecoder`.
+- **Parada enquanto ninguém assiste.** A sessão, o YOLO e a VRAM só existem com
+  a camada aberta; 20s depois de fechar, a GPU volta ao Ollama.
+- **Nunca junto com o SAFE_HOUSE ou o Yoosee.exe**: duas sessões para o mesmo
+  aparelho colidem.
+- Python do sistema (`py -V:3.12`), não o `voice/.venv`: é ele que tem o torch
+  cu128. Os pesos ficam em `camera/modelos/` (fora do Git).
+- O protocolo da DLL foi portado do SAFE_HOUSE com as regras que custaram caro
+  lá (três formatos de registro, VPS antes de tudo, trava do canal). Releia o
+  `MASTER_PLAN.md` de lá antes de mexer em `sessao_yoosee.py`.
+
+### PTZ, som e avisos (2026-09-30)
+
+- **PTZ nativo**, o mesmo quadro de 43 bytes que o Yoosee.exe manda pelo canal
+  do vídeo (`enquadrar_user_data`). Um passo por pedido, com 80ms de intervalo
+  mínimo; o painel pede a cada 200ms enquanto a tecla está presa.
+- **Som**: o AAC ADTS da câmera vai cru ao navegador (bit 1 das flags) e é
+  decodificado lá pelo `AudioDecoder`. Nasce mudo — o navegador exige gesto.
+- **Chegada e saída**: `VigiaDePessoa` declara a saída depois de 10s sem
+  ninguém; a duração vai da primeira à última vez visto. A chegada leva **uma**
+  foto JPEG com as caixas desenhadas.
+- Os avisos (voz, Web Push, WhatsApp) são da API: `AvisarPassagemNaCamera` e
+  `apps/api/src/infrastructure/notificacao/`.

@@ -17,11 +17,14 @@
     "@iron/contracts": "workspace:*",
     "@iron/domain-core": "workspace:*",
     "fastify": "^5.11.2",
+    "web-push": "^3.6.7",
+    "whatsapp-web.js": "^1.34.7",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@iron/config": "workspace:*",
     "@types/node": "^22.13.0",
+    "@types/web-push": "^3.6.4",
     "eslint": "^10.8.0",
     "tsx": "^4.23.9",
     "typescript": "~6.0.3"

@@ -872,6 +872,13 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # aqui viraria o agente respondendo perguntas de dois minutos atrás.
     voz_remota: queue.Queue[tuple[str, np.ndarray]] = queue.Queue(maxsize=1)
 
+    # Frases que a API manda dizer sem ninguém ter perguntado — o aviso da
+    # câmera. Esperam o laço do microfone pelo mesmo motivo da fala remota:
+    # quem é dono do alto-falante é ele, e falar por cima de uma resposta em
+    # andamento embaralharia as duas. Tamanho 2: aviso atrasado demais já não
+    # é aviso.
+    avisos: queue.Queue[str] = queue.Queue(maxsize=2)
+
     # Um estado por satélite (fase 9).
     #
     # Tudo abaixo é tocado **só** pela thread que recebe os comandos. O que
@@ -1057,6 +1064,15 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             print(f"{CINZA}ditado: escutando {estado}{FIM}")
             return
 
+        if tipo == "falar":
+            texto = str(ordem.get("texto", "")).strip()
+            if texto:
+                try:
+                    avisos.put_nowait(texto)
+                except queue.Full:
+                    print(f"{AMBAR}aviso descartado (fila cheia): {texto}{FIM}")
+            return
+
         if tipo == "calar":
             falante = em_uso["falante"]
             if falante is None:
@@ -1207,6 +1223,18 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     # celular, e o microfone da máquina não ouviu eco nenhum.
                     # Jogar fora o acumulado engoliria um "hey jarvis" dito
                     # nesta sala enquanto o telefone respondia.
+                    continue
+
+                try:
+                    aviso = avisos.get_nowait()
+                except queue.Empty:
+                    pass
+                else:
+                    print(f"{AMBAR}● AVISO{FIM}  {aviso}")
+                    _falar(falante, sintetizador, aviso)
+                    # A própria fala volta pela caixa: sem descartar, o "senhor"
+                    # do aviso chegaria ao detector de wake word.
+                    microfone.descartar_acumulado()
                     continue
 
                 ativacao = detector.alimentar(quadro)

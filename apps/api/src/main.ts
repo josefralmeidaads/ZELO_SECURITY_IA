@@ -2,6 +2,9 @@
  * Composition root. É o único lugar onde implementações concretas são
  * escolhidas e injetadas — apps/api/CLAUDE.md, "Inegociáveis".
  */
+import { appendFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+
 import { AutorizarCompartilhamento } from './application/use-cases/autorizar-compartilhamento.js'
 import { Conversar } from './application/use-cases/conversar.js'
 import {
@@ -197,6 +200,23 @@ async function principal(): Promise<void> {
     novoId,
     autorizacaoPeloPainel,
     avisoDeEscuta,
+  })
+
+  // Uma lib de terceiro (whatsapp-web.js, puppeteer) rejeitando uma promessa
+  // que ninguém aguarda derrubava a API inteira — e com ela a voz, a casa e o
+  // painel. Visto em 2026-09-30, no envio de foto pelo WhatsApp. Registra em
+  // `dados/erros.log` (o terminal do `pnpm dev` rola e o motivo se perde) e
+  // segue.
+  const registroDeErros = join(
+    dirname(resolve(ambiente.BANCO_CAMINHO)),
+    'erros.log',
+  )
+  process.on('unhandledRejection', (erro: unknown) => {
+    servidor.log.error({ erro }, 'promessa rejeitada sem tratamento')
+    appendFileSync(
+      registroDeErros,
+      `${new Date().toISOString()} unhandledRejection ${erro instanceof Error ? (erro.stack ?? erro.message) : String(erro)}\n`,
+    )
   })
 
   await servidor.listen({ host: ambiente.API_HOST, port: ambiente.API_PORT })

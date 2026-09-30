@@ -1,0 +1,116 @@
+import type { FastifyInstance } from 'fastify'
+
+import type {
+  ArquivoDePassagens,
+  QualFoto,
+} from '../../../infrastructure/camera/arquivo-de-passagens.js'
+import {
+  DIRECOES,
+  type Direcao,
+  type Espectador,
+  type PonteDaCamera,
+} from '../../../infrastructure/camera/ponte-da-camera.js'
+
+/** O lado do navegador. `bufferedAmount` é o que diz se ele está ficando para trás. */
+interface SocketDaCamera {
+  send(dados: string | Uint8Array): void
+  readonly bufferedAmount: number
+  on(evento: 'message', ouvinte: (dados: unknown) => void): void
+  on(evento: 'close' | 'error', ouvinte: () => void): void
+}
+
+/**
+ * Quanto pode acumular no socket de um espectador antes de ele pular quadros.
+ *
+ * Um quadro-chave de 1080p tem ~170KB; 2MB é mais de um segundo de vídeo
+ * parado na fila. Passou disso, esperar só o atrasaria mais: melhor descartar
+ * e recomeçar do próximo IDR — ao vivo, ver menos quadros agora é melhor que
+ * ver todos tarde.
+ */
+const LIMITE_DE_ATRASO = 2_000_000
+
+/**
+ * `/camera` — o vídeo da Entrada para o painel, com as pessoas marcadas, o som
+ * e o controle de PTZ no sentido contrário.
+ *
+ * Passa pela API, e não direto do navegador para a ponte, pelo mesmo motivo do
+ * resto do painel: um socket só com a API, o token de D5 cobrado num lugar, e
+ * o celular pelo Tailscale funcionando sem abrir outra porta.
+ */
+export function registrarRotaDaCamera(
+  servidor: FastifyInstance,
+  camera: PonteDaCamera,
+  passagens: ArquivoDePassagens,
+): void {
+  servidor.get('/camera', { websocket: true }, (socket: SocketDaCamera) => {
+    const espectador: Espectador = {
+      video: (quadro) => {
+        if (socket.bufferedAmount > LIMITE_DE_ATRASO) {
+          camera.pedirQuadroChave(espectador)
+          return
+        }
+        socket.send(quadro)
+      },
+      audio: (quadro) => {
+        // Som atrasado é pior que som faltando: pula, e o próximo toca.
+        if (socket.bufferedAmount <= LIMITE_DE_ATRASO) socket.send(quadro)
+      },
+      evento: (texto) => {
+        socket.send(texto)
+      },
+    }
+    const sair = camera.assistir(espectador)
+
+    socket.on('message', (dados: unknown) => {
+      try {
+        const pedido = JSON.parse(String(dados)) as {
+          tipo?: unknown
+          direcao?: unknown
+        }
+        if (pedido.tipo === 'quadro-chave') camera.pedirQuadroChave(espectador)
+        if (
+          pedido.tipo === 'ptz' &&
+          typeof pedido.direcao === 'string' &&
+          DIRECOES.has(pedido.direcao)
+        ) {
+          camera.mover(pedido.direcao as Direcao)
+        }
+      } catch {
+        // Quadro malformado não derruba quem está assistindo.
+      }
+    })
+
+    let saiu = false
+    const encerrar = (): void => {
+      if (saiu) return
+      saiu = true
+      sair()
+    }
+    socket.on('close', encerrar)
+    socket.on('error', encerrar)
+  })
+
+  /**
+   * As fotos de uma passagem — o que o push abre quando é tocado.
+   *
+   * GET simples, e não pelo socket: é o `src` de um `<img>`, que não passa por
+   * CORS nem preflight. O token de D5 continua cobrado pelo hook de sempre.
+   */
+  servidor.get<{ Params: { id: string; qual?: string } }>(
+    '/camera/fotos/:id/:qual?',
+    (requisicao, resposta) => {
+      const qual: QualFoto =
+        requisicao.params.qual === 'rosto' ? 'rosto' : 'original'
+      const jpeg = passagens.foto(requisicao.params.id, qual)
+      if (jpeg === undefined) {
+        return resposta
+          .status(404)
+          .send({ codigo: 'foto_expirada', mensagem: 'Foto não encontrada.' })
+      }
+      return resposta
+        .header('content-type', 'image/jpeg')
+        .header('cache-control', 'private, max-age=86400')
+        .send(jpeg)
+    },
+  )
+}

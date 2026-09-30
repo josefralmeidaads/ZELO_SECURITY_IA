@@ -1,0 +1,467 @@
+import {
+  EventoDeNotificacaoSchema,
+  type EventoDeNotificacao,
+  type PedidoDeNotificacao,
+} from '@iron/contracts'
+import { QRCodeSVG } from 'qrcode.react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { enderecoDoSocket } from './api.js'
+
+type Estado = Extract<EventoDeNotificacao, { tipo: 'estado' }>
+
+/**
+ * Onde o celular é vinculado aos avisos da câmera.
+ *
+ * Dois canais, e a razão de serem dois: o **push** é imediato e não depende de
+ * serviço de terceiro; o **WhatsApp** leva a foto, que a notificação do iPhone
+ * não mostra. Os dois saem juntos a cada passagem — chegada e saída.
+ *
+ * O WhatsApp é o mesmo canal alternativo da seção de Mídia do imw-guiricema:
+ * `whatsapp-web.js`, pareado por QR code, com o QR chegando pelo socket.
+ */
+export function Notificacoes(): React.JSX.Element {
+  const socket = useRef<WebSocket | undefined>(undefined)
+  const [estado, setEstado] = useState<Estado | undefined>()
+  const [resultado, setResultado] = useState<
+    { mensagem: string; ok: boolean } | undefined
+  >()
+
+  useEffect(() => {
+    const aberto = new WebSocket(enderecoDoSocket('/notificacoes'))
+    socket.current = aberto
+    aberto.onmessage = (mensagem: MessageEvent<string>) => {
+      const evento = EventoDeNotificacaoSchema.safeParse(
+        JSON.parse(mensagem.data),
+      )
+      if (!evento.success) return
+      if (evento.data.tipo === 'estado') setEstado(evento.data)
+      else if (evento.data.tipo === 'resultado') setResultado(evento.data)
+    }
+    return () => {
+      socket.current = undefined
+      aberto.close()
+    }
+  }, [])
+
+  const pedir = useCallback((pedido: PedidoDeNotificacao) => {
+    if (socket.current?.readyState === WebSocket.OPEN) {
+      socket.current.send(JSON.stringify(pedido))
+    }
+  }, [])
+
+  if (estado === undefined) {
+    return <p className="text-xs text-muted-foreground">conectando…</p>
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Push estado={estado} pedir={pedir} />
+      <WhatsApp estado={estado} pedir={pedir} />
+
+      <section className="flex flex-col gap-2 border-t border-border pt-4">
+        <h3 className="rotulo-hud text-accent">pessoas conhecidas</h3>
+        <p className="text-xs text-muted-foreground">
+          Quem você nomeou — respondendo no WhatsApp ou na tela da foto. Ao
+          passar de novo, o Jarvis diz o nome. A assinatura do rosto fica só
+          nesta máquina; esquecer apaga de verdade.
+        </p>
+        {estado.conhecidos.length === 0 ? (
+          <p className="text-xs text-muted-foreground">ninguém ainda.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {estado.conhecidos.map((pessoa) => (
+              <li
+                key={pessoa.nome}
+                className="flex items-center justify-between gap-3 border border-border px-3 py-2 text-xs"
+              >
+                <span>{pessoa.nome}</span>
+                <span className="text-muted-foreground">
+                  {pessoa.fotos} {pessoa.fotos === 1 ? 'foto' : 'fotos'} do
+                  rosto
+                </span>
+                <button
+                  type="button"
+                  className="cursor-pointer text-muted-foreground hover:text-state-error"
+                  onClick={() => {
+                    pedir({ tipo: 'rosto.esquecer', nome: pessoa.nome })
+                  }}
+                >
+                  esquecer
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2 border-t border-border pt-4">
+        <label className="flex cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            checked={estado.vigilancia}
+            onChange={(evento) => {
+              pedir({ tipo: 'vigilancia', ligada: evento.target.checked })
+            }}
+            className="h-4 w-4 accent-(--color-accent)"
+          />
+          <span className="rotulo-hud">vigilância contínua</span>
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Mantém a câmera e o YOLO rodando com o painel fechado, para o aviso
+          chegar mesmo sem ninguém olhando. Custa ~1GB de VRAM e ~30ms de GPU
+          por quadro, disputados com o Ollama — desligada, só há aviso com a
+          câmera aberta.
+        </p>
+      </section>
+
+      <section className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+        <Botao
+          aoClicar={() => {
+            setResultado(undefined)
+            pedir({ tipo: 'testar' })
+          }}
+        >
+          enviar teste
+        </Botao>
+        {resultado !== undefined && (
+          <span
+            className={`text-xs ${resultado.ok ? 'text-state-ok' : 'text-state-warn'}`}
+          >
+            {resultado.mensagem}
+          </span>
+        )}
+      </section>
+    </div>
+  )
+}
+
+// --- Push -----------------------------------------------------------------
+
+function Push({
+  estado,
+  pedir,
+}: {
+  estado: Estado
+  pedir: (pedido: PedidoDeNotificacao) => void
+}): React.JSX.Element {
+  const [aqui, setAqui] = useState<string | undefined>()
+  const [erro, setErro] = useState<string | undefined>()
+  const [ocupado, setOcupado] = useState(false)
+
+  const suportado =
+    window.isSecureContext &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window
+  const iphone = /iPhone|iPad/.test(navigator.userAgent)
+  const instalado =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as { standalone?: boolean }).standalone === true
+
+  useEffect(() => {
+    if (!suportado) return
+    void navigator.serviceWorker.ready
+      .then((registro) => registro.pushManager.getSubscription())
+      .then((assinatura) => {
+        setAqui(assinatura?.endpoint)
+      })
+  }, [suportado])
+
+  const vinculado =
+    aqui !== undefined &&
+    estado.push.aparelhos.some((aparelho) => aparelho.endpoint === aqui)
+
+  async function ativar(): Promise<void> {
+    setErro(undefined)
+    setOcupado(true)
+    try {
+      // Pedido dentro do clique: o iOS só mostra a pergunta a partir de um gesto.
+      const permissao = await Notification.requestPermission()
+      if (permissao !== 'granted') {
+        setErro(
+          'permissão negada — libere as notificações do painel nos Ajustes',
+        )
+        return
+      }
+      const registro = await navigator.serviceWorker.ready
+      const assinatura =
+        (await registro.pushManager.getSubscription()) ??
+        (await registro.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: chaveEmBytes(estado.push.chavePublica),
+        }))
+      const json = assinatura.toJSON()
+      const p256dh = json.keys?.['p256dh']
+      const auth = json.keys?.['auth']
+      if (
+        json.endpoint === undefined ||
+        p256dh === undefined ||
+        auth === undefined
+      ) {
+        setErro('o navegador devolveu uma assinatura incompleta')
+        return
+      }
+      pedir({
+        tipo: 'push.vincular',
+        assinatura: { endpoint: json.endpoint, keys: { p256dh, auth } },
+        origem: window.location.origin,
+        nome: nomeDoAparelho(),
+      })
+      setAqui(json.endpoint)
+    } catch (falha) {
+      setErro(falha instanceof Error ? falha.message : 'não consegui ativar')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="rotulo-hud text-accent">push no celular</h3>
+      <p className="text-xs text-muted-foreground">
+        O aviso imediato: chegada e saída, com o tempo que a pessoa ficou. Tocar
+        na notificação abre a foto.
+      </p>
+
+      {!suportado ? (
+        <p className="text-xs text-state-warn">
+          Este navegador não recebe push aqui. Abra o painel pelo endereço HTTPS
+          do Tailscale no celular.
+        </p>
+      ) : iphone && !instalado ? (
+        <p className="text-xs text-state-warn">
+          No iPhone o push só funciona com o painel instalado: toque em
+          Compartilhar → Adicionar à Tela de Início, abra o Jarvis por lá e
+          ative aqui.
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          {vinculado ? (
+            <>
+              <span className="text-xs text-state-ok">
+                este aparelho recebe os avisos
+              </span>
+              <Botao
+                aoClicar={() => {
+                  pedir({ tipo: 'push.desvincular', endpoint: aqui })
+                }}
+              >
+                desativar aqui
+              </Botao>
+            </>
+          ) : (
+            <Botao
+              aoClicar={() => {
+                void ativar()
+              }}
+              desligado={ocupado}
+            >
+              {ocupado ? 'ativando…' : 'ativar neste aparelho'}
+            </Botao>
+          )}
+        </div>
+      )}
+      {erro !== undefined && <p className="text-xs text-state-error">{erro}</p>}
+
+      {estado.push.aparelhos.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {estado.push.aparelhos.map((aparelho) => (
+            <li
+              key={aparelho.endpoint}
+              className="flex items-center justify-between gap-3 border border-border px-3 py-2 text-xs"
+            >
+              <span>
+                {aparelho.nome}
+                {aparelho.endpoint === aqui ? ' · este' : ''}
+              </span>
+              <span className="text-muted-foreground">
+                desde {new Date(aparelho.em).toLocaleDateString('pt-BR')}
+              </span>
+              <button
+                type="button"
+                className="cursor-pointer text-muted-foreground hover:text-state-error"
+                onClick={() => {
+                  pedir({
+                    tipo: 'push.desvincular',
+                    endpoint: aparelho.endpoint,
+                  })
+                }}
+              >
+                remover
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** A chave VAPID vem em base64url; o `PushManager` quer os bytes. */
+function chaveEmBytes(base64url: string): Uint8Array<ArrayBuffer> {
+  const preenchido = `${base64url}${'='.repeat((4 - (base64url.length % 4)) % 4)}`
+  const bruto = atob(preenchido.replace(/-/g, '+').replace(/_/g, '/'))
+  const bytes = new Uint8Array(new ArrayBuffer(bruto.length))
+  for (let i = 0; i < bruto.length; i++) bytes[i] = bruto.charCodeAt(i)
+  return bytes
+}
+
+function nomeDoAparelho(): string {
+  const agente = navigator.userAgent
+  if (/iPhone/.test(agente)) return 'iPhone'
+  if (/iPad/.test(agente)) return 'iPad'
+  if (/Android/.test(agente)) return 'Android'
+  if (/Windows/.test(agente)) return 'Windows'
+  return 'navegador'
+}
+
+// --- WhatsApp -------------------------------------------------------------
+
+const ROTULO_DO_WHATSAPP: Record<Estado['whatsapp']['estado'], string> = {
+  desconectado: 'desconectado',
+  iniciando: 'abrindo o WhatsApp Web…',
+  aguardando_qr: 'escaneie o QR code',
+  conectado: 'conectado',
+  falhou: 'falhou',
+}
+
+function WhatsApp({
+  estado,
+  pedir,
+}: {
+  estado: Estado
+  pedir: (pedido: PedidoDeNotificacao) => void
+}): React.JSX.Element {
+  const whatsapp = estado.whatsapp
+  const [numero, setNumero] = useState(() => mascarar(whatsapp.numero))
+  const e164 = paraE164(numero)
+  const mudou = e164 !== undefined && e164 !== whatsapp.numero
+
+  const cor =
+    whatsapp.estado === 'conectado'
+      ? 'text-state-ok'
+      : whatsapp.estado === 'falhou'
+        ? 'text-state-error'
+        : 'text-state-warn'
+
+  return (
+    <section className="flex flex-col gap-3 border-t border-border pt-4">
+      <h3 className="rotulo-hud text-accent">whatsapp</h3>
+      <p className="text-xs text-muted-foreground">
+        A foto da chegada e o tempo de permanência, pelo canal alternativo do
+        imw-guiricema (whatsapp-web.js). Lib não oficial: o número que escanear
+        pode ser banido por automação — o push continua de pé se isso acontecer.
+      </p>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`rotulo-hud ${cor}`}>
+          {ROTULO_DO_WHATSAPP[whatsapp.estado]}
+        </span>
+        {whatsapp.estado === 'conectado' ? (
+          <Botao
+            aoClicar={() => {
+              pedir({ tipo: 'whatsapp.desconectar' })
+            }}
+          >
+            desconectar
+          </Botao>
+        ) : (
+          <Botao
+            aoClicar={() => {
+              pedir({ tipo: 'whatsapp.conectar' })
+            }}
+            desligado={whatsapp.estado === 'iniciando'}
+          >
+            {whatsapp.estado === 'aguardando_qr'
+              ? 'gerar outro QR'
+              : 'conectar com QR code'}
+          </Botao>
+        )}
+      </div>
+
+      {whatsapp.erro !== null && (
+        <p className="text-xs text-state-error">{whatsapp.erro}</p>
+      )}
+
+      {whatsapp.estado === 'aguardando_qr' && whatsapp.qr !== null && (
+        <div className="flex flex-col items-start gap-2">
+          {/* Fundo branco de verdade: o leitor do WhatsApp não lê QR invertido. */}
+          <div className="bg-white p-3">
+            <QRCodeSVG value={whatsapp.qr} size={220} />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho.
+          </p>
+        </div>
+      )}
+
+      <label className="flex flex-col gap-1">
+        <span className="rotulo-hud">número que recebe</span>
+        <div className="flex items-center gap-2">
+          <input
+            type="tel"
+            inputMode="numeric"
+            value={numero}
+            onChange={(evento) => {
+              setNumero(mascarar(evento.target.value))
+            }}
+            placeholder="(32) 9 9850-9807"
+            className="w-48 border border-border bg-surface-muted px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
+          />
+          {mudou && (
+            <Botao
+              aoClicar={() => {
+                pedir({ tipo: 'whatsapp.numero', numero: e164 })
+              }}
+            >
+              salvar
+            </Botao>
+          )}
+        </div>
+      </label>
+    </section>
+  )
+}
+
+/**
+ * A máscara é só apresentação; o valor de verdade é E.164 — a regra do
+ * imw-guiricema (`phoneInputToE164`/`e164ToPhoneInput`).
+ */
+function mascarar(entrada: string): string {
+  const digitos = entrada
+    .replace(/\D/g, '')
+    .replace(/^55(?=\d{11})/, '')
+    .slice(0, 11)
+  if (digitos.length <= 2) return digitos.length === 0 ? '' : `(${digitos}`
+  if (digitos.length <= 3) return `(${digitos.slice(0, 2)}) ${digitos.slice(2)}`
+  if (digitos.length <= 7) {
+    return `(${digitos.slice(0, 2)}) ${digitos.slice(2, 3)} ${digitos.slice(3)}`
+  }
+  return `(${digitos.slice(0, 2)}) ${digitos.slice(2, 3)} ${digitos.slice(3, 7)}-${digitos.slice(7)}`
+}
+
+function paraE164(mascarado: string): string | undefined {
+  const digitos = mascarado.replace(/\D/g, '')
+  return /^\d{2}9\d{8}$/.test(digitos) ? `+55${digitos}` : undefined
+}
+
+function Botao({
+  children,
+  aoClicar,
+  desligado = false,
+}: {
+  children: React.ReactNode
+  aoClicar: () => void
+  desligado?: boolean
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={aoClicar}
+      disabled={desligado}
+      className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1.5 text-accent transition-colors duration-150 hover:border-accent disabled:cursor-wait disabled:opacity-60"
+    >
+      {children}
+    </button>
+  )
+}

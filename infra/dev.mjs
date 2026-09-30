@@ -17,7 +17,7 @@
  * 4. **Derruba tudo junto** quando um cai ou quando você dá Ctrl+C. Processo
  *    órfão segurando a porta 3333 já custou uma sessão de depuração aqui.
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,7 @@ const CORES = {
   api: '\x1b[36m',
   web: '\x1b[35m',
   voz: '\x1b[33m',
+  camera: '\x1b[96m',
   vozp: '\x1b[34m',
   erro: '\x1b[31m',
   ok: '\x1b[32m',
@@ -55,6 +56,18 @@ const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
 const OLLAMA_MODELO = process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b'
 const VOZ = process.env['VOICE_MODELO_PUBLICO'] ?? 'pt_BR-faber-medium'
 const PONTE_VOZ = process.env['PONTE_VOZ_URL'] ?? 'http://127.0.0.1:8788'
+const PONTE_CAMERA = `http://127.0.0.1:${process.env['CAMERA_PORTA'] ?? '8790'}`
+
+// A ponte da câmera roda no Python do sistema, que tem o torch cu128 que a
+// RTX 5070 exige — levar torch para o voice/.venv repetiria o erro que D23
+// evitou com o XTTS. `-V:3.12` pede ao lançador a instalação registrada, e não
+// o venv que estiver ativo no terminal.
+const PYTHON_CAMERA = process.env['CAMERA_PYTHON'] ?? 'py'
+const ARGS_PYTHON_CAMERA = process.env['CAMERA_PYTHON'] ? [] : ['-V:3.12']
+const DLL_DO_YOOSEE = join(
+  process.env['YOOSEE_PASTA'] ?? 'C:\\Program Files (x86)\\Yoosee',
+  'IOT_LIB.dll',
+)
 
 // voice/CLAUDE.md, inegociável 2: sem VOICE_PROFILE, a voz é a pública.
 const PERFIL_DE_VOZ = (process.env['VOICE_PROFILE'] ?? 'publica').toLowerCase()
@@ -90,13 +103,26 @@ function log(servico, texto) {
   }
 }
 
+/**
+ * Sinaliza que `morrer` já avisou e já mandou derrubar tudo.
+ *
+ * `derrubarTudo` só sai do processo 1,6s depois. Sem interromper o fluxo aqui,
+ * a subida seguia nesse intervalo: imprimia "[ok]" logo abaixo do "✗", subia a
+ * ponte e a API, e a saída as matava no meio — `ELIFECYCLE` na API e pontes
+ * órfãs segurando as portas para o próximo `pnpm dev`.
+ */
+class Encerrado extends Error {}
+
 function morrer(mensagem, comoResolver) {
-  process.stdout.write(`\n${CORES.erro}✗ ${mensagem}${CORES.fim}\n`)
-  if (comoResolver) {
-    process.stdout.write(`${CORES.fraco}  ${comoResolver}${CORES.fim}\n`)
+  if (!encerrando) {
+    process.stdout.write(`\n${CORES.erro}✗ ${mensagem}${CORES.fim}\n`)
+    if (comoResolver) {
+      process.stdout.write(`${CORES.fraco}  ${comoResolver}${CORES.fim}\n`)
+    }
+    process.stdout.write('\n')
+    derrubarTudo(1)
   }
-  process.stdout.write('\n')
-  derrubarTudo(1)
+  throw new Encerrado()
 }
 
 // --- pré-requisitos -------------------------------------------------------
@@ -155,13 +181,24 @@ async function conferirPreRequisitos() {
     }
   }
 
+  // Com tolerância: o Ollama sobe junto com o Windows, e um `pnpm dev` logo
+  // depois do login pega ele ainda abrindo.
   let modelos
-  try {
-    const resposta = await fetch(`${OLLAMA_URL}/api/tags`, {
-      signal: AbortSignal.timeout(3000),
-    })
-    modelos = await resposta.json()
-  } catch {
+  for (
+    let tentativa = 0;
+    modelos === undefined && tentativa < 15;
+    tentativa++
+  ) {
+    try {
+      const resposta = await fetch(`${OLLAMA_URL}/api/tags`, {
+        signal: AbortSignal.timeout(3000),
+      })
+      modelos = await resposta.json()
+    } catch {
+      await new Promise((pronto) => setTimeout(pronto, 1000))
+    }
+  }
+  if (modelos === undefined) {
     morrer(`Ollama não responde em ${OLLAMA_URL}.`, 'ollama serve')
   }
 
@@ -192,7 +229,7 @@ async function conferirPreRequisitos() {
 
 // --- processos ------------------------------------------------------------
 
-function subir(servico, comando, argumentos) {
+function subir(servico, comando, argumentos, { opcional = false } = {}) {
   const filho = spawn(comando, argumentos, {
     cwd: RAIZ,
     shell: ehWindows,
@@ -214,12 +251,22 @@ function subir(servico, comando, argumentos) {
   })
   filho.on('exit', (codigo) => {
     if (encerrando) return
+    // Serviço opcional que cai sozinho não leva o resto: a câmera é
+    // conveniência, e o agente sem ela continua sendo o agente inteiro.
+    if (opcional) {
+      log(servico, `encerrou com código ${codigo} — o agente segue sem ele.`)
+      return
+    }
     // Um serviço que cai sozinho derruba o conjunto: um agente sem cérebro ou
     // sem ouvido não é meio agente, é um agente quebrado que finge funcionar.
-    morrer(
-      `O serviço "${servico}" encerrou com código ${codigo}.`,
-      'A saída dele está acima, com o prefixo do serviço.',
-    )
+    try {
+      morrer(
+        `O serviço "${servico}" encerrou com código ${codigo}.`,
+        'A saída dele está acima, com o prefixo do serviço.',
+      )
+    } catch {
+      // `Encerrado`: aqui não há fluxo a interromper, só o encerramento.
+    }
   })
 
   filhos.push({ servico, filho })
@@ -300,6 +347,61 @@ function derrubarTudo(codigo = 0) {
   }, 1_600)
 }
 
+/**
+ * A ponte da câmera da Entrada (`integrations/camera`), se der.
+ *
+ * Nunca impede o resto de subir: falta de DLL do Yoosee ou de pacote Python
+ * vira aviso com o que resolve. E fica parada até alguém abrir a câmera — a
+ * sessão, o NVDEC, o NVENC e o YOLO só existem enquanto alguém assiste.
+ */
+async function subirCamera() {
+  if (!existsSync(DLL_DO_YOOSEE)) {
+    log('camera', `sem ${DLL_DO_YOOSEE} — câmera desligada.`)
+    return
+  }
+  const conferencia = spawnSync(
+    PYTHON_CAMERA,
+    [
+      ...ARGS_PYTHON_CAMERA,
+      '-c',
+      `"import importlib.util as u; print(','.join(m for m in ('av','websockets','ultralytics','torch') if u.find_spec(m) is None))"`,
+    ],
+    { encoding: 'utf8', shell: ehWindows },
+  )
+  const faltam = (conferencia.stdout ?? '').trim()
+  if (conferencia.status !== 0 || faltam !== '') {
+    log(
+      'camera',
+      `Python da câmera sem ${faltam || 'interpretador'} — câmera desligada. ` +
+        'Defina CAMERA_PYTHON com um Python que tenha av, websockets, ultralytics e torch cu128.',
+    )
+    return
+  }
+
+  log('camera', 'subindo…')
+  subir(
+    'camera',
+    PYTHON_CAMERA,
+    [...ARGS_PYTHON_CAMERA, '-u', '-m', 'integrations.camera.ponte'],
+    { opcional: true },
+  )
+  for (let i = 0; i < 20; i++) {
+    try {
+      const resposta = await fetch(`${PONTE_CAMERA}/saude`, {
+        signal: AbortSignal.timeout(1000),
+      })
+      if (resposta.ok) {
+        log('ok', `Ponte da câmera no ar em ${PONTE_CAMERA}`)
+        return
+      }
+    } catch {
+      // ainda subindo
+    }
+    await new Promise((pronto) => setTimeout(pronto, 500))
+  }
+  log('camera', 'não respondeu a tempo — o agente segue sem câmera.')
+}
+
 // --- orquestração ---------------------------------------------------------
 
 async function principal() {
@@ -316,6 +418,8 @@ async function principal() {
   subir('casa', PYTHON, ['-u', '-m', 'integrations.tuya.ponte'])
   await esperarResponder(`${PONTE_CASA}/saude`, 'casa', 20)
   log('ok', `Ponte da casa no ar em ${PONTE_CASA}`)
+
+  await subirCamera()
 
   log('api', 'subindo…')
   subir('api', 'pnpm', ['--filter', '@iron/api', 'dev'])
@@ -371,5 +475,10 @@ for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
 }
 
 principal().catch((erro) => {
-  morrer(erro instanceof Error ? erro.message : String(erro))
+  if (erro instanceof Encerrado) return
+  try {
+    morrer(erro instanceof Error ? erro.message : String(erro))
+  } catch {
+    // `Encerrado` — o encerramento já está agendado.
+  }
 })

@@ -104,7 +104,10 @@ export function registrarRotaDeConversa(
         // enquanto ele fala "abrindo o histórico" — e não depois.
         const intencao = desfecho.interacao.intencao
         if (intencao?.tipo === 'abrir_painel') {
-          hub.transmitir({ tipo: 'abrir', painel: intencao.painel })
+          hub.transmitir({
+            tipo: intencao.fechar === true ? 'fechar' : 'abrir',
+            painel: intencao.painel,
+          })
         }
         if (intencao?.tipo === 'interface') {
           hub.transmitir({ tipo: 'interface', mostrar: intencao.mostrar })

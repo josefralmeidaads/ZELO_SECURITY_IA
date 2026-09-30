@@ -47,7 +47,11 @@ export function Camada({
   titulo: string
   descricao?: string
   aoFechar: () => void
-  largura?: 'ampla' | 'media'
+  /**
+   * `tela` é para o que é visto, e não lido — a câmera. Ocupa quase a janela
+   * inteira, limitada pela altura para o 16:9 caber sem rolar.
+   */
+  largura?: 'ampla' | 'media' | 'tela'
   /**
    * De onde a janela cresce, em coordenadas da viewport.
    *
@@ -126,7 +130,11 @@ export function Camada({
         visivel={aberta}
         className={cn(
           'my-auto w-full',
-          largura === 'ampla' ? 'max-w-5xl' : 'max-w-2xl',
+          largura === 'tela'
+            ? 'max-w-[min(97vw,calc((100dvh-15rem)*16/9+3rem))]'
+            : largura === 'ampla'
+              ? 'max-w-5xl'
+              : 'max-w-2xl',
         )}
       >
         <div

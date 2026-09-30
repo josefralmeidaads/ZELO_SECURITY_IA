@@ -354,7 +354,9 @@ export class ProcessarEnunciado {
     if (intencao.tipo === 'abrir_painel') {
       // Quem abre é o painel, ao receber o evento; aqui só se confirma em voz.
       // A confirmação é curta de propósito: o usuário já está olhando a tela.
-      const texto = `Abrindo ${NOME_DO_PAINEL[intencao.painel]}, senhor.`
+      const texto = `${intencao.fechar ? 'Fechando' : 'Abrindo'} ${
+        NOME_DO_PAINEL[intencao.painel]
+      }, senhor.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
       return { tipo: 'responder', texto, interacao }
@@ -1486,6 +1488,7 @@ const NOME_DO_PAINEL: Record<NomeDePainel, string> = {
   audio: 'o áudio',
   frases: 'as frases',
   memoria: 'a memória',
+  camera: 'a câmera da entrada',
 }
 
 /**

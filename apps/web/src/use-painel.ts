@@ -68,6 +68,9 @@ function ehOutroAparelho(): boolean {
 }
 
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
+/** A página foi aberta pelo toque num push da câmera — ver o efeito da escuta. */
+const ABERTO_PELO_PUSH = new URLSearchParams(window.location.search).has('foto')
+
 const ESCUTA_EXPIRA_MS = 15_000
 
 /**
@@ -331,6 +334,11 @@ export function usePainel(): EstadoDoPainel {
 
           case 'abrir':
             setPainelPedido({ nome: evento.painel, em: Date.now() })
+            return
+
+          // Nome vazio não casa com camada nenhuma: a que estiver aberta sai.
+          case 'fechar':
+            setPainelPedido({ nome: '', em: Date.now() })
             return
 
           case 'interface':
@@ -694,6 +702,11 @@ export function usePainel(): EstadoDoPainel {
    * e porque a reconexão é o gatilho natural para tentar de novo.
    */
   useEffect(() => {
+    // Aberto por um push da câmera (`?foto=`): quem tocou quer ver a foto, não
+    // conversar. Subir o microfone aqui fazia o iPhone pedir a permissão de
+    // novo a cada notificação tocada — o "refresh pedindo permissões" de
+    // 2026-09-30. A escuta volta no botão, ou na próxima abertura normal.
+    if (ABERTO_PELO_PUSH) return
     if (!podeFalar || !conectado || !ehOutroAparelho()) return
 
     // Já capturando quer dizer que o socket caiu e voltou por baixo de uma

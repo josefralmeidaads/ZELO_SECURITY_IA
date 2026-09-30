@@ -58,7 +58,13 @@ export interface FatoDitado {
  * mais para perguntar.
  */
 export type NomeDePainel =
-  'historico' | 'diagnostico' | 'latencia' | 'audio' | 'frases' | 'memoria'
+  | 'historico'
+  | 'diagnostico'
+  | 'latencia'
+  | 'audio'
+  | 'frases'
+  | 'memoria'
+  | 'camera'
 
 /**
  * "Abra o histórico" — o usuário pediu uma camada do painel.
@@ -70,6 +76,14 @@ export type NomeDePainel =
 export interface PainelPedido {
   readonly tipo: 'abrir_painel'
   readonly painel: NomeDePainel
+  /**
+   * "Feche a câmera" — a mesma camada, no sentido contrário.
+   *
+   * Nasceu junto com a câmera, porque sem ele o pedido de fechar **abria**:
+   * "feche a câmera" tem três palavras, e o nome curto sozinho vale como pedido
+   * de abrir. Fechar a câmera é também o que devolve a GPU ao Ollama.
+   */
+  readonly fechar?: true
 }
 
 /**

@@ -1,0 +1,700 @@
+"""Câmera ao vivo: DLL → NVDEC → NVENC para o painel, e YOLO ao lado.
+
+Mesma arquitetura de threads do SAFE_HOUSE (`live_video_stream.py`), sem nada
+do que não é assistir e reconhecer pessoa — sem coletor, histórico de eventos,
+segunda opinião, domínio visual, áudio, MJPEG nem MediaMTX:
+
+    leitura (DLL) ──fila──► decode NVDEC ──► encode NVENC ──► espectadores
+                                   └──fila de 1──► YOLO (só pessoa)
+
+**Cada etapa na sua thread, e as filas descartam o mais antigo.** As três
+regras vieram de defeitos medidos lá:
+
+1. A leitura da DLL nunca espera ninguém. Consumidor lento faz o SDK descartar
+   dado, e isso quebra a cadeia de referência do HEVC (§4l/§4t do MASTER_PLAN).
+2. A detecção nunca segura o vídeo. Perder um quadro de detecção é invisível;
+   atrasar o vídeo, não.
+3. Nada que possa bloquear mora na thread de decode — nem a entrega ao
+   espectador, que é uma fila curta e não uma escrita em socket.
+
+**Hardware nas duas pontas.** O HEVC entra por `hevc_cuvid` (NVDEC): no
+SAFE_HOUSE isso levou o decode de ~5% de sucesso em software para 99%+ contra
+a mesma perda de rede. O H.264 sai por `h264_nvenc`, **dentro do processo**,
+pelo PyAV — sem o subprocesso do ffmpeg e sem MediaMTX. O que pesou contra o
+PyAV lá foi o muxer de RTSP; aqui não há muxer, só pacotes crus. O navegador
+decodifica com WebCodecs, também em hardware.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import queue
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from fractions import Fraction
+from pathlib import Path
+
+import av
+from av.codec.context import Flags
+from av.video.frame import PictureType
+
+from . import protocolo
+from .protocolo import Chegada, Pessoa, Saida, VigiaDePessoa, separar_adts
+from .sessao_yoosee import CanalDeVideo, Credencial, eh_video, tipo_nal_hevc
+
+PASTA = Path(__file__).resolve().parent
+
+# O modelo que o SAFE_HOUSE mediu como o certo para esta câmera: `yolo26s`
+# genérico (COCO). Lá, 22 fine-tunings no quintal ficaram **piores** que ele, e
+# o `yolo11n` inventou 11 carros em cena vazia onde o `26s` inventou zero.
+MODELO = os.environ.get("CAMERA_YOLO_MODELO", str(PASTA / "modelos" / "yolo26s.pt"))
+
+# 960 é o teto medido lá: a 640 aparecia `pessoa` em cima de planta; acima de
+# 960 o `26s` (treinado a 640) começa a perder gente por escala.
+TAMANHO_DE_ENTRADA = int(os.environ.get("CAMERA_YOLO_IMGSZ", "960"))
+
+# Piso para desenhar e avisar. O vaso de flor do quintal saiu `pessoa` a
+# 41–42% no SAFE_HOUSE; 45% o deixa de fora. O custo é real e conhecido: pessoa
+# no infravermelho, à noite, pontua mais baixo que de dia.
+CONFIANCA_MINIMA = float(os.environ.get("CAMERA_PESSOA_CONF", "0.45"))
+
+# O rastreador vê abaixo do piso de propósito: o BoT-SORT associa caixas
+# fracas a trilhas que já existem, e cortá-las antes dele quebra a trilha de
+# quem está meio encoberto.
+CONFIANCA_DO_RASTREADOR = 0.25
+
+# BoT-SORT e não ByteTrack: a câmera gira, e só ele compensa o movimento dela.
+RASTREADOR = "botsort.yaml"
+
+PESSOA_COCO = 0
+
+# Quadro-chave a cada 2s na câmera de ~15 fps (medido nesta ponte). Quem entra
+# no meio não espera por ele: pede um (`pedir_quadro_chave`).
+GOP = 30
+
+FILA_DE_DECODE = 15
+
+TAXA_DE_BITS = 5_000_000
+
+# O mesmo espaço que o SAFE_HOUSE deixa entre mensagens de PTZ (80ms): a câmera
+# não gosta de rajada. O painel pede a cada 200ms enquanto a tecla está presa.
+INTERVALO_MINIMO_DE_PTZ_S = 0.08
+
+
+class Espectador:
+    """Quem está assistindo. Uma fila curta, que descarta em vez de esperar.
+
+    Descartar um quadro delta quebra o decode de quem vem depois dele — então,
+    depois de um descarte, só volta a receber a partir do próximo quadro-chave.
+    """
+
+    def __init__(self) -> None:
+        self.fila: queue.Queue[bytes | str | None] = queue.Queue(maxsize=30)
+        self._esperando_chave = False
+
+    def entregar(
+        self, mensagem: bytes | str, *, video: bool = False, chave: bool = False
+    ) -> bool:
+        """Devolve `True` quando este espectador precisa de um quadro-chave."""
+        if video:
+            if self._esperando_chave and not chave:
+                return True
+            self._esperando_chave = False
+        try:
+            self.fila.put_nowait(mensagem)
+        except queue.Full:
+            if video:
+                self._esperando_chave = True
+                return True
+        return False
+
+    def encerrar(self) -> None:
+        try:
+            self.fila.put_nowait(None)
+        except queue.Full:
+            try:
+                self.fila.get_nowait()
+            except queue.Empty:
+                pass
+            self.fila.put_nowait(None)
+
+
+def _criar_decodificador() -> tuple[av.CodecContext, str]:
+    """NVDEC primeiro, e software só se nenhum decodificador de hardware subir."""
+    for nome in ("hevc_cuvid", "hevc_qsv", "hevc_amf", "hevc_mf", "hevc"):
+        try:
+            contexto = av.CodecContext.create(nome, "r")
+        except Exception:  # noqa: BLE001 — próximo candidato
+            continue
+        # Sem LOW_DELAY o cuvid segura até 4 quadros antes de entregar o
+        # primeiro (`ulMaxDisplayDelay`). Nesta câmera de ~10 fps, 400ms.
+        contexto.flags |= Flags.low_delay
+        # Perda de rede é rotina nesta câmera (medida no SAFE_HOUSE): o
+        # decodificador tolera e esconde em vez de recusar o quadro.
+        contexto.options = {"err_detect": "ignore_err"}
+        return contexto, nome
+    raise RuntimeError("nenhum decodificador HEVC disponível")
+
+
+_CODIFICADORES: tuple[tuple[str, str, dict[str, str]], ...] = (
+    (
+        "h264_nvenc",
+        "nv12",
+        {
+            # `delay=0` é o que tira os dois quadros de atraso que o NVENC
+            # segura por padrão — medido aqui: sem ele, o 1º pacote só saía no
+            # 3º quadro. `forced-idr` faz o I pedido virar IDR de verdade, que
+            # é o que um espectador novo precisa para começar.
+            "preset": "p5",
+            "tune": "ll",
+            "zerolatency": "1",
+            "delay": "0",
+            "forced-idr": "1",
+            "profile": "high",
+            # AQ espacial e temporal: no SAFE_HOUSE cortaram ~64% do dano do
+            # encode em cena com movimento, sem custo de vazão a 1080p.
+            "spatial-aq": "1",
+            "temporal-aq": "1",
+            "aq-strength": "12",
+        },
+    ),
+    ("h264_qsv", "nv12", {"preset": "veryfast", "forced_idr": "1"}),
+    ("h264_amf", "nv12", {"usage": "ultralowlatency"}),
+    ("libx264", "yuv420p", {"preset": "veryfast", "tune": "zerolatency"}),
+)
+
+
+def _criar_codificador(largura: int, altura: int) -> tuple[av.CodecContext, str, str]:
+    """Hardware primeiro; `libx264` só se nenhum codificador de GPU abrir."""
+    for nome, formato, opcoes in _CODIFICADORES:
+        try:
+            contexto = av.CodecContext.create(nome, "w")
+            contexto.width = largura
+            contexto.height = altura
+            contexto.pix_fmt = formato
+            contexto.time_base = Fraction(1, 1000)
+            contexto.framerate = Fraction(15, 1)
+            contexto.gop_size = GOP
+            contexto.max_b_frames = 0
+            contexto.bit_rate = TAXA_DE_BITS
+            contexto.options = dict(opcoes)
+            contexto.open()
+        except Exception:  # noqa: BLE001 — próximo candidato
+            continue
+        return contexto, nome, formato
+    raise RuntimeError("nenhum codificador H.264 disponível")
+
+
+class Transmissao:
+    """Uma sessão ao vivo com a câmera. Nasce, transmite, e morre inteira.
+
+    Reabrir é criar outra: a resolução, o rastreador e o estado do decode são
+    todos da sessão, e reaproveitar qualquer um deles entre sessões é pedir um
+    defeito que só aparece na segunda vez que se abre a câmera.
+    """
+
+    def __init__(
+        self,
+        obter_credencial: Callable[[], Credencial],
+        device_id: str,
+        nome: str,
+    ) -> None:
+        self._obter_credencial = obter_credencial
+        self._device_id = device_id
+        self._nome = nome
+        self._ultimo_ptz = 0.0
+
+        self._rodando = True
+        self._canal: CanalDeVideo | None = None
+        self._threads: list[threading.Thread] = []
+        self._trava = threading.Lock()
+
+        self._espectadores: set[Espectador] = set()
+        self._fila_de_decode: queue.Queue[bytes] = queue.Queue(maxsize=FILA_DE_DECODE)
+        self._fila_de_deteccao: queue.Queue[av.VideoFrame] = queue.Queue(maxsize=1)
+
+        self._pessoas: list[Pessoa] = []
+        self._vigia = VigiaDePessoa()
+        self._rostos = None  # carregado junto com o YOLO, em _detectar
+        self._forcar_chave = threading.Event()
+
+        self._inicio = time.monotonic()
+        self._ultimo_instante = -1
+        self._quadros: deque[float] = deque(maxlen=60)
+        self._descartados = 0
+        self._inferencia_ms = 0.0
+
+        self.fase = "conectando"
+        self.mensagem = f"conectando à câmera da {nome.lower()}…"
+        self.decodificador: str | None = None
+        self.codificador: str | None = None
+        self.modelo: str | None = None
+        self.resolucao: str | None = None
+
+    # --- ciclo de vida -------------------------------------------------------
+
+    def iniciar(self) -> None:
+        self._nova_thread(self._conectar, "camera-conexao")
+
+    @property
+    def ativa(self) -> bool:
+        return self._rodando and self.fase != "erro"
+
+    def parar(self) -> None:
+        self._rodando = False
+        for thread in self._threads:
+            if thread is not threading.current_thread():
+                thread.join(timeout=5)
+        canal = self._canal
+        self._canal = None
+        if canal is not None:
+            try:
+                canal.fechar()
+            except Exception as erro:  # noqa: BLE001 — encerrar nunca trava
+                print(f"[camera] fechar o canal falhou: {erro}")
+        with self._trava:
+            espectadores = list(self._espectadores)
+            self._espectadores.clear()
+        for espectador in espectadores:
+            espectador.encerrar()
+        self.fase = "parada"
+        _soltar_gpu()
+
+    def _nova_thread(self, alvo: Callable[[], None], nome: str) -> None:
+        thread = threading.Thread(target=alvo, name=nome, daemon=True)
+        self._threads.append(thread)
+        thread.start()
+
+    def _falhar(self, mensagem: str) -> None:
+        print(f"[camera] {mensagem}")
+        self.fase = "erro"
+        self.mensagem = mensagem
+        self._publicar_estado()
+        self._rodando = False
+        with self._trava:
+            espectadores = list(self._espectadores)
+        for espectador in espectadores:
+            espectador.encerrar()
+
+    def _conectar(self) -> None:
+        try:
+            credencial = self._obter_credencial()
+            canal = CanalDeVideo(credencial, self._device_id)
+            canal.abrir()
+        except Exception as erro:  # noqa: BLE001 — vira estado, não traceback
+            self._falhar(f"não consegui abrir a câmera: {erro}")
+            return
+
+        if not self._rodando:
+            canal.fechar()
+            return
+
+        self._canal = canal
+        self.mensagem = "câmera conectada, esperando o primeiro quadro…"
+        self._publicar_estado()
+        self._nova_thread(self._ler, "camera-leitura")
+        self._nova_thread(self._decodificar, "camera-decode")
+        self._nova_thread(self._detectar, "camera-yolo")
+
+    # --- espectadores -------------------------------------------------------
+
+    def assinar(self) -> Espectador:
+        espectador = Espectador()
+        with self._trava:
+            self._espectadores.add(espectador)
+        espectador.entregar(protocolo.evento(self.estado()))
+        # Quem chega no meio só consegue decodificar a partir de um IDR.
+        self._forcar_chave.set()
+        return espectador
+
+    def desassinar(self, espectador: Espectador) -> int:
+        with self._trava:
+            self._espectadores.discard(espectador)
+            return len(self._espectadores)
+
+    def pedir_quadro_chave(self) -> None:
+        self._forcar_chave.set()
+
+    def mover(self, direcao: str) -> None:
+        """Um passo de PTZ pelo canal do vídeo, como o botão do Yoosee.exe.
+
+        Pedido que chega antes do intervalo mínimo é **descartado**, não
+        enfileirado: segurar a tecla não pode acumular passos que continuam
+        girando a câmera depois de soltar, e esta câmera já parou de responder
+        a tudo sob rajada (MASTER_PLAN §1).
+        """
+        agora = time.monotonic()
+        if agora - self._ultimo_ptz < INTERVALO_MINIMO_DE_PTZ_S:
+            return
+        canal = self._canal
+        if canal is None:
+            return
+        self._ultimo_ptz = agora
+        try:
+            canal.mover(direcao)
+        except Exception as erro:  # noqa: BLE001 — um passo que falha não derruba o vídeo
+            print(f"[camera] PTZ {direcao} falhou: {erro}")
+
+    def estado(self) -> dict[str, object]:
+        agora = time.monotonic()
+        recentes = [t for t in self._quadros if agora - t <= 3.0]
+        return {
+            "tipo": "estado",
+            "camera": self._nome,
+            "fase": self.fase,
+            "mensagem": self.mensagem,
+            "decodificador": self.decodificador,
+            "codificador": self.codificador,
+            "modelo": self.modelo,
+            "resolucao": self.resolucao,
+            "fps": round(len(recentes) / 3.0, 1),
+            "descartados": self._descartados,
+            "inferenciaMs": round(self._inferencia_ms, 1),
+        }
+
+    def _publicar_estado(self) -> None:
+        self._transmitir(protocolo.evento(self.estado()))
+
+    def _transmitir(
+        self, mensagem: bytes | str, *, video: bool = False, chave: bool = False
+    ) -> None:
+        with self._trava:
+            espectadores = list(self._espectadores)
+        for espectador in espectadores:
+            if espectador.entregar(mensagem, video=video, chave=chave):
+                self._forcar_chave.set()
+
+    # --- leitura da DLL ------------------------------------------------------
+
+    def _ler(self) -> None:
+        """Só lê e repassa. Ver regra 1 no topo do módulo."""
+        try:
+            while self._rodando:
+                canal = self._canal
+                if canal is None:
+                    return
+                lidos, registros = canal.ler()
+                if lidos == 0:
+                    time.sleep(0.01)
+                    continue
+                for payload in registros:
+                    if not eh_video(payload):
+                        # Áudio: AAC-LC 16 kHz mono em ADTS, repassado como
+                        # veio. Não há o que decodificar aqui — quem toca é o
+                        # navegador, e só se o dono ligar o som.
+                        instante = int((time.monotonic() - self._inicio) * 1000)
+                        for quadro in separar_adts(payload):
+                            self._transmitir(protocolo.quadro_de_audio(quadro, instante))
+                        continue
+                    try:
+                        self._fila_de_decode.put_nowait(payload)
+                    except queue.Full:
+                        try:
+                            self._fila_de_decode.get_nowait()
+                        except queue.Empty:
+                            pass
+                        self._fila_de_decode.put_nowait(payload)
+                        self._descartados += 1
+        except Exception as erro:  # noqa: BLE001
+            self._falhar(f"a leitura da câmera parou: {erro}")
+
+    # --- decode + encode -----------------------------------------------------
+
+    def _decodificar(self) -> None:
+        try:
+            decodificador, nome = _criar_decodificador()
+        except Exception as erro:  # noqa: BLE001
+            self._falhar(str(erro))
+            return
+        self.decodificador = nome
+        print(f"[camera] decode HEVC: {nome}{'' if nome != 'hevc' else ' (SOFTWARE)'}")
+
+        codificador: av.CodecContext | None = None
+        formato = "nv12"
+        sincronizado = False
+        ultimo_estado = 0.0
+        ultimo_quadro = time.monotonic()
+
+        while self._rodando:
+            try:
+                payload = self._fila_de_decode.get(timeout=0.5)
+            except queue.Empty:
+                if time.monotonic() - ultimo_quadro > 15 and self.fase == "ao_vivo":
+                    self._falhar("a câmera parou de mandar vídeo")
+                    return
+                continue
+
+            # Nada entra no decodificador antes do primeiro VPS. Fatia que
+            # chega antes dele deixava o parser num estado de onde o IDR
+            # seguinte já não o tirava (medido no SAFE_HOUSE).
+            if not sincronizado:
+                if tipo_nal_hevc(payload) != 32:
+                    continue
+                sincronizado = True
+
+            try:
+                quadros = [q for p in decodificador.parse(payload) for q in decodificador.decode(p)]
+            except Exception:  # noqa: BLE001 — um pacote ruim não derruba o fluxo
+                continue
+
+            for quadro in quadros:
+                if quadro.is_corrupt:
+                    continue
+                ultimo_quadro = time.monotonic()
+
+                if codificador is None:
+                    try:
+                        codificador, nome_enc, formato = _criar_codificador(
+                            quadro.width, quadro.height
+                        )
+                    except Exception as erro:  # noqa: BLE001
+                        self._falhar(str(erro))
+                        return
+                    self.codificador = nome_enc
+                    self.resolucao = f"{quadro.width}x{quadro.height}"
+                    self.fase = "ao_vivo"
+                    self.mensagem = "ao vivo"
+                    print(
+                        f"[camera] encode H.264: {nome_enc}"
+                        f"{'' if nome_enc != 'libx264' else ' (SOFTWARE)'} · {self.resolucao}"
+                    )
+                    self._publicar_estado()
+
+                self._codificar(codificador, quadro, formato)
+                self._quadros.append(ultimo_quadro)
+
+                # Fila de 1: a detecção sempre pega o quadro mais novo.
+                try:
+                    self._fila_de_deteccao.put_nowait(quadro)
+                except queue.Full:
+                    try:
+                        self._fila_de_deteccao.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        self._fila_de_deteccao.put_nowait(quadro)
+                    except queue.Full:
+                        pass
+
+            agora = time.monotonic()
+            if agora - ultimo_estado >= 2.0:
+                ultimo_estado = agora
+                self._publicar_estado()
+
+    def _codificar(self, codificador: av.CodecContext, quadro: av.VideoFrame, formato: str) -> None:
+        if quadro.format.name != formato:
+            quadro = quadro.reformat(format=formato)
+
+        instante = int((time.monotonic() - self._inicio) * 1000)
+        if instante <= self._ultimo_instante:
+            instante = self._ultimo_instante + 1
+        self._ultimo_instante = instante
+
+        quadro.pts = instante
+        quadro.time_base = Fraction(1, 1000)
+        # O tipo de imagem que veio do HEVC não vale para o H.264: a câmera faz
+        # intra-refresh e raramente manda I. Quem decide o IDR aqui é o GOP e
+        # o pedido de quem acabou de chegar.
+        if self._forcar_chave.is_set():
+            self._forcar_chave.clear()
+            quadro.pict_type = PictureType.I
+        else:
+            quadro.pict_type = PictureType.NONE
+
+        pessoas = self._pessoas
+        for pacote in codificador.encode(quadro):
+            chave = bool(pacote.is_keyframe)
+            self._transmitir(
+                protocolo.quadro_de_video(bytes(pacote), instante, chave, pessoas),
+                video=True,
+                chave=chave,
+            )
+
+    # --- YOLO ---------------------------------------------------------------
+
+    def _detectar(self) -> None:
+        try:
+            from ultralytics import YOLO  # importa torch: segundos, só aqui
+
+            modelo = YOLO(MODELO)
+        except Exception as erro:  # noqa: BLE001 — sem detecção o vídeo segue
+            print(f"[camera] YOLO indisponível ({erro}) — seguindo só com vídeo")
+            self.modelo = None
+            self._publicar_estado()
+            return
+        self.modelo = Path(MODELO).stem
+        print(f"[camera] YOLO carregado: {self.modelo} · pessoa ≥ {CONFIANCA_MINIMA:.0%}")
+        self._publicar_estado()
+
+        try:
+            from .rosto import Rostos
+
+            self._rostos = Rostos()
+        except Exception as erro:  # noqa: BLE001 — sem rosto, a foto cheia ainda sai
+            print(f"[camera] reconhecimento de rosto indisponível ({erro})")
+            self._rostos = None
+
+        try:
+            while self._rodando:
+                try:
+                    quadro = self._fila_de_deteccao.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                try:
+                    bgr = quadro.to_ndarray(format="bgr24")
+                    self._pessoas = self._inferir(modelo, bgr)
+                except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
+                    print(f"[camera] detecção falhou num quadro: {erro}")
+                    continue
+
+                mudanca = self._vigia.observar(bool(self._pessoas), time.monotonic())
+                if isinstance(mudanca, Chegada):
+                    self._avisar_chegada(bgr, self._pessoas)
+                elif isinstance(mudanca, Saida):
+                    print(f"[camera] a pessoa saiu depois de {mudanca.duracao_s:.0f}s")
+                    self._transmitir(
+                        protocolo.evento(
+                            {"tipo": "pessoa_saiu", "duracaoS": round(mudanca.duracao_s, 1)}
+                        )
+                    )
+        finally:
+            self._pessoas = []
+            del modelo
+
+    def _avisar_chegada(self, bgr, pessoas: list[Pessoa]) -> None:  # noqa: ANN001
+        """A foto da chegada — **uma** por passagem — e o aviso junto.
+
+        Tirada do mesmo quadro em que o YOLO viu a pessoa, com a caixa já
+        desenhada: quem recebe no celular vê onde ela estava, sem precisar
+        procurar na imagem.
+        """
+        mais_certa = max(pessoas, key=lambda p: p.confianca)
+        foto = None
+        try:
+            foto = base64.b64encode(fotografar(bgr, pessoas)).decode("ascii")
+        except Exception as erro:  # noqa: BLE001 — sem foto o aviso ainda sai
+            print(f"[camera] a foto falhou: {erro}")
+
+        # A segunda foto: o rosto de perto, e a assinatura para reconhecer.
+        rosto = None
+        assinatura = None
+        if self._rostos is not None:
+            try:
+                analise = self._rostos.analisar(bgr, mais_certa)
+                rosto = base64.b64encode(analise.jpeg).decode("ascii")
+                assinatura = analise.assinatura
+            except Exception as erro:  # noqa: BLE001 — sem rosto o aviso ainda sai
+                print(f"[camera] o recorte do rosto falhou: {erro}")
+
+        print(
+            f"[camera] pessoa identificada ({mais_certa.confianca:.0%}"
+            f"{', rosto visível' if assinatura is not None else ', sem rosto de frente'})"
+        )
+        self._transmitir(
+            protocolo.evento(
+                {
+                    "tipo": "pessoa",
+                    "confianca": round(mais_certa.confianca, 3),
+                    "quantidade": len(pessoas),
+                    "foto": foto,
+                    "rosto": rosto,
+                    "assinatura": assinatura,
+                }
+            )
+        )
+
+    def _inferir(self, modelo, bgr) -> list[Pessoa]:  # noqa: ANN001
+        inicio = time.monotonic()
+        resultado = modelo.track(
+            bgr,
+            persist=True,
+            tracker=RASTREADOR,
+            classes=[PESSOA_COCO],
+            conf=CONFIANCA_DO_RASTREADOR,
+            imgsz=TAMANHO_DE_ENTRADA,
+            verbose=False,
+        )[0]
+        self._inferencia_ms = (time.monotonic() - inicio) * 1000
+
+        caixas = resultado.boxes
+        if caixas is None or len(caixas) == 0:
+            return []
+        altura, largura = resultado.orig_shape
+        ids = caixas.id.tolist() if caixas.id is not None else [None] * len(caixas)
+
+        pessoas = []
+        for (x1, y1, x2, y2), confianca, id_ in zip(
+            caixas.xyxy.tolist(), caixas.conf.tolist(), ids, strict=False
+        ):
+            if confianca < CONFIANCA_MINIMA:
+                continue
+            pessoas.append(
+                Pessoa(
+                    x=x1 / largura,
+                    y=y1 / altura,
+                    w=(x2 - x1) / largura,
+                    h=(y2 - y1) / altura,
+                    confianca=float(confianca),
+                    id=int(id_) if id_ is not None else None,
+                )
+            )
+        return pessoas
+
+
+AZUL_BGR = (235, 99, 37)  # #2563eb, o mesmo azul do overlay do painel
+
+
+def fotografar(bgr, pessoas: list[Pessoa]) -> bytes:  # noqa: ANN001
+    """JPEG do quadro com as pessoas marcadas, reduzido a 1280 de largura.
+
+    1080p inteiro passaria de 300KB; no WhatsApp a foto é vista num celular,
+    e 1280 guarda o rosto de quem está perto sem pesar no envio.
+    """
+    import cv2
+
+    imagem = bgr.copy()
+    altura, largura = imagem.shape[:2]
+    escala = altura / 540
+    for pessoa in pessoas:
+        x1, y1 = int(pessoa.x * largura), int(pessoa.y * altura)
+        x2, y2 = int((pessoa.x + pessoa.w) * largura), int((pessoa.y + pessoa.h) * altura)
+        cv2.rectangle(imagem, (x1, y1), (x2, y2), AZUL_BGR, max(2, int(2 * escala)))
+        rotulo = f"Pessoa {pessoa.confianca:.0%}"
+        fonte = cv2.FONT_HERSHEY_SIMPLEX
+        tamanho = 0.55 * escala
+        espessura = max(1, int(1.2 * escala))
+        (lt, at), base = cv2.getTextSize(rotulo, fonte, tamanho, espessura)
+        topo = y1 - at - base - 8 if y1 - at - base - 8 >= 0 else y1
+        # Preso dentro da imagem: quem está na borda direita teria o rótulo cortado.
+        esquerda = max(0, min(x1, largura - lt - 10))
+        cv2.rectangle(
+            imagem, (esquerda, topo), (esquerda + lt + 10, topo + at + base + 8), AZUL_BGR, -1
+        )
+        cv2.putText(imagem, rotulo, (esquerda + 5, topo + at + 4), fonte, tamanho,
+                    (255, 255, 255), espessura, cv2.LINE_AA)
+
+    if largura > 1280:
+        imagem = cv2.resize(imagem, (1280, int(altura * 1280 / largura)),
+                            interpolation=cv2.INTER_AREA)
+    ok, jpeg = cv2.imencode(".jpg", imagem, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    if not ok:
+        raise RuntimeError("cv2.imencode falhou")
+    return jpeg.tobytes()
+
+
+def _soltar_gpu() -> None:
+    """Devolve a VRAM do YOLO ao fechar a câmera.
+
+    A placa é dividida com o Ollama (5,2GB) e o Whisper; um detector parado
+    segurando memória é o que faz a próxima resposta do agente demorar.
+    """
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001 — sem torch não há o que soltar
+        pass

@@ -67,6 +67,8 @@ module.exports = {
           // Entrada de pacote: quem consome está em outro pacote do workspace.
           '(^|/)src/index\\.ts$',
           '\\.test\\.ts$',
+          // Service worker: quem carrega é o navegador, por `register('/sw.js')`.
+          '(^|/)public/sw\\.js$',
         ],
       },
       to: {},
@@ -87,7 +89,8 @@ module.exports = {
   options: {
     combinedDependencies: true,
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: '(node_modules|dist|\\.turbo)' },
+    // `dados/`: banco, fotos da câmera e o perfil do Chrome do WhatsApp.
+    exclude: { path: '(node_modules|dist|\\.turbo|/dados/|\\.wwebjs_cache)' },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
     enhancedResolveOptions: {

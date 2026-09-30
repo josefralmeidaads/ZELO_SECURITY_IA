@@ -488,6 +488,9 @@ const PAINEIS: readonly {
   { painel: 'audio', nomes: ['audio', 'microfone', 'som', 'dispositivos'] },
   { painel: 'frases', nomes: ['frases', 'rotinas'] },
   { painel: 'memoria', nomes: ['memoria', 'fatos'] },
+  // "Câmara" é como o Whisper às vezes escreve "câmera" — e o nome do aparelho
+  // não muda nada: só existe a da Entrada.
+  { painel: 'camera', nomes: ['camera', 'cameras', 'camara'] },
 ]
 
 /**
@@ -1102,6 +1105,13 @@ export class ResolvedorDeIntencao {
       candidato.nomes.some((nome) => contemExpressao(texto, nome)),
     )
     if (alvo === undefined) return undefined
+
+    // Antes do verbo de abrir e da regra do nome curto: "feche a câmera" tem o
+    // nome e só três palavras, e sem esta checagem abriria o que pediu para
+    // fechar.
+    if (VERBOS_DE_FECHAR.some((verbo) => contemExpressao(texto, verbo))) {
+      return { tipo: 'abrir_painel', painel: alvo.painel, fechar: true }
+    }
 
     if (VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))) {
       return { tipo: 'abrir_painel', painel: alvo.painel }

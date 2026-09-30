@@ -171,6 +171,13 @@ const EsquemaAmbiente = z.object({
    */
   PONTE_CASA_URL: z.url().default('http://127.0.0.1:8787'),
 
+  /**
+   * A ponte da câmera da Entrada (`integrations/camera`), por WebSocket.
+   * Local pelo mesmo motivo da ponte da casa: não tem autenticação, e quem
+   * cobra token de quem assiste é esta API.
+   */
+  PONTE_CAMERA_URL: z.url().default('ws://127.0.0.1:8790/fluxo'),
+
   // --- Painel (fase 5) ---
   /**
    * Origens do painel no Vite, separadas por vírgula.

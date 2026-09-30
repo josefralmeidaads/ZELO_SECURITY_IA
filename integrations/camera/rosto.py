@@ -1,0 +1,136 @@
+"""O rosto de quem foi identificado: o recorte de perto e a assinatura.
+
+Dois modelos do `opencv_zoo`, que o OpenCV já roda sem nada instalado a mais:
+
+- **YuNet** acha o rosto dentro da caixa da pessoa (230KB, CPU, ~5ms).
+- **SFace** transforma o rosto alinhado em 128 números — a assinatura. Duas
+  fotos da mesma pessoa dão assinaturas próximas (cosseno ≥ ~0,36 no LFW,
+  o limiar que o próprio modelo publica).
+
+Escolhidos contra InsightFace e `face_recognition` porque os dois exigem
+compilar no Windows (onnx/dlib) e o ganho de acurácia não paga isso num
+portão de casa. Sem torch e sem GPU: a placa já é do YOLO e do Ollama.
+
+**Biometria só com nome dado pelo dono.** A assinatura viaja junto com a foto,
+mas só vira cadastro quando o Jose responde com um nome — é a regra do
+SAFE_HOUSE ("ninguém é mapeado para perguntar depois") aplicada aqui:
+desconhecido continua sendo só presença.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .protocolo import Pessoa
+
+PASTA = Path(__file__).resolve().parent / "modelos"
+DETECTOR = os.environ.get("CAMERA_ROSTO_DETECTOR", str(PASTA / "face_detection_yunet_2023mar.onnx"))
+RECONHECEDOR = os.environ.get(
+    "CAMERA_ROSTO_RECONHECEDOR", str(PASTA / "face_recognition_sface_2021dec.onnx")
+)
+
+# Abaixo disso o YuNet está chutando — na câmera do portão, a 1080p, um rosto
+# de frente pontua acima de 0,8.
+CONFIANCA_DO_ROSTO = 0.6
+
+# Altura do recorte que vai para o celular. O rosto de quem está no portão tem
+# ~60px na imagem cheia; ampliar para 480 não inventa detalhe, mas é o que
+# deixa ver no WhatsApp sem precisar dar zoom com os dedos.
+ALTURA_DO_RECORTE = 480
+
+
+@dataclass(frozen=True, slots=True)
+class Rosto:
+    """O recorte ampliado, e a assinatura quando havia um rosto de verdade."""
+
+    jpeg: bytes
+    assinatura: list[float] | None
+
+
+class Rostos:
+    """Carrega os modelos uma vez. Uma instância por sessão da câmera."""
+
+    def __init__(self) -> None:
+        self._detector = cv2.FaceDetectorYN.create(DETECTOR, "", (320, 320), CONFIANCA_DO_ROSTO)
+        self._reconhecedor = cv2.FaceRecognizerSF.create(RECONHECEDOR, "")
+
+    def analisar(self, bgr: np.ndarray, pessoa: Pessoa) -> Rosto:
+        """O rosto da pessoa, ou — de costas, longe — a cabeça ampliada.
+
+        Sem rosto, o recorte ainda sai: a parte de cima da caixa é onde a cabeça
+        está, e é a foto que um humano quer ver. Só a assinatura fica de fora,
+        porque ela sem rosto seria ruído com cara de identidade.
+        """
+        altura, largura = bgr.shape[:2]
+        x1 = max(0, int(pessoa.x * largura))
+        y1 = max(0, int(pessoa.y * altura))
+        x2 = min(largura, int((pessoa.x + pessoa.w) * largura))
+        y2 = min(altura, int((pessoa.y + pessoa.h) * altura))
+        regiao = bgr[y1:y2, x1:x2]
+
+        rosto = self._achar(regiao)
+        if rosto is None:
+            # Sem rosto, a **pessoa inteira** ampliada, com margem. A primeira
+            # versão recortava só a cabeça, e a primeira passagem real
+            # (2026-09-30, 14:11) mostrou o erro: um motociclista a ~60px de
+            # altura tinha uma cabeça de ~15px, e o recorte virou borrão. O corpo
+            # inteiro, de perto, mostra roupa, moto, o que carrega — que é o que
+            # dá para ver de quem está longe ou de costas.
+            margem_x = int((x2 - x1) * 0.5)
+            margem_y = int((y2 - y1) * 0.25)
+            return Rosto(_ampliar(bgr, x1 - margem_x, y1 - margem_y, x2 + margem_x, y2 + margem_y), None)
+
+        alinhado = self._reconhecedor.alignCrop(regiao, rosto)
+        assinatura = self._reconhecedor.feature(alinhado).flatten().astype(np.float32)
+        assinatura /= max(float(np.linalg.norm(assinatura)), 1e-6)
+
+        fx, fy, fw, fh = (float(v) for v in rosto[:4])
+        # 60% de margem: o rosto com cabelo e queixo, não um olho gigante.
+        margem_x, margem_y = fw * 0.6, fh * 0.6
+        return Rosto(
+            _ampliar(
+                bgr,
+                int(x1 + fx - margem_x),
+                int(y1 + fy - margem_y),
+                int(x1 + fx + fw + margem_x),
+                int(y1 + fy + fh + margem_y),
+            ),
+            [round(float(v), 5) for v in assinatura],
+        )
+
+    def _achar(self, regiao: np.ndarray) -> np.ndarray | None:
+        if regiao.size == 0:
+            return None
+        altura, largura = regiao.shape[:2]
+        self._detector.setInputSize((largura, altura))
+        _, rostos = self._detector.detect(regiao)
+        if rostos is None or len(rostos) == 0:
+            return None
+        return max(rostos, key=lambda r: float(r[-1]))
+
+
+def _ampliar(bgr: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> bytes:
+    altura, largura = bgr.shape[:2]
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(largura, max(x2, x1 + 1)), min(altura, max(y2, y1 + 1))
+    recorte = bgr[y1:y2, x1:x2]
+    escala = ALTURA_DO_RECORTE / recorte.shape[0]
+    recorte = cv2.resize(
+        recorte,
+        (max(1, int(recorte.shape[1] * escala)), ALTURA_DO_RECORTE),
+        interpolation=cv2.INTER_CUBIC if escala > 1 else cv2.INTER_AREA,
+    )
+    ok, jpeg = cv2.imencode(".jpg", recorte, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise RuntimeError("cv2.imencode falhou no recorte do rosto")
+    return jpeg.tobytes()
+
+
+def semelhanca(a: list[float], b: list[float]) -> float:
+    """Cosseno entre duas assinaturas já normalizadas."""
+    return float(np.dot(np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32)))

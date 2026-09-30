@@ -1,0 +1,19 @@
+diff --git a/src/util/Injected/Utils.js b/src/util/Injected/Utils.js
+index 540078a9d07b3df07ccd51b030556a72af4cf650..c101df61a66be6fb3bb485a304bc2647060efe86 100644
+--- a/src/util/Injected/Utils.js
++++ b/src/util/Injected/Utils.js
+@@ -483,6 +483,14 @@ exports.LoadUtils = () => {
+             ...extraOptions,
+         };
+ 
++        // MediaData is a model whose private __x_id field collides with Msg's
++        // internal id field when its enumerable properties are spread above,
++        // breaking getValidatedSender() during Msg initialization.
++        // Upstream: wwebjs/whatsapp-web.js#201923 (IRON_MAN_IA, 2026-09-30).
++        if (message.__x_id) {
++            delete message.__x_id;
++        }
++
+         // Bot's won't reply if canonicalUrl is set (linking)
+         if (botOptions) {
+             delete message.canonicalUrl;
