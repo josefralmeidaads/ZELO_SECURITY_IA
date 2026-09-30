@@ -9,6 +9,7 @@ docs/planejamento.md §5 manda evitar.
 from __future__ import annotations
 
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -66,6 +67,47 @@ class AltoFalanteIndisponivel(RuntimeError):
     """Nenhum dispositivo de saída utilizável."""
 
 
+# Host APIs que o PortAudio enumera mas que o pipeline não consegue abrir.
+#
+# O WDM-KS não implementa a API bloqueante: `OutputStream.write` devolve
+# `Blocking API not supported yet [-9999]` em **qualquer** dispositivo dele.
+# Na entrada, ele não converte taxa: pedir 16kHz a um microfone que roda a
+# 48kHz dá `Invalid device [-9996]`. Não é limitação do aparelho — é do
+# backend. E como todo aparelho real aparece também no MME, no DirectSound e
+# no WASAPI, esconder o WDM-KS da escolha não tira opção nenhuma; só tira a
+# que nunca funcionaria.
+#
+# Isto custou dois boots: uma caixa Bluetooth escolhida pelo painel caiu no
+# WDM-KS e o pipeline morreu no `Falante`; depois, o microfone USB só batia
+# pelo nome com a entrada WDM-KS dele, e o PortAudio recusou abri-la.
+HOSTS_QUE_NAO_ABREM = frozenset({"Windows WDM-KS"})
+
+
+def pipeline_abre(dispositivo: dict) -> bool:
+    """Este aparelho aceita o modo de captura e reprodução do pipeline?
+
+    Host API que o PortAudio não reconhece passa: vetar o desconhecido
+    esconderia um dispositivo bom por causa de uma versão nova da lib.
+    """
+    import sounddevice
+
+    try:
+        host = sounddevice.query_hostapis(int(dispositivo["hostapi"]))
+    except Exception:  # noqa: BLE001 — host desconhecido não é motivo de veto
+        return True
+    return str(host["name"]) not in HOSTS_QUE_NAO_ABREM
+
+
+def _normalizar(nome: str) -> str:
+    """Nome sem o prefixo numérico que o Windows põe e tira.
+
+    Trocar o USB de porta vira "Microfone (USB Audio Device)" em
+    "Microfone (5- USB Audio Device)". É o mesmo aparelho; a escolha salva
+    não pode deixar de reconhecê-lo por isso.
+    """
+    return re.sub(r"\(\d+-\s*", "(", nome.strip().lower())
+
+
 def achar_dispositivo(
     procurado: str | None, entrada: bool
 ) -> tuple[int | None, str | None]:
@@ -111,12 +153,19 @@ def achar_dispositivo(
                 f"O dispositivo [{indice}] não tem canal de {lado}. "
                 f"Usando a {lado} padrão do Windows."
             )
+        if not pipeline_abre(dispositivo):
+            return None, (
+                f"O dispositivo [{indice}] está no WDM-KS, que o pipeline não "
+                f"consegue abrir. Usando a {lado} padrão do Windows."
+            )
         return indice, None
 
     for indice, dispositivo in enumerate(sounddevice.query_devices()):
         if dispositivo[campo] <= 0:
             continue
-        if alvo in str(dispositivo["name"]).lower():
+        if not pipeline_abre(dispositivo):
+            continue
+        if _normalizar(alvo) in _normalizar(str(dispositivo["name"])):
             return indice, None
 
     return None, (
@@ -163,20 +212,52 @@ class Falante:
         self._ao_nivel = ao_nivel
         self._ultimo_aviso = 0.0
 
+    def _abrir(self, dispositivo: int | None):  # noqa: ANN202
+        stream = self._sd.OutputStream(
+            samplerate=self._taxa,
+            channels=1,
+            dtype="int16",
+            device=dispositivo,
+        )
+        stream.start()
+        return stream
+
     def __enter__(self) -> Falante:
+        """Abre a saída — e, se a escolhida recusar, a padrão do Windows.
+
+        Mesmo raciocínio de `achar_dispositivo`: existir na lista não é o
+        mesmo que abrir. Aparelho Bluetooth troca de perfil sozinho, driver
+        fica ocupado, host API não aceita o modo que este código usa. Morrer
+        aqui joga fora wake word, STT e Piper já carregados por causa do
+        alto-falante — e o agente sabe falar em outro.
+
+        O erro do PortAudio vai junto no aviso: sem ele, "não consegui abrir"
+        não diz se foi taxa, canal ou host API, e a próxima sessão começa
+        adivinhando.
+        """
         try:
-            self._stream = self._sd.OutputStream(
-                samplerate=self._taxa,
-                channels=1,
-                dtype="int16",
-                device=self._dispositivo,
-            )
-            self._stream.start()
+            self._stream = self._abrir(self._dispositivo)
         except Exception as erro:
-            raise AltoFalanteIndisponivel(
-                "Não consegui abrir a saída de áudio. "
-                "Rode `python -m voice.audio.listar` para ver os dispositivos."
-            ) from erro
+            if self._dispositivo is None:
+                raise AltoFalanteIndisponivel(
+                    f"Não consegui abrir a saída de áudio: {erro}\n"
+                    "Rode `python -m voice.audio.listar` para ver os "
+                    "dispositivos."
+                ) from erro
+
+            print(
+                f"[audio] A saída escolhida recusou abrir: {erro}\n"
+                "[audio] Usando a saída padrão do Windows."
+            )
+            try:
+                self._stream = self._abrir(None)
+                self._dispositivo = None
+            except Exception as recaida:
+                raise AltoFalanteIndisponivel(
+                    f"Não consegui abrir a saída de áudio: {recaida}\n"
+                    "Rode `python -m voice.audio.listar` para ver os "
+                    "dispositivos."
+                ) from recaida
 
         self._thread = threading.Thread(target=self._reproduzir, daemon=True)
         self._thread.start()

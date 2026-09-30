@@ -173,6 +173,10 @@ class Cerebro:
             except Exception:  # noqa: BLE001 — ver docstring
                 time.sleep(3.0)
                 continue
+            # O prazo de 5s é para conectar. Deixado no socket, vale também
+            # para o `recv` — e ordem do painel é rara: a conexão caía por
+            # silêncio e reabria a cada 6s, para sempre.
+            socket.settimeout(None)
 
             try:
                 while True:

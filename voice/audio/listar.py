@@ -17,8 +17,23 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from .reproducao import pipeline_abre
+
 RAIZ = Path(__file__).resolve().parents[2]
 ENV = RAIZ / ".env"
+
+
+def _oferecivel(dispositivo: dict, campo: str) -> bool:
+    """Vale a pena mostrar este aparelho para quem vai escolher?
+
+    Só entra na lista o que tem canal do lado certo **e** o que o pipeline
+    consegue mesmo abrir. Oferecer um aparelho WDM-KS é oferecer um boot
+    quebrado: o PortAudio não o abre como o pipeline pede, e quem clicou não tem como saber
+    disso pelo nome. Ver `HOSTS_QUE_NAO_ABREM`.
+    """
+    if int(dispositivo[campo]) < 1:
+        return False
+    return pipeline_abre(dispositivo)
 
 
 def inventario(entrada: bool) -> list[dict[str, object]]:
@@ -44,7 +59,7 @@ def inventario(entrada: bool) -> list[dict[str, object]]:
             "padraoDoSistema": indice == padrao,
         }
         for indice, dispositivo in enumerate(sounddevice.query_devices())
-        if int(dispositivo[campo]) >= 1
+        if _oferecivel(dispositivo, campo)
     ]
 
 
@@ -62,7 +77,7 @@ def _mostrar(titulo: str, entrada: bool) -> list[tuple[int, str, int, int]]:
             int(dispositivo["default_samplerate"]),
         )
         for indice, dispositivo in enumerate(sounddevice.query_devices())
-        if int(dispositivo[campo]) >= 1
+        if _oferecivel(dispositivo, campo)
     ]
 
     print(f"\n{titulo}:\n")

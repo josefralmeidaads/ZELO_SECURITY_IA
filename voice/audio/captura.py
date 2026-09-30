@@ -57,22 +57,49 @@ class Microfone:
             print(f"[audio] {status}")
         self._fila.put(dados[:, 0].copy())
 
+    def _abrir(self, dispositivo: int | str | None):  # noqa: ANN202
+        stream = self._sd.InputStream(
+            samplerate=self._taxa,
+            blocksize=self._quadro,
+            dtype="int16",
+            channels=1,
+            device=dispositivo,
+            callback=self._ao_receber,
+        )
+        stream.start()
+        return stream
+
     def __enter__(self) -> Microfone:
+        """Abre a entrada — e, se a escolhida recusar, a padrão do Windows.
+
+        Simétrico ao `Falante`: estar na lista não garante que abre, e o
+        pipeline inteiro cair porque o microfone de ontem mudou de perfil é
+        caro demais para o que é uma troca de aparelho. O erro do PortAudio
+        vai no aviso, porque é ele que diz se foi taxa, canal ou host API.
+        """
         try:
-            self._stream = self._sd.InputStream(
-                samplerate=self._taxa,
-                blocksize=self._quadro,
-                dtype="int16",
-                channels=1,
-                device=self._dispositivo,
-                callback=self._ao_receber,
-            )
-            self._stream.start()
+            self._stream = self._abrir(self._dispositivo)
         except Exception as erro:
-            raise MicrofoneIndisponivel(
-                "Não consegui abrir o microfone. "
-                "Rode `python -m voice.audio.listar` para ver os dispositivos."
-            ) from erro
+            if self._dispositivo is None:
+                raise MicrofoneIndisponivel(
+                    f"Não consegui abrir o microfone: {erro}\n"
+                    "Rode `python -m voice.audio.listar` para ver os "
+                    "dispositivos."
+                ) from erro
+
+            print(
+                f"[audio] O microfone escolhido recusou abrir: {erro}\n"
+                "[audio] Usando a entrada padrão do Windows."
+            )
+            try:
+                self._stream = self._abrir(None)
+                self._dispositivo = None
+            except Exception as recaida:
+                raise MicrofoneIndisponivel(
+                    f"Não consegui abrir o microfone: {recaida}\n"
+                    "Rode `python -m voice.audio.listar` para ver os "
+                    "dispositivos."
+                ) from recaida
         return self
 
     def __exit__(
