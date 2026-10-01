@@ -5,7 +5,7 @@ import { ZodError } from 'zod'
 import type { Saude } from '@iron/contracts'
 import { ErroDeDominio } from '@iron/domain-core'
 
-import type { PonteDaCamera } from '../../infrastructure/camera/ponte-da-camera.js'
+import type { CamerasAoVivo } from '../../infrastructure/camera/cameras-ao-vivo.js'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { exigirToken, redigirUrl } from './autenticacao.js'
 import { montarCameraEAvisos } from './camera-e-avisos.js'
@@ -32,7 +32,7 @@ export type DependenciasDoServidor = DependenciasDeConversa &
      * A mesma ponte que o `ProcessarEnunciado` usa para o PTZ por voz. Ausente
      * (testes), as rotas da câmera criam a sua.
      */
-    readonly camera?: PonteDaCamera
+    readonly camera?: CamerasAoVivo
   }
 
 export async function criarServidor(

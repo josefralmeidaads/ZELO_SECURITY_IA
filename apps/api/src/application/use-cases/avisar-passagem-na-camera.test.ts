@@ -241,13 +241,13 @@ test('porta, desconhecida: campainha em todos, foto e a pergunta', async () => {
   perguntas.length = 0
   await caso.naPorta({ passagemId: 'p9', trilha: 1 })
 
-  const frase = 'Senhor, alguém está na porta de entrada da sua casa.'
+  const frase = 'Senhor, alguém está na porta da entrada.'
   assert.deepEqual(tocadas, [
     ['jarvis', frase],
     ['alexa', frase],
   ])
   const naPorta = push.recebidos.find((aviso) => aviso.tipo === 'porta')
-  assert.equal(naPorta?.titulo, '🔔 Alguém na porta de entrada')
+  assert.equal(naPorta?.titulo, '🔔 Alguém na porta da entrada')
   assert.equal(naPorta.passagemId, 'p9')
   const comFoto = whatsapp.recebidos.find((aviso) => aviso.tipo === 'porta')
   assert.equal(comFoto?.fotos?.original, ORIGINAL)
@@ -269,13 +269,10 @@ test('porta, conhecida: chama pelo nome e não pergunta', async () => {
   perguntas.length = 0
   await caso.naPorta({ passagemId: 'p10', trilha: 1 })
 
-  assert.equal(
-    tocadas[0]?.[1],
-    `Senhor, ${NOME} está na porta de entrada da sua casa.`,
-  )
+  assert.equal(tocadas[0]?.[1], `Senhor, ${NOME} está na porta da entrada.`)
   assert.equal(
     push.recebidos.find((aviso) => aviso.tipo === 'porta')?.titulo,
-    `🔔 ${NOME} na porta de entrada`,
+    `🔔 ${NOME} na porta da entrada`,
   )
   assert.deepEqual(perguntas, [])
 })
@@ -294,10 +291,7 @@ test('porta antes da foto: espera o reconhecimento para dizer o nome', async () 
   })
   await tocando
 
-  assert.equal(
-    tocadas[0]?.[1],
-    `Senhor, ${NOME} está na porta de entrada da sua casa.`,
-  )
+  assert.equal(tocadas[0]?.[1], `Senhor, ${NOME} está na porta da entrada.`)
 })
 
 test('porta com duas pessoas: o nome da foto só vale para a trilha dela', async () => {
@@ -317,8 +311,8 @@ test('porta com duas pessoas: o nome da foto só vale para a trilha dela', async
   assert.deepEqual(
     tocadas.filter(([quem]) => quem === 'jarvis').map(([, frase]) => frase),
     [
-      'Senhor, alguém está na porta de entrada da sua casa.',
-      'Senhor, Maria está na porta de entrada da sua casa.',
+      'Senhor, alguém está na porta da entrada.',
+      'Senhor, Maria está na porta da entrada.',
     ],
   )
 })
@@ -356,4 +350,48 @@ test('uma campainha fora do ar não cala a outra nem o push', async () => {
   assert.deepEqual(falhas, ['alexa'])
   assert.equal(tocadas.length, 1)
   assert.equal(push.recebidos[0]?.tipo, 'porta')
+})
+
+test('Quintal: o nome da câmera na frase, e canal desligado não toca', async () => {
+  const push = gravador('push')
+  const whatsapp = gravador('whatsapp')
+  const tocadas: string[] = []
+  const caso = new AvisarPassagemNaCamera({
+    imediatos: [push],
+    comFoto: [whatsapp],
+    voz: { dizer: () => undefined },
+    camera: () => 'Quintal',
+    canais: () => ({ jarvis: true, alexa: false, push: true, whatsapp: false }),
+    campainhas: [
+      {
+        nome: 'jarvis',
+        tocar: (frase) => {
+          tocadas.push(`jarvis: ${frase}`)
+          return Promise.resolve()
+        },
+      },
+      {
+        nome: 'alexa',
+        tocar: (frase) => {
+          tocadas.push(`alexa: ${frase}`)
+          return Promise.resolve()
+        },
+      },
+    ],
+    relogio: { agora: () => AGORA },
+    rostos: {
+      listar: () => [],
+      lembrar: () => undefined,
+      esquecer: () => undefined,
+    },
+    passagens: { assinaturasDe: () => undefined, marcar: () => undefined },
+  })
+
+  await caso.naPorta({ motivo: 'entrou' })
+
+  assert.deepEqual(tocadas, [
+    'jarvis: Senhor, alguém entrou pela porta do quintal.',
+  ])
+  assert.equal(push.recebidos[0]?.titulo, '🔔 Alguém na porta do quintal')
+  assert.equal(whatsapp.recebidos.length, 0)
 })

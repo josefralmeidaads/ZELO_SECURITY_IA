@@ -1,6 +1,7 @@
 import { WebSocket } from 'node:http'
 
 import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
+import type { FonteDaCamera } from './cameras-salvas.js'
 
 /**
  * Quem assiste a câmera pelo painel. A API repassa, não interpreta: o quadro
@@ -115,6 +116,7 @@ export class PonteDaCamera implements ControleDaCamera {
   #seguindo = false
   #soltarPedido: (() => void) | undefined
   #prazoDoPedido: ReturnType<typeof setTimeout> | undefined
+  #fonte: FonteDaCamera | undefined
 
   /**
    * Nasce sem ouvintes: o `ProcessarEnunciado` precisa dela (o PTZ por voz)
@@ -127,6 +129,48 @@ export class PonteDaCamera implements ControleDaCamera {
 
   ouvir(ouvintes: OuvintesDaCamera): void {
     this.#ouvintes = ouvintes
+  }
+
+  /** A câmera saiu da lista: solta a sessão, a vigilância e os pedidos. */
+  encerrar(): void {
+    this.vigiar(false)
+    clearTimeout(this.#prazoDoPedido)
+    this.#soltarPedido = undefined
+    this.#espectadores.clear()
+    this.#desligar()
+  }
+
+  /**
+   * A zona da porta desenhada no painel, aplicada na hora: a ponte troca a
+   * vigia sem reabrir a câmera.
+   */
+  definirZona(zonaDaPorta: string): void {
+    if (this.#fonte !== undefined) {
+      const { zonaDaPorta: _antiga, ...resto } = this.#fonte
+      this.#fonte = zonaDaPorta === '' ? resto : { ...resto, zonaDaPorta }
+    }
+    this.#mandar({ tipo: 'zona', zona: zonaDaPorta })
+  }
+
+  /**
+   * Qual câmera abrir — escolhida no "Config. Câmera".
+   *
+   * Vai na primeira mensagem de cada conexão. Trocada com o socket aberto, a
+   * API reconecta: é a ponte que troca a transmissão, e ela só olha a fonte
+   * quando alguém chega.
+   */
+  definirFonte(fonte: FonteDaCamera): void {
+    const mudou = JSON.stringify(fonte) !== JSON.stringify(this.#fonte)
+    this.#fonte = fonte
+    const socket = this.#socket
+    if (!mudou || socket === undefined) return
+    this.#socket = undefined
+    this.#ultimoEstado = undefined
+    socket.close()
+    for (const estado of this.#espectadores.values()) {
+      estado.precisaDeChave = true
+    }
+    this.#conectar()
   }
 
   /** Devolve a função de sair. */
@@ -241,6 +285,10 @@ export class PonteDaCamera implements ControleDaCamera {
     this.#socket = socket
 
     socket.addEventListener('open', () => {
+      // Antes de tudo: a ponte decide qual câmera abrir por esta mensagem.
+      if (this.#fonte !== undefined) {
+        socket.send(JSON.stringify({ tipo: 'fonte', ...this.#fonte }))
+      }
       // A ponte pode ter reiniciado: o modo de seguir é reafirmado.
       if (this.#seguindo) {
         socket.send(JSON.stringify({ tipo: 'seguir', ligar: true }))

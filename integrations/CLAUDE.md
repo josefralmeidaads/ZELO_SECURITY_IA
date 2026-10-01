@@ -117,3 +117,20 @@ conhece?".
   sessão em `apps/api/dados/alexa/` (credencial, fora do Git).
 - No navegador, o som só sai com a página aberta e já tocada uma vez (regra de
   áudio dos navegadores). Celular com a tela apagada recebe o push.
+
+### Várias câmeras, Config. Câmera e zona presa ao chão (2026-10-01)
+
+- **Uma sessão da DLL por processo** (`sessao_yoosee.py`): `iv_access_init`
+  uma vez, um `start_av_link` por câmera, toda chamada sob a mesma trava. A
+  segunda inicialização por cima da primeira derrubou a ponte.
+- **A ponte abre uma transmissão por câmera** (`Gerente`, por `Fonte.id`); a
+  API mantém um socket por câmera (`CamerasAoVivo`). A **principal** é a que a
+  voz move — "abra a câmera do quintal" a troca.
+- **RTSP** (`fonte_rtsp.py`) para câmera IP qualquer: a Yoosee aceita só UDP.
+  O PTZ pelo ONVIF da Yoosee é de fachada (aceita e não move, medido por foto).
+- **Zona presa ao chão** (`ancora.py`): miniatura de referência guardada ao
+  desenhar a zona; correlação de fase com a FFT do numpy (o `phaseCorrelate`
+  do OpenCV 5.0.0 daqui devolve ~0 até para a imagem contra ela mesma). Câmera
+  girada: a zona some e a campainha cala; de volta, a zona reaparece e
+  acompanha o pequeno desvio do motor. Referências em
+  `apps/api/dados/camera/zonas/` (fora do Git).

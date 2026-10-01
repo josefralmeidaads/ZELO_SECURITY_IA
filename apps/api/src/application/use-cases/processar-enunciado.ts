@@ -2,7 +2,9 @@ import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { AvisadorDeEscuta } from '../../domain/ports/avisador-de-escuta.js'
+import type { CatalogoDeCameras } from '../../domain/ports/catalogo-de-cameras.js'
 import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
+import { daCamera } from '../../domain/services/lugar-da-camera.js'
 import type {
   LocalizadorDeVideo,
   Navegador,
@@ -92,6 +94,8 @@ export interface DependenciasDeProcessamento {
   readonly computador?: ControladorDoComputador
   /** O PTZ da Entrada. Ausente = o agente diz que não alcança a câmera. */
   readonly camera?: ControleDaCamera
+  /** As câmeras salvas, pelo nome dito: "abra a câmera do quintal". */
+  readonly cameras?: CatalogoDeCameras
   /** D31, passo 1. Ausente = o agente não abre site nenhum. */
   readonly navegador?: Navegador
   /** Descobre o primeiro vídeo da busca. Ausente = abre a busca e diz isso. */
@@ -353,6 +357,28 @@ export class ProcessarEnunciado {
 
     if (intencao.tipo === 'registrar_fato') {
       return this.guardarFato(interacao, intencao)
+    }
+
+    if (
+      intencao.tipo === 'abrir_painel' &&
+      intencao.camera !== undefined &&
+      intencao.fechar !== true &&
+      this.deps.cameras !== undefined
+    ) {
+      // A câmera pelo nome: vira a principal, e o painel abre nela.
+      const escolhida = this.deps.cameras.escolherPorNome(intencao.camera)
+      const conhecidas = this.deps.cameras.nomes()
+      const texto =
+        escolhida !== undefined
+          ? `Abrindo a câmera ${daCamera(escolhida)}, senhor.`
+          : `Não conheço a câmera ${intencao.camera}, senhor.${
+              conhecidas.length === 0
+                ? ''
+                : ` Conheço: ${conhecidas.join(' e ')}.`
+            }`
+      interacao.registrarResposta(texto)
+      interacao.concluir(escolhida === undefined ? 'falha' : 'sucesso')
+      return { tipo: 'responder', texto, interacao }
     }
 
     if (intencao.tipo === 'abrir_painel') {

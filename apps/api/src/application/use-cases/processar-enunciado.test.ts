@@ -5,6 +5,7 @@ import { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
 import { Rotina } from '../../domain/entities/rotina.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
+import type { CatalogoDeCameras } from '../../domain/ports/catalogo-de-cameras.js'
 import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
 import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
@@ -135,10 +136,12 @@ class MemoriaDeTeste implements GravadorDeFato {
 function processador(
   memoria = new MemoriaDeTeste(),
   camera?: ControleDaCamera,
+  cameras?: CatalogoDeCameras,
 ): ProcessarEnunciado {
   let contador = 0
   return new ProcessarEnunciado({
     ...(camera === undefined ? {} : { camera }),
+    ...(cameras === undefined ? {} : { cameras }),
     resolvedor: new ResolvedorDeIntencao(0.5),
     controlador: new CasaDeTeste(CASA),
     rotinas: {
@@ -448,7 +451,9 @@ test('"abre a câmera da entrada" abre a camada da câmera', async () => {
   assert.deepEqual(desfecho.interacao.intencao, {
     tipo: 'abrir_painel',
     painel: 'camera',
+    camera: 'entrada',
   })
+  // Sem catálogo de câmeras ligado, abre a principal como sempre abriu.
   assert.match(
     desfecho.tipo === 'responder' ? desfecho.texto : '',
     /Abrindo a câmera da entrada, senhor/,
@@ -566,6 +571,39 @@ test('"mova a câmera para a direita" gira de verdade e confirma sem o LLM', asy
     'Seguindo a pessoa na câmera, senhor.',
   )
   assert.deepEqual(pedidos, ['girar DIREITA', 'seguir true'])
+})
+
+test('"abra a câmera do quintal" torna a do quintal principal; nome estranho não', async () => {
+  const escolhidas: string[] = []
+  const salvas = ['Entrada', 'Quintal']
+  const agente = processador(new MemoriaDeTeste(), undefined, {
+    escolherPorNome: (nome) => {
+      const achada = salvas.find((salva) => salva.toLowerCase() === nome)
+      if (achada !== undefined) escolhidas.push(achada)
+      return achada
+    },
+    nomes: () => salvas,
+  })
+
+  const quintal = await agente.executar(
+    'sessao-1',
+    Enunciado.de('abra a câmera do quintal'),
+  )
+  assert.equal(
+    quintal.tipo === 'responder' ? quintal.texto : '',
+    'Abrindo a câmera do quintal, senhor.',
+  )
+  assert.deepEqual(escolhidas, ['Quintal'])
+
+  const garagem = await agente.executar(
+    'sessao-1',
+    Enunciado.de('troque para a câmera da garagem'),
+  )
+  assert.equal(
+    garagem.tipo === 'responder' ? garagem.texto : '',
+    'Não conheço a câmera garagem, senhor. Conheço: Entrada e Quintal.',
+  )
+  assert.equal(garagem.interacao.resultado, 'falha')
 })
 
 test('sem câmera ligada ao agente, diz que não alcança — não finge', async () => {

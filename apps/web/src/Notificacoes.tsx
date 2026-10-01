@@ -59,6 +59,7 @@ export function Notificacoes(): React.JSX.Element {
       <Push estado={estado} pedir={pedir} />
       <WhatsApp estado={estado} pedir={pedir} />
       <Alexa estado={estado} pedir={pedir} />
+      <CanaisDaCampainha estado={estado} pedir={pedir} />
 
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <h3 className="rotulo-hud text-accent">pessoas conhecidas</h3>
@@ -109,10 +110,10 @@ export function Notificacoes(): React.JSX.Element {
           <span className="rotulo-hud">vigilância contínua</span>
         </label>
         <p className="text-xs text-muted-foreground">
-          Mantém a câmera e o YOLO rodando com o painel fechado, para o aviso
-          chegar mesmo sem ninguém olhando. Custa ~1GB de VRAM e ~30ms de GPU
-          por quadro, disputados com o Ollama — desligada, só há aviso com a
-          câmera aberta.
+          Mantém todas as câmeras salvas e o YOLO de cada uma rodando com o
+          painel fechado, para o aviso chegar mesmo sem ninguém olhando. Cada
+          câmera custa ~1GB de VRAM e ~30ms de GPU por quadro, disputados com o
+          Ollama — desligada, só há aviso com a câmera aberta.
         </p>
       </section>
 
@@ -454,6 +455,59 @@ function paraE164(mascarado: string): string | undefined {
   return /^\d{2}9\d{8}$/.test(digitos) ? `+55${digitos}` : undefined
 }
 
+// --- Campainha ------------------------------------------------------------
+
+const CANAIS: readonly {
+  chave: keyof Estado['campainha']
+  rotulo: string
+}[] = [
+  { chave: 'jarvis', rotulo: 'Jarvis — caixas do PC e navegadores abertos' },
+  { chave: 'alexa', rotulo: 'Alexa — som de campainha e a frase nos Echos' },
+  { chave: 'push', rotulo: 'Push no celular' },
+  { chave: 'whatsapp', rotulo: 'WhatsApp, com a foto e o "você conhece?"' },
+]
+
+/**
+ * Onde a campainha da porta toca. Cada canal liga e desliga sozinho; o
+ * Google (Nest) entra aqui quando houver o adaptador.
+ */
+function CanaisDaCampainha({
+  estado,
+  pedir,
+}: {
+  estado: Estado
+  pedir: (pedido: PedidoDeNotificacao) => void
+}): React.JSX.Element {
+  return (
+    <section className="flex flex-col gap-2 border-t border-border pt-4">
+      <h3 className="rotulo-hud text-accent">campainha da porta toca em</h3>
+      <p className="text-xs text-muted-foreground">
+        Quando alguém chega à zona da porta vindo de fora. A zona se desenha na
+        camada da câmera (7).
+      </p>
+      {CANAIS.map(({ chave, rotulo }) => (
+        <label key={chave} className="flex cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            checked={estado.campainha[chave]}
+            onChange={(evento) => {
+              pedir({
+                tipo: 'campainha.canais',
+                canais: { ...estado.campainha, [chave]: evento.target.checked },
+              })
+            }}
+            className="h-4 w-4 accent-(--color-accent)"
+          />
+          <span className="text-xs">{rotulo}</span>
+        </label>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Google Assistant (Nest): em breve.
+      </p>
+    </section>
+  )
+}
+
 // --- Alexa ----------------------------------------------------------------
 
 const ROTULO_DA_ALEXA: Record<Estado['alexa']['estado'], string> = {
@@ -551,7 +605,7 @@ function Alexa({
   )
 }
 
-function Botao({
+export function Botao({
   children,
   aoClicar,
   desligado = false,

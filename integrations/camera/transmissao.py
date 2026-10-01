@@ -34,6 +34,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -59,6 +60,7 @@ from .protocolo import (
     qualidade_da_foto,
     separar_adts,
 )
+from .ancora import AncoraDaZona
 from .fonte_rtsp import CanalRtsp
 from .sessao_yoosee import CanalDeVideo, Credencial, eh_video, tipo_nal_hevc
 
@@ -68,6 +70,20 @@ PASTA = Path(__file__).resolve().parent
 # fora — é o caminho de qualquer câmera IP. Ex.: rtsp://admin:<senha>@IP:554/onvif1
 # (a senha vai com os caracteres especiais escapados: `@` vira `%40`).
 RTSP_URL = os.environ.get("CAMERA_RTSP_URL", "")
+
+# A miniatura de referência de cada zona (`ancora.py`): é ela que diz se a
+# câmera está na posição em que a zona foi desenhada. Dentro de `dados/` da
+# API — fora do Git, é imagem da casa.
+PASTA_DE_ZONAS = Path(
+    os.environ.get(
+        "CAMERA_ZONAS", str(PASTA.parents[1] / "apps" / "api" / "dados" / "camera" / "zonas")
+    )
+)
+
+# Quanto esperar a câmera assentar antes de tirar a referência que faltar.
+ASSENTAR_S = 3.0
+# A cada quanto a posição é conferida — barato (320x180), mas não por quadro.
+INTERVALO_DA_ANCORA_S = 0.5
 
 # O modelo que o SAFE_HOUSE mediu como o certo para esta câmera: `yolo26s`
 # genérico (COCO). Lá, 22 fine-tunings no quintal ficaram **piores** que ele, e
@@ -113,7 +129,14 @@ INTERVALO_MINIMO_DE_PTZ_S = 0.08
 # O giro pedido por voz ("mova a câmera para a direita") é o mesmo passo do
 # botão, repetido no ritmo de quem segura a tecla no painel.
 INTERVALO_DO_GIRO_S = 0.2
-MAXIMO_DE_PASSOS = 20
+MAXIMO_DE_PASSOS = 40
+
+# A DLL leva ~6s e o RTSP ~3s para abrir (medidos). Passou disto, travou.
+PRAZO_PARA_ABRIR_S = 45.0
+
+# "Abaixada 100%" (o Quintal): mais passos do que o curso inteiro da
+# inclinação, para chegar ao fim saindo de qualquer posição.
+PASSOS_PARA_ABAIXAR = 40
 
 
 class Espectador:
@@ -220,6 +243,11 @@ def _criar_codificador(largura: int, altura: int) -> tuple[av.CodecContext, str,
     raise RuntimeError("nenhum codificador H.264 disponível")
 
 
+def _seguro(chave: str) -> str:
+    """O id da câmera como nome de arquivo: só letras, números, `-` e `_`."""
+    return "".join(c for c in chave if c.isalnum() or c in "-_")[:64] or "padrao"
+
+
 class Transmissao:
     """Uma sessão ao vivo com a câmera. Nasce, transmite, e morre inteira.
 
@@ -233,10 +261,15 @@ class Transmissao:
         obter_credencial: Callable[[], Credencial],
         device_id: str,
         nome: str,
+        rtsp_url: str = RTSP_URL,
+        zona: str = "",
+        abaixar: bool = False,
+        chave: str = "padrao",
     ) -> None:
         self._obter_credencial = obter_credencial
         self._device_id = device_id
         self._nome = nome
+        self._rtsp_url = rtsp_url
         self._ultimo_ptz = 0.0
 
         self._rodando = True
@@ -257,7 +290,18 @@ class Transmissao:
         # nunca alterado no lugar: a thread do encode lê sem trava.
         self._identidades: dict[int, Identidade] = {}
         self._seguidor = Seguidor()
-        self._porta = VigiaDaPorta(ZONA_DA_PORTA) if ZONA_DA_PORTA else None
+        zona_da_camera = ler_zona(zona) if zona else ZONA_DA_PORTA
+        self._porta = VigiaDaPorta(zona_da_camera) if zona_da_camera else None
+        self._abaixar = abaixar
+        # A zona presa ao chão: some quando a câmera gira, volta com ela.
+        self._ancora = AncoraDaZona(PASTA_DE_ZONAS / f"{_seguro(chave)}.png")
+        self._fixar_em: float | None = None
+        self._ultima_ancora = 0.0
+        if self._porta is not None and self._ancora.referencia is None:
+            # Sem referência ainda: tira quando a câmera assentar — depois de
+            # abaixar até o fim, se for o caso.
+            espera = ASSENTAR_S + (PASSOS_PARA_ABAIXAR * INTERVALO_DO_GIRO_S if abaixar else 0)
+            self._fixar_em = time.monotonic() + espera
         self._forcar_chave = threading.Event()
 
         self._inicio = time.monotonic()
@@ -318,13 +362,51 @@ class Transmissao:
         for espectador in espectadores:
             espectador.encerrar()
 
+    def _etapa(self, mensagem: str) -> None:
+        """Diz ao painel em que pé a conexão está — ele mostra a cada passo."""
+        print(f"[camera] {mensagem}")
+        self.mensagem = mensagem
+        self._publicar_estado()
+
+    def _vigiar_abertura(self) -> None:
+        """Desiste da câmera que não abre — a DLL da Yoosee pode travar calada.
+
+        Visto em 2026-10-01: com a Entrada no hotspot do PC, a nuvem da Yoosee
+        não a alcançava, e o painel ficava em "conectando" para sempre.
+        """
+        prazo = time.monotonic() + PRAZO_PARA_ABRIR_S
+        while self._rodando and time.monotonic() < prazo:
+            if self._canal is not None:
+                return
+            time.sleep(0.5)
+        if self._rodando and self._canal is None:
+            self._falhar(
+                f"a câmera não respondeu em {PRAZO_PARA_ABRIR_S:.0f}s. "
+                + (
+                    "Ela está na mesma rede do PC e com a senha certa?"
+                    if self._rtsp_url
+                    else "Ela aparece online no app Yoosee? Fora da rede de "
+                    "sempre (no hotspot do PC, por exemplo), a nuvem da Yoosee "
+                    "não a alcança."
+                )
+            )
+
     def _conectar(self) -> None:
+        self._nova_thread(self._vigiar_abertura, "camera-prazo")
         try:
             canal: CanalDeVideo | CanalRtsp
-            if RTSP_URL:
-                canal = CanalRtsp(RTSP_URL)
+            if self._rtsp_url:
+                endereco = self._rtsp_url.split("@")[-1]
+                self._etapa(f"abrindo o vídeo por RTSP em {endereco}…")
+                canal = CanalRtsp(self._rtsp_url)
             else:
-                canal = CanalDeVideo(self._obter_credencial(), self._device_id)
+                self._etapa("entrando na conta Yoosee…")
+                credencial = self._obter_credencial()
+                self._etapa(
+                    f"procurando a câmera {self._nome} (ID {self._device_id}) "
+                    "na rede e na nuvem da Yoosee…"
+                )
+                canal = CanalDeVideo(credencial, self._device_id)
             canal.abrir()
         except Exception as erro:  # noqa: BLE001 — vira estado, não traceback
             self._falhar(f"não consegui abrir a câmera: {erro}")
@@ -335,6 +417,10 @@ class Transmissao:
             return
 
         self._canal = canal
+        if self._abaixar:
+            # Até o fim do curso: a zona da porta foi desenhada nessa posição.
+            # Passo além do limite não faz mal — o motor só para.
+            self.girar("BAIXO", PASSOS_PARA_ABAIXAR)
         self.mensagem = "câmera conectada, esperando o primeiro quadro…"
         self._publicar_estado()
         self._nova_thread(self._ler, "camera-leitura")
@@ -410,6 +496,41 @@ class Transmissao:
             print("[camera] parou de seguir")
         self._publicar_estado()
 
+    def definir_zona(self, texto: str) -> None:
+        """A zona desenhada no painel, na hora. Vazia volta à do `.env`.
+
+        Desenhada agora, sobre o vídeo de agora: esta é a posição dela. A
+        referência sai do próximo quadro.
+        """
+        zona = ler_zona(texto) if texto else ZONA_DA_PORTA
+        self._porta = VigiaDaPorta(zona) if zona else None
+        self._ancora.esquecer()
+        self._fixar_em = time.monotonic() if zona else None
+        print(f"[camera] zona da porta: {len(zona) if zona else 0} pontos")
+        self._publicar_estado()
+
+    def _conferir_posicao(self, bgr, agora: float) -> None:  # noqa: ANN001
+        """A câmera está onde a zona foi desenhada? Meio em meio segundo."""
+        if self._porta is None:
+            return
+        if self._fixar_em is not None:
+            if agora >= self._fixar_em and self._ancora.fixar(bgr):
+                self._fixar_em = None
+                print("[camera] posição da zona guardada")
+                self._publicar_estado()
+            return
+        if agora - self._ultima_ancora < INTERVALO_DA_ANCORA_S:
+            return
+        self._ultima_ancora = agora
+        antes = self._ancora.alinhada
+        self._ancora.observar(bgr)
+        if self._ancora.alinhada != antes:
+            print(
+                "[camera] zona "
+                + ("de volta no lugar" if self._ancora.alinhada else "fora do lugar — câmera girada")
+            )
+            self._publicar_estado()
+
     def rotular(self, trilha: int, nome: str, semelhanca: float) -> None:
         """A API reconheceu a pessoa desta trilha: o overlay passa a dizer quem."""
         self._identidades = {trilha: (nome, semelhanca)}
@@ -430,10 +551,17 @@ class Transmissao:
             "descartados": self._descartados,
             "inferenciaMs": round(self._inferencia_ms, 1),
             "seguindo": self._seguidor.ligado,
-            "fonte": "rtsp" if RTSP_URL else "yoosee",
+            "fonte": "rtsp" if self._rtsp_url else "yoosee",
             # O painel desenha a zona por cima do vídeo: é como o dono confere
             # se ela ainda cai na grade.
             "zonaDaPorta": [list(p) for p in self._porta.zona] if self._porta else None,
+            # A câmera está na posição em que a zona foi desenhada? `None`
+            # enquanto não há referência. O deslocamento é quanto a cena andou
+            # — o painel desenha a zona acompanhando.
+            "zonaNoLugar": (
+                self._ancora.alinhada if self._ancora.referencia is not None else None
+            ),
+            "zonaDeslocamento": [round(self._ancora.dx, 4), round(self._ancora.dy, 4)],
         }
 
     def _publicar_estado(self) -> None:
@@ -638,6 +766,7 @@ class Transmissao:
                 if self._identidades:
                     self._identidades = herdar_identidade(self._identidades, self._pessoas)
                 self._seguir(self._pessoas, agora)
+                self._conferir_posicao(bgr, agora)
                 self._vigiar_porta(self._pessoas, agora)
                 mudanca = self._vigia.observar(bool(self._pessoas), agora)
                 if isinstance(mudanca, Chegada):
@@ -686,6 +815,14 @@ class Transmissao:
         """
         if self._porta is None or self._seguidor.ligado:
             return
+        # Câmera girada: a zona cairia em outro chão. Calada até voltar.
+        if self._ancora.referencia is not None and not self._ancora.alinhada:
+            return
+        # No lugar, mas com o pequeno desvio do motor: os pés voltam ao chão
+        # em que a zona foi desenhada.
+        dx, dy = self._ancora.dx, self._ancora.dy
+        if dx or dy:
+            pessoas = [replace(p, x=p.x - dx, y=p.y - dy) for p in pessoas]
         na_porta = self._porta.observar(pessoas, agora)
         if na_porta is None:
             return

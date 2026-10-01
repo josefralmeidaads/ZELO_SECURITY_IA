@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 
 import {
   PedidoDeNotificacaoSchema,
+  type CanaisDaCampainha,
   type EventoDeNotificacao,
   type PedidoDeNotificacao,
 } from '@iron/contracts'
@@ -12,7 +13,6 @@ import type {
   RepositorioDeRostos,
 } from '../../../domain/ports/canal-de-aviso.js'
 import type { ArquivoDePassagens } from '../../../infrastructure/camera/arquivo-de-passagens.js'
-import type { PonteDaCamera } from '../../../infrastructure/camera/ponte-da-camera.js'
 import type { AvisoPorPush } from '../../../infrastructure/notificacao/aviso-por-push.js'
 import type { AvisoPorWhatsApp } from '../../../infrastructure/notificacao/aviso-por-whatsapp.js'
 import type { CampainhaDaAlexa } from '../../../infrastructure/notificacao/campainha-da-alexa.js'
@@ -25,17 +25,21 @@ interface SocketDeNotificacoes {
 }
 
 export const VIGILANCIA = 'camera.vigilancia'
+export const CANAIS_DA_CAMPAINHA = 'campainha.canais'
 
 export interface DependenciasDeNotificacoes {
   readonly push: AvisoPorPush
   readonly whatsapp: AvisoPorWhatsApp
   readonly alexa: CampainhaDaAlexa
-  readonly camera: PonteDaCamera
+  /** Todas as câmeras: a vigilância contínua liga e desliga as de uma vez. */
+  readonly camera: { vigiar(ligada: boolean): void; readonly vigiando: boolean }
   readonly preferencias: Preferencias
   readonly passagens: ArquivoDePassagens
   readonly rostos: RepositorioDeRostos
   /** O mesmo `nomear` que a resposta do WhatsApp usa. */
   readonly nomear: (id: string, nome: string | null) => string
+  /** Onde a campainha toca — lido das preferências a cada toque. */
+  readonly canais: () => CanaisDaCampainha
   /** Toca a campainha como se alguém tivesse chegado à porta agora. */
   readonly testarCampainha: () => Promise<void>
 }
@@ -60,6 +64,7 @@ export function registrarRotasDeNotificacoes(
     passagens,
     rostos,
     nomear,
+    canais,
     testarCampainha,
   }: DependenciasDeNotificacoes,
 ): void {
@@ -78,6 +83,7 @@ export function registrarRotasDeNotificacoes(
       },
       whatsapp: whatsapp.retrato(),
       alexa: alexa.retrato(),
+      campainha: canais(),
       vigilancia: camera.vigiando,
       conhecidos: rostos.listar().map((pessoa) => ({
         nome: pessoa.nome,
@@ -196,6 +202,9 @@ export function registrarRotasDeNotificacoes(
       case 'alexa.desconectar':
         alexa.desconectar()
         return
+      case 'campainha.canais':
+        preferencias.gravar(CANAIS_DA_CAMPAINHA, JSON.stringify(pedido.canais))
+        break
       case 'campainha.testar':
         await testarCampainha()
         socket.send(

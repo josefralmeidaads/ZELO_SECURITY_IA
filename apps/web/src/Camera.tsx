@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket } from './api.js'
+import { useCameras } from './use-cameras.js'
 
 /**
  * A câmera da Entrada, ao vivo, com as pessoas marcadas, o som, o PTZ e o
@@ -31,6 +32,42 @@ export function Camera(): React.JSX.Element {
   const [semWebCodecs] = useState(() => typeof VideoDecoder === 'undefined')
   const som = useSom()
   const zoom = useZoom(moldura)
+  const cameras = useCameras()
+  const principal = cameras.estado?.cameras.find((camera) => camera.ativa)
+
+  // Qual câmera esta tela assiste: a escolhida na aba, ou a principal. A
+  // escolha guarda qual era a principal quando foi feita — se a principal
+  // muda (por voz: "abra a câmera do quintal"), a tela vai junto.
+  const [escolhida, setEscolhida] = useState<
+    { id: string; principal: string | undefined } | undefined
+  >()
+  const alvoId =
+    escolhida !== undefined && escolhida.principal === principal?.id
+      ? escolhida.id
+      : principal?.id
+  const ativa = cameras.estado?.cameras.find((camera) => camera.id === alvoId)
+  const carregouLista = cameras.estado !== undefined
+
+  // A zona sendo desenhada: os cantos clicados, de 0 a 1. O laço de desenho
+  // lê pelo ref — ele não re-renderiza o React a cada quadro.
+  const [rascunho, setRascunho] = useState<[number, number][] | undefined>()
+  const rascunhoRef = useRef(rascunho)
+  useEffect(() => {
+    rascunhoRef.current = rascunho
+  }, [rascunho])
+
+  const pedirAsCameras = cameras.pedir
+  const salvarZona = (pontos: readonly [number, number][]): void => {
+    if (ativa === undefined) return
+    pedirAsCameras({
+      tipo: 'zona',
+      id: ativa.id,
+      zonaDaPorta: pontos
+        .map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`)
+        .join(';'),
+    })
+    setRascunho(undefined)
+  }
 
   const mover = useCallback((direcao: Direcao) => {
     const socket = socketRef.current
@@ -54,6 +91,9 @@ export function Camera(): React.JSX.Element {
     const canvas = tela.current
     const contexto = canvas?.getContext('2d')
     if (canvas === null || !contexto || semWebCodecs) return
+    // Espera saber qual câmera abrir: conectar antes e trocar logo depois
+    // custaria uma sessão inteira com a câmera errada.
+    if (!carregouLista) return
 
     const cores = lerCores()
     const deteccoes = new Map<number, PessoaVista[]>()
@@ -62,10 +102,18 @@ export function Camera(): React.JSX.Element {
     let vistas = 0
     let nomeVisto: string | undefined
     let encerrado = false
-    // A zona da porta, como a ponte a lê do `.env` — chega no `estado`.
+    // A zona da porta e se a câmera está na posição dela — chegam no `estado`.
     let zona: readonly (readonly number[])[] | null = null
+    let zonaNoLugar: boolean | null = null
+    let deslocamento: readonly number[] = [0, 0]
 
-    const socket = new WebSocket(enderecoDoSocket('/camera'))
+    const socket = new WebSocket(
+      enderecoDoSocket(
+        alvoId === undefined
+          ? '/camera'
+          : `/camera?id=${encodeURIComponent(alvoId)}`,
+      ),
+    )
     socket.binaryType = 'arraybuffer'
     socketRef.current = socket
 
@@ -90,7 +138,21 @@ export function Camera(): React.JSX.Element {
       for (const instante of deteccoes.keys()) {
         if (instante <= quadro.timestamp) deteccoes.delete(instante)
       }
-      if (zona !== null) desenharZona(contexto, zona, largura, altura, cores)
+      const emEdicao = rascunhoRef.current
+      if (emEdicao !== undefined) {
+        desenharZona(contexto, emEdicao, largura, altura, cores, true)
+      } else if (zona !== null && zonaNoLugar !== false) {
+        // Presa ao chão: acompanha o pequeno desvio do motor. Com a câmera
+        // girada (`zonaNoLugar` falso), não aparece — e a campainha cala.
+        const [dx = 0, dy = 0] = deslocamento
+        desenharZona(
+          contexto,
+          zona.map(([x = 0, y = 0]) => [x + dx, y + dy]),
+          largura,
+          altura,
+          cores,
+        )
+      }
       desenharPessoas(contexto, daqui, largura, altura, cores)
 
       if (daqui.length !== vistas) {
@@ -130,6 +192,8 @@ export function Camera(): React.JSX.Element {
         const evento = JSON.parse(mensagem.data) as EventoDaCamera
         if (evento.tipo === 'estado') {
           zona = evento.zonaDaPorta ?? null
+          zonaNoLugar = evento.zonaNoLugar ?? null
+          deslocamento = evento.zonaDeslocamento ?? [0, 0]
           setEstado(evento)
         }
         return
@@ -190,12 +254,42 @@ export function Camera(): React.JSX.Element {
         decodificador.close()
       }
     }
-  }, [semWebCodecs, aoAudio])
+  }, [semWebCodecs, aoAudio, alvoId, carregouLista])
 
   const aoVivo = estado.fase === 'ao_vivo'
 
+  const lista = cameras.estado?.cameras ?? []
+
   return (
     <div className="flex flex-col gap-2">
+      {lista.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+          {lista.map((camera) => (
+            <button
+              key={camera.id}
+              type="button"
+              role="tab"
+              aria-selected={camera.id === alvoId}
+              onClick={() => {
+                setEscolhida({ id: camera.id, principal: principal?.id })
+              }}
+              className={`rotulo-hud cursor-pointer border px-3 py-1.5 transition-colors duration-150 ${
+                camera.id === alvoId
+                  ? 'border-accent bg-accent text-background'
+                  : 'border-accent-dim text-accent hover:border-accent'
+              }`}
+              title={
+                camera.ativa
+                  ? 'Principal: a voz move esta'
+                  : 'Assistir esta câmera'
+              }
+            >
+              {camera.nome}
+              {camera.ativa ? ' •' : ''}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={moldura}
         className="aspect-video relative w-full touch-none overflow-hidden border border-border bg-background select-none"
@@ -210,22 +304,88 @@ export function Camera(): React.JSX.Element {
         onPointerDown={zoom.aoApertar}
       >
         <div
-          className="h-full w-full"
+          className="relative h-full w-full"
           style={{
             transform: `translate(${String(zoom.x)}px, ${String(zoom.y)}px) scale(${String(zoom.escala)})`,
             transition: zoom.arrastando ? 'none' : 'transform 120ms ease-out',
           }}
         >
           <canvas ref={tela} className="h-full w-full object-contain" />
+          {rascunho !== undefined && (
+            // Dentro do mesmo transform do vídeo: com zoom, o clique continua
+            // caindo no ponto certo da imagem.
+            <div
+              className="absolute inset-0 cursor-crosshair"
+              onPointerDown={(evento) => {
+                evento.stopPropagation()
+                const caixa = evento.currentTarget.getBoundingClientRect()
+                const x = (evento.clientX - caixa.left) / caixa.width
+                const y = (evento.clientY - caixa.top) / caixa.height
+                setRascunho((atual) => [
+                  ...(atual ?? []),
+                  [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))],
+                ])
+              }}
+            />
+          )}
         </div>
 
-        {!aoVivo && (
-          <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            {semWebCodecs
-              ? 'Este navegador não tem WebCodecs. Abra o painel por localhost ou por HTTPS.'
-              : estado.mensagem}
-          </p>
+        {rascunho !== undefined && (
+          <div
+            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 bg-background/85 px-3 py-2"
+            onPointerDown={(evento) => {
+              evento.stopPropagation()
+            }}
+          >
+            <span className="text-xs">
+              Clique os cantos da zona da porta
+              {ativa === undefined ? '' : ` da ${ativa.nome}`} ·{' '}
+              {rascunho.length} {rascunho.length === 1 ? 'ponto' : 'pontos'}
+            </span>
+            <Controle
+              rotulo="desfazer"
+              titulo="Tirar o último ponto"
+              aoClicar={() => {
+                setRascunho((atual) => atual?.slice(0, -1))
+              }}
+            />
+            <Controle
+              rotulo="salvar"
+              titulo={
+                rascunho.length < 3
+                  ? 'Precisa de 3 pontos ou mais'
+                  : 'Salvar e aplicar agora'
+              }
+              aoClicar={() => {
+                if (rascunho.length >= 3) salvarZona(rascunho)
+              }}
+            />
+            <Controle
+              rotulo="apagar"
+              titulo="Voltar à zona padrão do .env"
+              aoClicar={() => {
+                salvarZona([])
+              }}
+            />
+            <Controle
+              rotulo="cancelar"
+              titulo="Sair sem mudar a zona"
+              aoClicar={() => {
+                setRascunho(undefined)
+              }}
+            />
+          </div>
         )}
+
+        {!aoVivo &&
+          (semWebCodecs ? (
+            <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">
+              Este navegador não tem WebCodecs. Abra o painel por localhost ou
+              por HTTPS.
+            </p>
+          ) : (
+            <Carregando fase={estado.fase} mensagem={estado.mensagem} />
+          ))}
 
         {pessoas > 0 && (
           <span
@@ -238,6 +398,15 @@ export function Camera(): React.JSX.Element {
               : pessoas === 1
                 ? 'Pessoa identificada'
                 : `${String(pessoas)} pessoas identificadas`}
+          </span>
+        )}
+
+        {estado.zonaNoLugar === false && (
+          <span
+            className="rotulo-hud absolute top-3 left-1/2 -translate-x-1/2 bg-background/85 px-2 py-1 text-state-warn"
+            aria-live="polite"
+          >
+            câmera fora da posição da zona · a campainha volta quando ela voltar
           </span>
         )}
 
@@ -258,6 +427,15 @@ export function Camera(): React.JSX.Element {
             evento.stopPropagation()
           }}
         >
+          <Controle
+            rotulo="zona"
+            titulo="Desenhar a zona da porta — quem chega nela toca a campainha"
+            ativo={rascunho !== undefined}
+            aoClicar={() => {
+              setRascunho((atual) => (atual === undefined ? [] : undefined))
+            }}
+          />
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo="seguir"
             titulo={
@@ -812,8 +990,12 @@ interface EstadoDaCamera {
   fps?: number
   inferenciaMs?: number
   seguindo?: boolean
-  /** O chão junto à grade da varanda, em pontos de 0 a 1 — ou nada. */
+  /** O chão da porta, em pontos de 0 a 1 — ou nada. */
   zonaDaPorta?: number[][] | null
+  /** A câmera está onde a zona foi desenhada? `null`: ainda sem referência. */
+  zonaNoLugar?: boolean | null
+  /** Quanto a cena andou desde o desenho, de 0 a 1 — a zona acompanha. */
+  zonaDeslocamento?: number[]
 }
 
 type EventoDaCamera =
@@ -848,6 +1030,68 @@ function lerCores(): Cores {
 }
 
 /**
+ * Enquanto a câmera não aparece: o que está acontecendo e há quanto tempo.
+ *
+ * Pedido do Jose em 2026-10-01, com a tela parada em "conectando": sem o
+ * tempo e a etapa, não dá para saber se está vindo ou se travou. A ponte
+ * manda cada etapa (conta Yoosee, procura da câmera, RTSP, primeiro quadro)
+ * e desiste sozinha em 45s, dizendo o provável motivo.
+ */
+function Carregando({
+  fase,
+  mensagem,
+}: {
+  fase: string
+  mensagem: string | undefined
+}): React.JSX.Element {
+  const [inicio] = useState(() => Date.now())
+  const [agora, setAgora] = useState(() => Date.now())
+  useEffect(() => {
+    const relogio = setInterval(() => {
+      setAgora(Date.now())
+    }, 1_000)
+    return () => {
+      clearInterval(relogio)
+    }
+  }, [])
+  const segundos = Math.floor((agora - inicio) / 1_000)
+  const erro = fase === 'erro'
+
+  return (
+    <div
+      className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center"
+      role="status"
+      aria-live="polite"
+    >
+      {erro ? (
+        <span className="rotulo-hud text-state-error">não abriu</span>
+      ) : (
+        <span
+          className="animate-spin h-8 w-8 rounded-full border-2 border-accent-dim border-t-accent"
+          aria-hidden="true"
+        />
+      )}
+      <p
+        className={`max-w-xl text-sm ${erro ? 'text-state-error' : 'text-foreground'}`}
+      >
+        {mensagem ?? 'conectando…'}
+      </p>
+      <p className="rotulo-hud" data-numerico>
+        {erro
+          ? 'tentando de novo em instantes…'
+          : `há ${String(segundos)}s · costuma abrir em 3 a 8s`}
+      </p>
+      {!erro && segundos >= 20 && (
+        <p className="max-w-md text-xs text-muted-foreground">
+          Está demorando. Confira se a câmera aparece online no app dela; aos
+          45s o Jarvis desiste e diz o motivo provável.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
  * A zona da porta, tracejada: quem pisa nela vindo da rua toca a campainha.
  *
  * Desenhada para o dono conferir se ela ainda cai na grade — só vale com a
@@ -859,19 +1103,34 @@ function desenharZona(
   largura: number,
   altura: number,
   cores: Cores,
+  rascunho = false,
 ): void {
   const escala = altura / 540
   contexto.save()
   contexto.strokeStyle = AMBAR
-  contexto.lineWidth = 2 * escala
-  contexto.setLineDash([8 * escala, 6 * escala])
+  contexto.fillStyle = AMBAR
+  contexto.lineWidth = (rascunho ? 3 : 2) * escala
+  contexto.setLineDash(rascunho ? [] : [8 * escala, 6 * escala])
   contexto.beginPath()
   zona.forEach(([x = 0, y = 0], indice) => {
     if (indice === 0) contexto.moveTo(x * largura, y * altura)
     else contexto.lineTo(x * largura, y * altura)
   })
-  contexto.closePath()
+  if (!rascunho || zona.length >= 3) contexto.closePath()
   contexto.stroke()
+  if (rascunho) {
+    // Os cantos, para ver onde cada clique caiu.
+    for (const [x = 0, y = 0] of zona) {
+      contexto.fillRect(
+        x * largura - 5 * escala,
+        y * altura - 5 * escala,
+        10 * escala,
+        10 * escala,
+      )
+    }
+    contexto.restore()
+    return
+  }
 
   const [x = 0, y = 0] = zona[0] ?? []
   contexto.setLineDash([])

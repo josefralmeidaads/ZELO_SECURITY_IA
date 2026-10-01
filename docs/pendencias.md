@@ -72,3 +72,78 @@ chave circulou fora do arquivo. Rotacionar exige **reparear a lâmpada pelo app
 da Tuya**, que gera uma chave nova.
 
 Risco baixo, custo baixo, decisão sua.
+
+---
+
+## Câmera universal e "Config. Câmera"
+
+**Pedido do Jose em 2026-10-01.** Feito no mesmo dia: Config. Câmera (atalho 9)
+com busca, RTSP, Yoosee pelo ID, reconhecimento pelo MAC, zona desenhada no
+vídeo e presa ao chão (`integrations/camera/ancora.py`), canais da campainha,
+várias câmeras ao mesmo tempo e a câmera pelo nome por voz. **Falta provar ao
+vivo** — tudo foi testado com o vídeo de 08:09 e testes, não com as duas
+câmeras abertas juntas. Abertos:
+
+- **Listar as Yoosee pela conta** — a nuvem tem `GetListDevice` (visto no log
+  do Yoosee.exe, com `remarkName` "Quintal"/"Entrada"), mas ler o formato do
+  pedido no log foi barrado pela permissão do terminal por envolver credencial.
+  Decisão do Jose: liberar, ou seguir com o cadastro pelo ID.
+- **Google Assistant / Nest** — adiado a pedido do Jose.
+- **Som pelo RTSP** (G.711 → AAC) e **PTZ pelo ONVIF** para câmeras que o
+  tenham de verdade (o da Yoosee é de fachada).
+
+Lista original:
+
+1. **PTZ pelo ONVIF** (porta 5000 na Yoosee) — girar e "siga a pessoa" pelo
+   RTSP, sem a DLL.
+2. **Som pelo RTSP** — a câmera manda G.711 (`pcm_alaw`); o painel toca AAC.
+   Converter na ponte.
+3. **Ligar o RTSP de vez** — trocar a fonte padrão e manter a DLL como plugin.
+4. **Busca de câmeras** — descoberta ONVIF (WS-Discovery) + varredura da porta
+   554 nas redes do PC, com fabricante, modelo e se pede senha.
+5. **Painel "Config. Câmera"** — lista o que a busca achou, testa a senha,
+   mostra a prévia, escolhe a câmera e salva. Várias câmeras, cada uma com a
+   própria zona da porta.
+6. **Reconhecimento automático** — câmera conhecida que mudou de IP é achada de
+   novo pelo endereço MAC (o serial do ONVIF da Yoosee é `0000000`).
+7. **Yoosee na busca** — além de RTSP e ONVIF, achar as Yoosee: pelo MAC
+   (`1c:4e:a2`, o prefixo da Gwell, fabricante delas) e pela conta Yoosee, que
+   alcança câmeras fora da rede do PC pela nuvem.
+8. **Câmera Quintal** (Yoosee `5500253166`, MAC `1c:4e:a2:b2:20:e1`) com as
+   mesmas regras da Entrada — YOLO, avisos, nome, campainha —, mas com a zona
+   da porta na área da cobertura (marcada pelo Jose em 2026-10-01) e a câmera
+   **abaixada 100%** ao abrir, para a zona cair sempre no mesmo chão.
+9. **Várias câmeras ao mesmo tempo** — hoje a ponte assiste uma por vez. Entrada
+   e Quintal vigiando juntas é uma transmissão por câmera, e o dobro de GPU:
+   medir antes (~1 GB e ~30 ms por quadro cada).
+
+10. **Desenhar a zona da porta no painel** — clicar os cantos sobre o vídeo ao
+    vivo, por câmera, sem editar `.env`.
+11. **Escolher onde a campainha toca** — Jarvis (PC e navegadores), Alexa,
+    push, WhatsApp, cada um ligável.
+12. **Google Assistant / Nest** — adaptador de `Campainha` pelo Google Cast
+    (local, e toca o áudio do Jarvis, não uma voz do Google).
+
+**Achado de 2026-10-01:** o PTZ pelo ONVIF da Yoosee é de fachada — aceita o
+comando e não move (medido por foto: 0 px em quatro variantes). Nas Yoosee o
+PTZ continua pela DLL; o ONVIF fica para câmeras que o tenham de verdade.
+
+**A rede manda mais que o código.** A câmera só é alcançável pelo RTSP na mesma
+rede do PC. Hoje ela está no hotspot do PC, e por isso o app Yoosee no celular
+perdeu o acesso. Fora do hotspot (no segundo roteador, `192.168.101.x`), o
+Jarvis volta para a DLL e o RTSP não alcança. A solução de verdade é **uma rede
+só**: o segundo roteador em modo _access point_ (ponte), ou a câmera no Wi-Fi
+do roteador principal.
+
+---
+
+## Nome do projeto para distribuir
+
+"Jarvis" é personagem da Marvel (Disney) — marca registrada. Para distribuir,
+o projeto precisa de outro nome **e de outra palavra de ativação**: o modelo
+`hey_jarvis` do openWakeWord é pré-treinado, e um nome novo exige treinar um
+modelo próprio (o openWakeWord treina com fala sintética).
+
+Distribuir também muda o escopo do `CLAUDE.md` da raiz ("não é produto para
+distribuição") — instalador, configuração sem `.env`, segurança. É decisão do
+Jose antes de virar fase. Nome candidato e busca no INPI antes de adotar.

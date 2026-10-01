@@ -1,14 +1,14 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 import type {
   ArquivoDePassagens,
   QualFoto,
 } from '../../../infrastructure/camera/arquivo-de-passagens.js'
+import type { CamerasAoVivo } from '../../../infrastructure/camera/cameras-ao-vivo.js'
 import {
   DIRECOES,
   type Direcao,
   type Espectador,
-  type PonteDaCamera,
 } from '../../../infrastructure/camera/ponte-da-camera.js'
 
 /** O lado do navegador. `bufferedAmount` é o que diz se ele está ficando para trás. */
@@ -39,60 +39,81 @@ const LIMITE_DE_ATRASO = 2_000_000
  */
 export function registrarRotaDaCamera(
   servidor: FastifyInstance,
-  camera: PonteDaCamera,
+  cameras: CamerasAoVivo,
   passagens: ArquivoDePassagens,
 ): void {
-  servidor.get('/camera', { websocket: true }, (socket: SocketDaCamera) => {
-    const espectador: Espectador = {
-      video: (quadro) => {
-        if (socket.bufferedAmount > LIMITE_DE_ATRASO) {
-          camera.pedirQuadroChave(espectador)
-          return
-        }
-        socket.send(quadro)
-      },
-      audio: (quadro) => {
-        // Som atrasado é pior que som faltando: pula, e o próximo toca.
-        if (socket.bufferedAmount <= LIMITE_DE_ATRASO) socket.send(quadro)
-      },
-      evento: (texto) => {
-        socket.send(texto)
-      },
-    }
-    const sair = camera.assistir(espectador)
-
-    socket.on('message', (dados: unknown) => {
-      try {
-        const pedido = JSON.parse(String(dados)) as {
-          tipo?: unknown
-          direcao?: unknown
-          ligar?: unknown
-        }
-        if (pedido.tipo === 'quadro-chave') camera.pedirQuadroChave(espectador)
-        if (
-          pedido.tipo === 'ptz' &&
-          typeof pedido.direcao === 'string' &&
-          DIRECOES.has(pedido.direcao)
-        ) {
-          camera.mover(pedido.direcao as Direcao)
-        }
-        if (pedido.tipo === 'seguir' && typeof pedido.ligar === 'boolean') {
-          camera.seguir(pedido.ligar)
-        }
-      } catch {
-        // Quadro malformado não derruba quem está assistindo.
+  // `?id=` escolhe a câmera; sem ele, a principal.
+  servidor.get(
+    '/camera',
+    { websocket: true },
+    (
+      socket: SocketDaCamera & { close(): void },
+      requisicao: FastifyRequest<{ Querystring: { id?: string } }>,
+    ) => {
+      const camera = cameras.ponte(requisicao.query.id)
+      if (camera === undefined) {
+        socket.send(
+          JSON.stringify({
+            tipo: 'estado',
+            fase: 'erro',
+            mensagem: 'essa câmera não está salva — veja o Config. Câmera',
+          }),
+        )
+        socket.close()
+        return
       }
-    })
+      const espectador: Espectador = {
+        video: (quadro) => {
+          if (socket.bufferedAmount > LIMITE_DE_ATRASO) {
+            camera.pedirQuadroChave(espectador)
+            return
+          }
+          socket.send(quadro)
+        },
+        audio: (quadro) => {
+          // Som atrasado é pior que som faltando: pula, e o próximo toca.
+          if (socket.bufferedAmount <= LIMITE_DE_ATRASO) socket.send(quadro)
+        },
+        evento: (texto) => {
+          socket.send(texto)
+        },
+      }
+      const sair = camera.assistir(espectador)
 
-    let saiu = false
-    const encerrar = (): void => {
-      if (saiu) return
-      saiu = true
-      sair()
-    }
-    socket.on('close', encerrar)
-    socket.on('error', encerrar)
-  })
+      socket.on('message', (dados: unknown) => {
+        try {
+          const pedido = JSON.parse(String(dados)) as {
+            tipo?: unknown
+            direcao?: unknown
+            ligar?: unknown
+          }
+          if (pedido.tipo === 'quadro-chave')
+            camera.pedirQuadroChave(espectador)
+          if (
+            pedido.tipo === 'ptz' &&
+            typeof pedido.direcao === 'string' &&
+            DIRECOES.has(pedido.direcao)
+          ) {
+            camera.mover(pedido.direcao as Direcao)
+          }
+          if (pedido.tipo === 'seguir' && typeof pedido.ligar === 'boolean') {
+            camera.seguir(pedido.ligar)
+          }
+        } catch {
+          // Quadro malformado não derruba quem está assistindo.
+        }
+      })
+
+      let saiu = false
+      const encerrar = (): void => {
+        if (saiu) return
+        saiu = true
+        sair()
+      }
+      socket.on('close', encerrar)
+      socket.on('error', encerrar)
+    },
+  )
 
   /**
    * As fotos de uma passagem — o que o push abre quando é tocado.

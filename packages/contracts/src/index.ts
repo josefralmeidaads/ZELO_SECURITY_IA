@@ -682,6 +682,16 @@ export const EstadoDoWhatsAppSchema = z.enum([
   'falhou',
 ])
 
+/** Cada lugar em que a campainha da porta pode tocar, ligável um a um. */
+export const CanaisDaCampainhaSchema = z.object({
+  jarvis: z.boolean(),
+  alexa: z.boolean(),
+  push: z.boolean(),
+  whatsapp: z.boolean(),
+})
+
+export type CanaisDaCampainha = z.infer<typeof CanaisDaCampainhaSchema>
+
 export const EstadoDaAlexaSchema = z.enum([
   'desligada',
   'iniciando',
@@ -719,6 +729,8 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
       erro: z.string().nullable(),
       dispositivos: z.array(z.string()),
     }),
+    /** Onde a campainha da porta toca. */
+    campainha: CanaisDaCampainhaSchema,
     /** Câmera e YOLO rodando mesmo com o painel fechado. */
     vigilancia: z.boolean(),
     /** Quem o dono já nomeou, e com quantas fotos do rosto cada um. */
@@ -780,6 +792,10 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('alexa.desconectar') }),
   /** A campainha inteira — Jarvis, navegadores, Alexa, push e WhatsApp. */
   z.object({ tipo: z.literal('campainha.testar') }),
+  z.object({
+    tipo: z.literal('campainha.canais'),
+    canais: CanaisDaCampainhaSchema,
+  }),
   z.object({ tipo: z.literal('passagem.ler'), id: z.string() }),
   z.object({
     tipo: z.literal('passagem.nomear'),
@@ -795,3 +811,121 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
 
 export type EventoDeNotificacao = z.infer<typeof EventoDeNotificacaoSchema>
 export type PedidoDeNotificacao = z.infer<typeof PedidoDeNotificacaoSchema>
+
+// --- Config. Câmera --------------------------------------------------------
+
+/**
+ * Como a ponte fala com a câmera: `yoosee` pela DLL (P2P, com PTZ e som — a
+ * Entrada), `rtsp` por qualquer câmera IP (vídeo; PTZ só com ONVIF de verdade).
+ */
+export const TipoDeCameraSchema = z.enum(['yoosee', 'rtsp'])
+
+/** Uma câmera salva, como o painel a vê — a senha nunca volta, só `temSenha`. */
+export const CameraConfiguradaSchema = z.object({
+  id: z.string(),
+  nome: z.string(),
+  tipo: TipoDeCameraSchema,
+  ativa: z.boolean(),
+  /** Yoosee: o id do aparelho na conta. */
+  dispositivo: z.string().optional(),
+  ip: z.string().optional(),
+  porta: z.number().int().optional(),
+  caminho: z.string().optional(),
+  usuario: z.string().optional(),
+  temSenha: z.boolean(),
+  transporte: z.enum(['udp', 'tcp']).optional(),
+  /** É por ele que a câmera é reconhecida quando muda de IP. */
+  mac: z.string().optional(),
+  fabricante: z.string().optional(),
+  modelo: z.string().optional(),
+  /**
+   * O chão da porta, em pontos "x,y;x,y;..." de 0 a 1 — quem chega nele vindo
+   * de fora toca a campainha. Ausente: a zona do `.env` (a da Entrada).
+   */
+  zonaDaPorta: z.string().optional(),
+  /** Abaixar a câmera até o fim ao abrir, para a zona cair sempre no mesmo chão. */
+  abaixar: z.boolean().optional(),
+})
+
+/** O que a busca achou na rede. */
+export const CameraEncontradaSchema = z.object({
+  ip: z.string(),
+  mac: z.string().optional(),
+  /** Porta 554 aberta. */
+  rtsp: z.boolean(),
+  /** Respondeu à descoberta ONVIF, ou tem a porta dela aberta. */
+  onvif: z.number().int().optional(),
+  fabricante: z.string().optional(),
+  modelo: z.string().optional(),
+  /** O ONVIF pediu usuário e senha para se descrever. */
+  pedeSenha: z.boolean(),
+  /** MAC da Gwell (`1c:4e:a2`): uma Yoosee — melhor pela DLL, com PTZ e som. */
+  yoosee: z.boolean(),
+  /** Já é uma câmera salva — o id dela. */
+  configurada: z.string().optional(),
+})
+
+export const EventoDeCamerasSchema = z.discriminatedUnion('tipo', [
+  z.object({
+    tipo: z.literal('estado'),
+    cameras: z.array(CameraConfiguradaSchema),
+    encontradas: z.array(CameraEncontradaSchema),
+    buscando: z.boolean(),
+    /** As redes varridas na última busca, ex.: 192.168.2.0/24. */
+    redes: z.array(z.string()),
+  }),
+  z.object({
+    tipo: z.literal('resultado'),
+    ok: z.boolean(),
+    mensagem: z.string(),
+  }),
+])
+
+/** Os dados de uma câmera RTSP, para testar ou salvar. */
+const DadosDeRtspSchema = z.object({
+  ip: z.string().min(1),
+  porta: z.number().int().min(1).max(65_535).default(554),
+  caminho: z.string().default('/onvif1'),
+  usuario: z.string().default('admin'),
+  /** Vazia ao editar: mantém a senha salva. */
+  senha: z.string().default(''),
+  transporte: z.enum(['udp', 'tcp']).default('udp'),
+})
+
+export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
+  z.object({ tipo: z.literal('buscar') }),
+  z.object({ tipo: z.literal('testar'), rtsp: DadosDeRtspSchema }),
+  z.object({
+    tipo: z.literal('salvar'),
+    /** Ausente: câmera nova. */
+    id: z.string().optional(),
+    nome: z.string().trim().min(1).max(40),
+    rtsp: DadosDeRtspSchema,
+    mac: z.string().optional(),
+    zonaDaPorta: z.string().optional(),
+    abaixar: z.boolean().optional(),
+  }),
+  /** Uma Yoosee pelo ID do app — alcança a câmera pela nuvem, em qualquer rede. */
+  z.object({
+    tipo: z.literal('salvarYoosee'),
+    id: z.string().optional(),
+    nome: z.string().trim().min(1).max(40),
+    dispositivo: z.string().regex(/^\d{6,12}$/, 'o ID da câmera no app Yoosee'),
+    mac: z.string().optional(),
+    zonaDaPorta: z.string().optional(),
+    abaixar: z.boolean().optional(),
+  }),
+  z.object({ tipo: z.literal('ativar'), id: z.string() }),
+  z.object({ tipo: z.literal('remover'), id: z.string() }),
+  /** A zona desenhada no vídeo. Vazia: volta à do `.env`. */
+  z.object({
+    tipo: z.literal('zona'),
+    id: z.string(),
+    zonaDaPorta: z.string(),
+  }),
+])
+
+export type CameraConfigurada = z.infer<typeof CameraConfiguradaSchema>
+export type CameraEncontrada = z.infer<typeof CameraEncontradaSchema>
+export type EventoDeCameras = z.infer<typeof EventoDeCamerasSchema>
+export type PedidoDeCameras = z.infer<typeof PedidoDeCamerasSchema>

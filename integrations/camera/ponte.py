@@ -23,6 +23,8 @@ import os
 import queue
 import sys
 import threading
+import time
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -91,63 +93,151 @@ def credencial() -> Credencial:
     return entrar(email, senha)
 
 
+@dataclass(frozen=True, slots=True)
+class Fonte:
+    """De onde vem o vídeo: a DLL da Yoosee (`dispositivo`) ou um RTSP (`rtsp`).
+
+    Escolhida no painel "Config. Câmera" e mandada pela API na primeira
+    mensagem de cada conexão — uma conexão por câmera. Sem ela, vale o `.env`.
+    """
+
+    # A câmera, como a API a chama. Uma transmissão por `id`.
+    id: str = "padrao"
+    nome: str = NOME
+    dispositivo: str = DEVICE_ID
+    rtsp: str = ""
+    # A zona da porta desta câmera ("x,y;x,y;…"); vazia = a do `.env`.
+    zona: str = ""
+    # Abaixar até o fim ao abrir (o Quintal): a zona é desenhada nessa posição.
+    abaixar: bool = False
+
+    @staticmethod
+    def do_pedido(pedido: dict[str, Any]) -> Fonte:
+        nome = str(pedido.get("nome") or NOME)[:40]
+        zona = pedido.get("zonaDaPorta")
+        extras = {
+            "id": str(pedido.get("id") or "padrao")[:64],
+            "zona": zona if isinstance(zona, str) else "",
+            "abaixar": pedido.get("abaixar") is True,
+        }
+        if pedido.get("camera") == "rtsp" and isinstance(pedido.get("url"), str):
+            return Fonte(nome=nome, rtsp=pedido["url"], **extras)
+        return Fonte(
+            nome=nome, dispositivo=str(pedido.get("dispositivo") or DEVICE_ID), **extras
+        )
+
+    def mesma_camera(self, outra: Fonte) -> bool:
+        """O mesmo aparelho pelo mesmo caminho — o que não pode abrir duas vezes."""
+        return (self.rtsp, self.dispositivo if not self.rtsp else "") == (
+            outra.rtsp,
+            outra.dispositivo if not outra.rtsp else "",
+        )
+
+
+# O `.env` de antes do painel: a Yoosee, ou o RTSP de `CAMERA_RTSP_URL`.
+FONTE_DO_AMBIENTE = Fonte(rtsp=os.environ.get("CAMERA_RTSP_URL", ""))
+
+
+class _Vaga:
+    """Uma câmera na ponte: a transmissão dela, a fonte e o relógio de ociosa."""
+
+    def __init__(self, fonte: Fonte) -> None:
+        self.fonte = fonte
+        self.transmissao = None
+        self.desligar: threading.Timer | None = None
+
+
 class Gerente:
-    """Uma transmissão por vez, criada sob demanda e desligada por ociosidade."""
+    """Uma transmissão **por câmera**, criada sob demanda e desligada ociosa.
+
+    Várias ao mesmo tempo (Entrada e Quintal vigiando juntas, 2026-10-01):
+    cada uma tem o próprio YOLO, a própria zona e o próprio rastreador — e a
+    mesma sessão da DLL, que é do processo (`sessao_yoosee`).
+    """
 
     def __init__(self) -> None:
         self._trava = threading.Lock()
-        self._transmissao = None
-        self._desligar: threading.Timer | None = None
+        self._vagas: dict[str, _Vaga] = {}
 
-    def assistir(self):  # noqa: ANN201 — (Transmissao, Espectador)
+    def assistir(self, fonte: Fonte | None = None):  # noqa: ANN201 — (Transmissao, Espectador)
         # Importado aqui: puxa o PyAV, e o `/saude` precisa responder mesmo
         # numa máquina em que ele falte.
         from .transmissao import Transmissao
 
+        fonte = fonte or FONTE_DO_AMBIENTE
         with self._trava:
-            if self._desligar is not None:
-                self._desligar.cancel()
-                self._desligar = None
-            if self._transmissao is None or not self._transmissao.ativa:
-                if self._transmissao is not None:
-                    velha = self._transmissao
-                    threading.Thread(target=velha.parar, daemon=True).start()
-                self._transmissao = Transmissao(credencial, DEVICE_ID, NOME)
-                self._transmissao.iniciar()
-            transmissao = self._transmissao
+            vaga = self._vagas.get(fonte.id)
+            if vaga is None:
+                vaga = self._vagas[fonte.id] = _Vaga(fonte)
+            if vaga.desligar is not None:
+                vaga.desligar.cancel()
+                vaga.desligar = None
+            trocou = fonte != vaga.fonte
+            vaga.fonte = fonte
+            atual = vaga.transmissao
+            if atual is None or not atual.ativa or trocou:
+                if atual is not None:
+                    threading.Thread(target=atual.parar, daemon=True).start()
+                    if trocou:
+                        print(f"[camera] {fonte.nome}: fonte nova, reabrindo")
+                        # O mesmo aparelho não abre duas vezes: a nova espera a
+                        # velha soltar a câmera.
+                        time.sleep(1.0)
+                vaga.transmissao = Transmissao(
+                    credencial,
+                    fonte.dispositivo,
+                    fonte.nome,
+                    fonte.rtsp,
+                    zona=fonte.zona,
+                    abaixar=fonte.abaixar,
+                    chave=fonte.id,
+                )
+                vaga.transmissao.iniciar()
+            transmissao = vaga.transmissao
             return transmissao, transmissao.assinar()
 
     def sair(self, transmissao, espectador) -> None:  # noqa: ANN001
         with self._trava:
             restantes = transmissao.desassinar(espectador)
-            if restantes > 0 or transmissao is not self._transmissao:
+            vaga = next(
+                (v for v in self._vagas.values() if v.transmissao is transmissao), None
+            )
+            if restantes > 0 or vaga is None:
                 return
-            if self._desligar is not None:
-                self._desligar.cancel()
-            self._desligar = threading.Timer(OCIOSA_S, self._parar_se_ociosa, (transmissao,))
-            self._desligar.daemon = True
-            self._desligar.start()
+            if vaga.desligar is not None:
+                vaga.desligar.cancel()
+            vaga.desligar = threading.Timer(
+                OCIOSA_S, self._parar_se_ociosa, (vaga, transmissao)
+            )
+            vaga.desligar.daemon = True
+            vaga.desligar.start()
 
-    def _parar_se_ociosa(self, transmissao) -> None:  # noqa: ANN001
+    def _parar_se_ociosa(self, vaga: _Vaga, transmissao) -> None:  # noqa: ANN001
         with self._trava:
-            if transmissao is not self._transmissao:
+            if vaga.transmissao is not transmissao:
                 return
-            self._transmissao = None
-            self._desligar = None
-        print("[camera] ninguém assistindo — sessão fechada e GPU devolvida")
+            vaga.transmissao = None
+            vaga.desligar = None
+        print(f"[camera] {vaga.fonte.nome}: ninguém assistindo — sessão fechada")
         transmissao.parar()
 
     def estado(self) -> dict[str, Any]:
-        transmissao = self._transmissao
-        if transmissao is None:
-            return {"tipo": "estado", "camera": NOME, "fase": "parada"}
-        return transmissao.estado()
+        """O `/estado` do HTTP: todas as câmeras abertas."""
+        cameras = []
+        for vaga in list(self._vagas.values()):
+            transmissao = vaga.transmissao
+            cameras.append(
+                transmissao.estado()
+                if transmissao is not None
+                else {"tipo": "estado", "camera": vaga.fonte.nome, "fase": "parada"}
+            )
+        return {"tipo": "cameras", "cameras": cameras}
 
     def encerrar(self) -> None:
         with self._trava:
-            transmissao = self._transmissao
-            self._transmissao = None
-        if transmissao is not None:
+            transmissoes = [v.transmissao for v in self._vagas.values() if v.transmissao]
+            self._vagas.clear()
+        for transmissao in transmissoes:
             transmissao.parar()
 
 
@@ -161,17 +251,39 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
         conexao.close(code=1008, reason="rota desconhecida")
         return
 
-    transmissao, espectador = gerente.assistir()
+    # A API diz qual câmera na primeira mensagem. Sem ela (uma API antiga, um
+    # teste com `websockets` na mão), vale a que já estava.
+    fonte: Fonte | None = None
+    primeiro: dict[str, Any] | None = None
+    try:
+        bruto = conexao.recv(timeout=1.5)
+        pedido = json.loads(bruto)
+        if isinstance(pedido, dict):
+            if pedido.get("tipo") == "fonte":
+                fonte = Fonte.do_pedido(pedido)
+            else:
+                primeiro = pedido
+    except (TimeoutError, TypeError, ValueError):
+        pass
+    except ConnectionClosed:
+        return
+
+    transmissao, espectador = gerente.assistir(fonte)
+
+    def mensagens():  # noqa: ANN202
+        if primeiro is not None:
+            yield primeiro
+        for bruto in conexao:
+            try:
+                pedido = json.loads(bruto)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(pedido, dict):
+                yield pedido
 
     def ouvir() -> None:
         try:
-            for bruto in conexao:
-                try:
-                    pedido = json.loads(bruto)
-                except (TypeError, ValueError):
-                    continue
-                if not isinstance(pedido, dict):
-                    continue
+            for pedido in mensagens():
                 if pedido.get("tipo") == "quadro-chave":
                     transmissao.pedir_quadro_chave()
                 elif pedido.get("tipo") == "ptz" and pedido.get("direcao") in PTZ:
@@ -180,6 +292,8 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                         transmissao.girar(str(pedido["direcao"]), passos)
                     else:
                         transmissao.mover(str(pedido["direcao"]))
+                elif pedido.get("tipo") == "zona" and isinstance(pedido.get("zona"), str):
+                    transmissao.definir_zona(pedido["zona"])
                 elif pedido.get("tipo") == "seguir":
                     transmissao.seguir(pedido.get("ligar") is True)
                 elif (

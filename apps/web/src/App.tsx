@@ -43,6 +43,7 @@ import { Camera } from './Camera.js'
 import { aoPedirFoto } from './foto-pendente.js'
 import { FotoDaPassagem } from './FotoDaPassagem.js'
 import { Memoria } from './Memoria.js'
+import { ConfigCamera } from './ConfigCamera.js'
 import { Notificacoes } from './Notificacoes.js'
 import { Rotinas } from './Rotinas.js'
 import { usePainel } from './use-painel.js'
@@ -56,6 +57,7 @@ type NomeDeCamada =
   | 'memoria'
   | 'camera'
   | 'avisos'
+  | 'cameras'
 
 const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
   [
@@ -67,6 +69,7 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'memoria', rotulo: 'memória', atalho: '6' },
     { id: 'camera', rotulo: 'câmera', atalho: '7' },
     { id: 'avisos', rotulo: 'avisos', atalho: '8' },
+    { id: 'cameras', rotulo: 'config. câmera', atalho: '9' },
   ]
 
 const CHAVE_DA_MOLDURA = 'iron:moldura'
@@ -465,7 +468,7 @@ export function App(): React.JSX.Element {
 
       <Camada
         aberta={camada === 'camera'}
-        titulo="Câmera da entrada"
+        titulo="Câmeras"
         aoFechar={fechar}
         origem={origemDaCamada}
         largura="tela"
@@ -484,6 +487,17 @@ export function App(): React.JSX.Element {
         largura="media"
       >
         {camada === 'avisos' && <Notificacoes />}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'cameras'}
+        titulo="Config. Câmera"
+        descricao="As câmeras que o Jarvis conhece, a busca na rede e qual ele assiste. A zona da porta se desenha na camada da câmera (7), sobre o vídeo."
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="media"
+      >
+        {camada === 'cameras' && <ConfigCamera />}
       </Camada>
 
       {/* A foto de uma passagem: é onde o push abre quando é tocado. */}

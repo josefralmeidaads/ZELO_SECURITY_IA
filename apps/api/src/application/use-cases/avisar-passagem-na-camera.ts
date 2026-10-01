@@ -14,6 +14,10 @@ import {
 } from '../../domain/services/duracao-por-extenso.js'
 import { FUSO_DA_CASA } from '../../domain/services/hora-por-extenso.js'
 import {
+  daCamera,
+  fraseDaPorta,
+} from '../../domain/services/lugar-da-camera.js'
+import {
   reconhecer,
   type Assinaturas,
   type Reconhecimento,
@@ -34,8 +38,18 @@ export interface Fotografia {
   readonly trilha?: number
 }
 
+/** Os lugares em que a campainha toca, ligáveis no painel de avisos. */
+export interface CanaisLigados {
+  readonly jarvis: boolean
+  readonly alexa: boolean
+  readonly push: boolean
+  readonly whatsapp: boolean
+}
+
 export interface ChegadaNaPorta {
   readonly passagemId?: string
+  /** Passou pela grade (`entrou`) ou ficou nela (`parada`). */
+  readonly motivo?: 'entrou' | 'parada'
   /** A trilha de quem chegou à grade. */
   readonly trilha?: number
   /** O nome que o overlay já dava a essa trilha, se algum. */
@@ -92,6 +106,10 @@ export class AvisarPassagemNaCamera {
       readonly voz: AnunciadorDeVoz
       /** O Jarvis e a Alexa, quando alguém chega à porta. */
       readonly campainhas?: readonly Campainha[]
+      /** O nome da câmera ativa — "Entrada", "Quintal". */
+      readonly camera?: () => string
+      /** Onde a campainha toca. Ausente: em todos. */
+      readonly canais?: () => CanaisLigados
       /** As fotos guardadas da passagem, para o aviso da porta. */
       readonly fotosDa?: (passagemId: string) => FotosDaPassagem | undefined
       readonly relogio: Relogio
@@ -129,7 +147,7 @@ export class AvisarPassagemNaCamera {
         : 'Pessoa detectada'
     await this.#enviar(this.deps.imediatos, {
       tipo: 'deteccao',
-      titulo: 'Pessoa na câmera da entrada',
+      titulo: `Pessoa na câmera ${this.#daCamera()}`,
       texto: `${quem} às ${hora} · ${porcento(deteccao.confianca)} de confiança. A foto vem no WhatsApp.`,
       passagemId: deteccao.passagemId,
     })
@@ -168,8 +186,8 @@ export class AvisarPassagemNaCamera {
           : `Parece ser ${reconhecida.nome}, pela roupa (${porcento(reconhecida.semelhanca)} de semelhança)`
     const titulo =
       reconhecida === undefined
-        ? 'Pessoa na câmera da entrada'
-        : `${reconhecida.nome} na câmera da entrada`
+        ? `Pessoa na câmera ${this.#daCamera()}`
+        : `${reconhecida.nome} na câmera ${this.#daCamera()}`
     const texto = `${quem} às ${hora} · ${porcento(this.#confianca)} de confiança.`
 
     const aviso: AvisoDaCamera = {
@@ -237,7 +255,7 @@ export class AvisarPassagemNaCamera {
         quem === undefined
           ? 'A pessoa saiu da câmera'
           : `${quem} saiu da câmera`,
-      texto: `Permaneceu ${duracaoEscrita(duracaoS)} na câmera da entrada.${chegada}`,
+      texto: `Permaneceu ${duracaoEscrita(duracaoS)} na câmera ${this.#daCamera()}.${chegada}`,
     })
   }
 
@@ -254,12 +272,11 @@ export class AvisarPassagemNaCamera {
     const quem = await this.#quemChegou(porta)
     const hora = horaCurta(this.deps.relogio.agora())
     const nome = quem?.nome
-    const frase =
-      nome === undefined
-        ? 'Senhor, alguém está na porta de entrada da sua casa.'
-        : quem?.por === 'aparencia'
-          ? `Senhor, ${nome} está na porta de entrada da sua casa, pela roupa.`
-          : `Senhor, ${nome} está na porta de entrada da sua casa.`
+    const camera = this.deps.camera?.() ?? 'Entrada'
+    const motivo = porta.motivo ?? 'parada'
+    const pelaRoupa = quem?.por === 'aparencia' ? ', pela roupa' : ''
+    const frase = `Senhor, ${fraseDaPorta(nome ?? 'alguém', camera, motivo)}${pelaRoupa}.`
+    const ondeEsta = fraseDaPorta(nome ?? 'Alguém', camera, motivo)
 
     const fotos =
       porta.passagemId === undefined
@@ -267,28 +284,38 @@ export class AvisarPassagemNaCamera {
         : this.deps.fotosDa?.(porta.passagemId)
     const aviso: AvisoDaCamera = {
       tipo: 'porta',
-      titulo:
-        nome === undefined
-          ? '🔔 Alguém na porta de entrada'
-          : `🔔 ${nome} na porta de entrada`,
+      titulo: `🔔 ${nome ?? 'Alguém'} na porta ${daCamera(camera)}`,
       texto:
         nome === undefined
-          ? `Alguém chegou à porta de entrada às ${hora}. Toque para ver a foto e dizer se conhece.`
-          : `${nome} chegou à porta de entrada às ${hora}.`,
+          ? `${ondeEsta} às ${hora}. Toque para ver a foto e dizer se conhece.`
+          : `${ondeEsta} às ${hora}.`,
       ...(porta.passagemId === undefined
         ? {}
         : { passagemId: porta.passagemId }),
       ...(fotos === undefined ? {} : { fotos }),
     }
 
+    // Canal que não está na lista (um adaptador novo) toca: desligar é ato do
+    // dono, e ele só desliga o que vê no painel.
+    const canais = new Map<string, boolean>(
+      Object.entries(this.deps.canais?.() ?? {}),
+    )
+    const ligado = (nomeDoCanal: string): boolean =>
+      canais.get(nomeDoCanal) ?? true
     await Promise.all([
-      this.#tocar(frase),
-      this.#enviar([...this.deps.imediatos, ...this.deps.comFoto], aviso),
+      this.#tocar(frase, ligado),
+      this.#enviar(
+        [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
+          ligado(canal.nome),
+        ),
+        aviso,
+      ),
     ])
 
     if (
       nome === undefined &&
       porta.passagemId !== undefined &&
+      ligado('whatsapp') &&
       this.deps.perguntar !== undefined
     ) {
       try {
@@ -330,8 +357,17 @@ export class AvisarPassagemNaCamera {
       : { nome: porta.nome, por: 'rosto' }
   }
 
-  async #tocar(frase: string): Promise<void> {
-    const campainhas = this.deps.campainhas ?? []
+  #daCamera(): string {
+    return daCamera(this.deps.camera?.() ?? 'Entrada')
+  }
+
+  async #tocar(
+    frase: string,
+    ligado: (nome: string) => boolean,
+  ): Promise<void> {
+    const campainhas = (this.deps.campainhas ?? []).filter((campainha) =>
+      ligado(campainha.nome),
+    )
     const resultados = await Promise.allSettled(
       campainhas.map((campainha) => campainha.tocar(frase)),
     )

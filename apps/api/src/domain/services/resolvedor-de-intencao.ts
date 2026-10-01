@@ -572,6 +572,51 @@ const PARAR_DE_SEGUIR: readonly string[] = [
  */
 const LIMITE_DE_PEDIDO_CURTO = 3
 
+/**
+ * "Troque para a câmera da entrada", "passe para a do quintal" — trocar de
+ * câmera é pedido de abrir a outra. Só vale com o nome de uma câmera junto.
+ */
+const VERBOS_DE_TROCAR_CAMERA: readonly string[] = [
+  'troque',
+  'troca',
+  'trocar',
+  'mude',
+  'muda',
+  'mudar',
+  'passe',
+  'passa',
+  'passar',
+  'coloque',
+  'coloca',
+  'bote',
+  'bota',
+  'veja',
+  'ver',
+]
+
+/** O que sobra no fim da frase e não é nome: "do quintal, por favor". */
+const CAUDA_SEM_NOME =
+  /\s+(?:por favor|agora|ai|pra mim|para mim|rapidinho|ja)$/
+
+/**
+ * O nome dito depois de "câmera": "a câmera do quintal" → "quintal".
+ *
+ * Sem nome — "abra a câmera" — devolve nada, e o painel abre a principal.
+ */
+export function nomeDaCameraFalado(texto: string): string | undefined {
+  // Sem acento e sem pontuação: o Whisper fecha a frase com ponto e vírgula.
+  const limpo = normalizar(texto)
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const achado =
+    /\bcam(?:era|ara)s?\s+(?:d[aeo]s?\s+)?([a-z0-9][a-z0-9 ]*)$/.exec(limpo)
+  let nome = achado?.[1]?.trim()
+  if (nome === undefined) return undefined
+  while (CAUDA_SEM_NOME.test(nome)) nome = nome.replace(CAUDA_SEM_NOME, '')
+  return nome === '' ? undefined : nome
+}
+
 const PAINEIS: readonly {
   readonly painel: NomeDePainel
   readonly nomes: readonly string[]
@@ -1271,6 +1316,21 @@ export class ResolvedorDeIntencao {
     // fechar.
     if (VERBOS_DE_FECHAR.some((verbo) => contemExpressao(texto, verbo))) {
       return { tipo: 'abrir_painel', painel: alvo.painel, fechar: true }
+    }
+
+    // A câmera pelo nome: "abra a câmera do quintal", "troque para a câmera
+    // da entrada", "câmera quintal". Trocar só conta com o nome dito.
+    const camera =
+      alvo.painel === 'camera' ? nomeDaCameraFalado(texto) : undefined
+    if (
+      camera !== undefined &&
+      (VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo)) ||
+        VERBOS_DE_TROCAR_CAMERA.some((verbo) =>
+          contemExpressao(texto, verbo),
+        ) ||
+        palavras(texto).length <= LIMITE_DE_PEDIDO_CURTO)
+    ) {
+      return { tipo: 'abrir_painel', painel: 'camera', camera }
     }
 
     if (VERBOS_DE_ABRIR.some((verbo) => contemExpressao(texto, verbo))) {

@@ -86,6 +86,12 @@ export interface PainelPedido {
    * de abrir. Fechar a câmera é também o que devolve a GPU ao Ollama.
    */
   readonly fechar?: true
+  /**
+   * "Abra a câmera do quintal", "troque para a câmera da entrada" — o nome
+   * dito, já sem acento. Quem acha a câmera salva com esse nome é o caso de
+   * uso: o resolvedor não sabe quais câmeras existem.
+   */
+  readonly camera?: string
 }
 
 export type DirecaoDaCamera = 'CIMA' | 'BAIXO' | 'ESQUERDA' | 'DIREITA'

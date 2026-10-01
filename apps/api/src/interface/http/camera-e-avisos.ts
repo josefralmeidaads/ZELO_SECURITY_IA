@@ -2,11 +2,16 @@ import { dirname, join, resolve } from 'node:path'
 
 import type { FastifyInstance } from 'fastify'
 
-import { AvisarPassagemNaCamera } from '../../application/use-cases/avisar-passagem-na-camera.js'
+import {
+  AvisarPassagemNaCamera,
+  type CanaisLigados,
+} from '../../application/use-cases/avisar-passagem-na-camera.js'
 import type { FotosDaPassagem } from '../../domain/ports/canal-de-aviso.js'
 import { ArquivoDePassagens } from '../../infrastructure/camera/arquivo-de-passagens.js'
+import { CamerasSalvas } from '../../infrastructure/camera/cameras-salvas.js'
 import { LinkPublico } from '../../infrastructure/camera/link-publico.js'
-import { PonteDaCamera } from '../../infrastructure/camera/ponte-da-camera.js'
+import { CamerasAoVivo } from '../../infrastructure/camera/cameras-ao-vivo.js'
+import type { PonteDaCamera } from '../../infrastructure/camera/ponte-da-camera.js'
 import { RostosConhecidos } from '../../infrastructure/camera/rostos-conhecidos.js'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { AvisoPorPush } from '../../infrastructure/notificacao/aviso-por-push.js'
@@ -14,7 +19,9 @@ import { AvisoPorWhatsApp } from '../../infrastructure/notificacao/aviso-por-wha
 import { CampainhaDaAlexa } from '../../infrastructure/notificacao/campainha-da-alexa.js'
 import { RelogioDoSistema } from '../../infrastructure/relogio-do-sistema.js'
 import { registrarRotaDaCamera } from './rotas/camera.js'
+import { registrarRotasDeCameras } from './rotas/cameras.js'
 import {
+  CANAIS_DA_CAMPAINHA,
   registrarRotasDeNotificacoes,
   VIGILANCIA,
 } from './rotas/notificacoes.js'
@@ -35,13 +42,23 @@ export function montarCameraEAvisos(
   ambiente: Ambiente,
   preferencias: Preferencias,
   painel: RotasDoPainel,
-  camera = new PonteDaCamera(ambiente.PONTE_CAMERA_URL),
+  aoVivo = new CamerasAoVivo(ambiente.PONTE_CAMERA_URL),
 ): void {
   // Ao lado do banco, e portanto dentro de `dados/` — fora do Git. As fotos são
   // de gente, e a sessão do WhatsApp é credencial.
   const dados = dirname(resolve(ambiente.BANCO_CAMINHO))
   const passagens = new ArquivoDePassagens(join(dados, 'camera'))
   const rostos = new RostosConhecidos(preferencias)
+  // Primeiro de tudo: a fonte tem de estar escolhida antes de a vigilância
+  // abrir o primeiro socket com a ponte.
+  const cameras = new CamerasSalvas(preferencias)
+  registrarRotasDeCameras(servidor, { cameras, aoVivo })
+  const canais = (): CanaisLigados => {
+    const salvos = preferencias.ler(CANAIS_DA_CAMPAINHA)
+    return salvos === null
+      ? { jarvis: true, alexa: true, push: true, whatsapp: true }
+      : (JSON.parse(salvos) as CanaisLigados)
+  }
   const link = new LinkPublico(preferencias, ambiente.PUBLICO_URL)
   const push = new AvisoPorPush(preferencias, (id) => link.url(id))
   const whatsapp = new AvisoPorWhatsApp(join(dados, 'whatsapp'), preferencias)
@@ -57,61 +74,74 @@ export function montarCameraEAvisos(
     )
   })
 
-  const avisar = new AvisarPassagemNaCamera({
-    imediatos: [push],
-    comFoto: [whatsapp],
-    voz: {
-      dizer: (texto) => {
-        painel.mandarAoPipeline({ tipo: 'falar', texto })
+  const campainhas = [
+    {
+      // A campainha e a frase nas caixas do PC e em todo navegador com o
+      // painel aberto — o pipeline manda o mesmo áudio aos dois.
+      nome: 'jarvis',
+      tocar: (frase: string) => {
+        if (
+          painel.mandarAoPipeline({
+            tipo: 'falar',
+            texto: frase,
+            campainha: true,
+          }) === 0
+        ) {
+          return Promise.reject(new Error('pipeline de voz fora do ar'))
+        }
+        return Promise.resolve()
       },
     },
-    campainhas: [
-      {
-        // A campainha e a frase nas caixas do PC e em todo navegador com o
-        // painel aberto — o pipeline manda o mesmo áudio aos dois.
-        nome: 'jarvis',
-        tocar: (frase) => {
-          if (
-            painel.mandarAoPipeline({
-              tipo: 'falar',
-              texto: frase,
-              campainha: true,
-            }) === 0
-          ) {
-            return Promise.reject(new Error('pipeline de voz fora do ar'))
-          }
-          return Promise.resolve()
+    alexa,
+  ]
+  const relogio = new RelogioDoSistema()
+
+  /** Um caso de uso por câmera: cada uma tem a sua passagem em andamento. */
+  const novoAviso = (id: string): AvisarPassagemNaCamera =>
+    new AvisarPassagemNaCamera({
+      imediatos: [push],
+      comFoto: [whatsapp],
+      voz: {
+        dizer: (texto) => {
+          painel.mandarAoPipeline({ tipo: 'falar', texto })
         },
       },
-      alexa,
-    ],
-    fotosDa: (id) => fotosDaPassagem(passagens, id),
-    relogio: new RelogioDoSistema(),
-    rostos,
-    passagens,
-    perguntar: (id, hora, sugestao) => whatsapp.perguntar(id, hora, sugestao),
-    aoFalhar: (canal, erro) => {
-      servidor.log.warn(
-        { canal, erro: erro instanceof Error ? erro.message : String(erro) },
-        'câmera: aviso não entregue',
-      )
-    },
-  })
+      campainhas,
+      fotosDa: (passagemId) => fotosDaPassagem(passagens, passagemId),
+      camera: () =>
+        cameras.listar().find((camera) => camera.id === id)?.nome ?? 'Entrada',
+      canais,
+      relogio,
+      rostos,
+      passagens,
+      perguntar: (passagemId, hora, sugestao) =>
+        whatsapp.perguntar(passagemId, hora, sugestao),
+      aoFalhar: (canal, erro) => {
+        servidor.log.warn(
+          { canal, erro: erro instanceof Error ? erro.message : String(erro) },
+          'câmera: aviso não entregue',
+        )
+      },
+    })
+  const avisos = new Map<string, AvisarPassagemNaCamera>()
 
-  // A passagem em andamento: a foto chega da ponte sem id — ela só sabe que
-  // é a da pessoa que acabou de chegar. A trilha é onde o nome pendura no
-  // overlay.
-  let atual: string | undefined
-  let trilhaAtual: number | undefined
+  /**
+   * Passagem → em qual câmera e trilha ela está: é onde o nome dado pelo dono
+   * pendura no overlay. Sai quando a pessoa vai embora.
+   */
+  const emCena = new Map<string, { ponte: PonteDaCamera; trilha?: number }>()
 
   /**
    * Nomeada pelo dono (WhatsApp ou tela da foto) com a pessoa ainda em cena:
    * o overlay passa a dizer o nome na hora, com 100% — foi o dono quem disse.
+   * Nomear é igual em toda câmera (os rostos são da casa, não da câmera).
    */
   const nomear = (id: string, nome: string | null): string => {
-    const confirmacao = avisar.nomear(id, nome)
-    if (nome !== null && id === atual && trilhaAtual !== undefined) {
-      camera.rotular(trilhaAtual, nome, 1)
+    const aviso = avisos.values().next().value ?? novoAviso('entrada')
+    const confirmacao = aviso.nomear(id, nome)
+    const cena = emCena.get(id)
+    if (nome !== null && cena?.trilha !== undefined) {
+      cena.ponte.rotular(cena.trilha, nome, 1)
     }
     return confirmacao
   }
@@ -128,92 +158,124 @@ export function montarCameraEAvisos(
     },
   )
 
-  camera.ouvir({
-    aoDetectar: (deteccao) => {
-      const passagem = passagens.abrir(deteccao)
-      atual = passagem.id
-      trilhaAtual = undefined
-      servidor.log.info(
-        { passagem: passagem.id, confianca: deteccao.confianca },
-        'câmera: pessoa detectada',
-      )
-      void avisar.detectou({ passagemId: passagem.id, ...deteccao })
-    },
-    aoFotografar: (foto) => {
-      const id = atual
-      if (id === undefined) return
-      trilhaAtual = foto.trilha
-      const assinaturas = {
-        rosto: foto.assinatura,
-        aparencia: foto.aparencia,
-      }
-      passagens.fotografar(id, {
-        ...(foto.original === undefined ? {} : { original: foto.original }),
-        ...(foto.recorte === undefined ? {} : { recorte: foto.recorte }),
-        assinaturas,
-      })
-      servidor.log.info(
-        { passagem: id, rosto: foto.assinatura !== undefined },
-        'câmera: foto tirada',
-      )
-      void avisar
-        .fotografou({
-          passagemId: id,
-          ...(foto.original === undefined ? {} : { original: foto.original }),
-          ...(foto.recorte === undefined ? {} : { rosto: foto.recorte }),
-          assinaturas,
+  // Cada câmera salva ganha os seus ouvidos — as que já existem e as que o
+  // "Config. Câmera" criar depois.
+  aoVivo.aoCriar((cameraId, ponte) => {
+    const avisar = novoAviso(cameraId)
+    avisos.set(cameraId, avisar)
+    const nome = (): string =>
+      cameras.listar().find((camera) => camera.id === cameraId)?.nome ?? '?'
+
+    // A passagem em andamento: a foto chega da ponte sem id — ela só sabe
+    // que é a da pessoa que acabou de chegar.
+    let atual: string | undefined
+
+    ponte.ouvir({
+      aoDetectar: (deteccao) => {
+        const passagem = passagens.abrir(deteccao)
+        atual = passagem.id
+        emCena.set(passagem.id, { ponte })
+        servidor.log.info(
+          {
+            camera: nome(),
+            passagem: passagem.id,
+            confianca: deteccao.confianca,
+          },
+          'câmera: pessoa detectada',
+        )
+        void avisar.detectou({ passagemId: passagem.id, ...deteccao })
+      },
+      aoFotografar: (foto) => {
+        const id = atual
+        if (id === undefined) return
+        emCena.set(id, {
+          ponte,
           ...(foto.trilha === undefined ? {} : { trilha: foto.trilha }),
         })
-        .then((reconhecida) => {
-          passagens.anotarReconhecimento(id, reconhecida)
-          // O overlay passa a dizer quem é, com a semelhança de que é ela.
-          if (reconhecida !== undefined && foto.trilha !== undefined) {
-            camera.rotular(
-              foto.trilha,
-              reconhecida.nome,
-              reconhecida.semelhanca,
-            )
-          }
+        const assinaturas = {
+          rosto: foto.assinatura,
+          aparencia: foto.aparencia,
+        }
+        passagens.fotografar(id, {
+          ...(foto.original === undefined ? {} : { original: foto.original }),
+          ...(foto.recorte === undefined ? {} : { recorte: foto.recorte }),
+          assinaturas,
         })
-    },
-    aoChegarNaPorta: (chegada) => {
-      servidor.log.info({ passagem: atual, ...chegada }, 'câmera: na porta')
-      void avisar.naPorta({
-        ...(atual === undefined ? {} : { passagemId: atual }),
-        ...(chegada.trilha === undefined ? {} : { trilha: chegada.trilha }),
-        ...(chegada.nome === undefined ? {} : { nome: chegada.nome }),
-      })
-    },
-    aoSair: (duracaoS) => {
-      servidor.log.info({ duracaoS }, 'câmera: a pessoa saiu')
-      atual = undefined
-      trilhaAtual = undefined
-      void avisar.saiu(duracaoS)
-    },
-    aoPararDeSeguir: (motivo) => {
-      servidor.log.info({ motivo }, 'câmera: parou de seguir')
-      painel.mandarAoPipeline({
-        tipo: 'falar',
-        texto: 'Senhor, perdi a pessoa de vista e parei de seguir.',
-      })
-    },
+        servidor.log.info(
+          {
+            camera: nome(),
+            passagem: id,
+            rosto: foto.assinatura !== undefined,
+          },
+          'câmera: foto tirada',
+        )
+        void avisar
+          .fotografou({
+            passagemId: id,
+            ...(foto.original === undefined ? {} : { original: foto.original }),
+            ...(foto.recorte === undefined ? {} : { rosto: foto.recorte }),
+            assinaturas,
+            ...(foto.trilha === undefined ? {} : { trilha: foto.trilha }),
+          })
+          .then((reconhecida) => {
+            passagens.anotarReconhecimento(id, reconhecida)
+            // O overlay passa a dizer quem é, com a semelhança de que é ela.
+            if (reconhecida !== undefined && foto.trilha !== undefined) {
+              ponte.rotular(
+                foto.trilha,
+                reconhecida.nome,
+                reconhecida.semelhanca,
+              )
+            }
+          })
+      },
+      aoChegarNaPorta: (chegada) => {
+        servidor.log.info(
+          { camera: nome(), passagem: atual, ...chegada },
+          'câmera: na porta',
+        )
+        void avisar.naPorta({
+          motivo: chegada.motivo === 'entrou' ? 'entrou' : 'parada',
+          ...(atual === undefined ? {} : { passagemId: atual }),
+          ...(chegada.trilha === undefined ? {} : { trilha: chegada.trilha }),
+          ...(chegada.nome === undefined ? {} : { nome: chegada.nome }),
+        })
+      },
+      aoSair: (duracaoS) => {
+        servidor.log.info({ camera: nome(), duracaoS }, 'câmera: a pessoa saiu')
+        if (atual !== undefined) emCena.delete(atual)
+        atual = undefined
+        void avisar.saiu(duracaoS)
+      },
+      aoPararDeSeguir: (motivo) => {
+        servidor.log.info({ camera: nome(), motivo }, 'câmera: parou de seguir')
+        painel.mandarAoPipeline({
+          tipo: 'falar',
+          texto: 'Senhor, perdi a pessoa de vista e parei de seguir.',
+        })
+      },
+    })
   })
 
-  registrarRotaDaCamera(servidor, camera, passagens)
+  registrarRotaDaCamera(servidor, aoVivo, passagens)
   registrarRotasPublicas(servidor, { passagens, link, nomear })
   registrarRotasDeNotificacoes(servidor, {
     push,
     whatsapp,
     alexa,
-    camera,
+    camera: aoVivo,
     preferencias,
     passagens,
     rostos,
     nomear,
-    // Como se alguém tivesse chegado agora, com a foto da última passagem.
+    canais,
+    // Como se alguém tivesse chegado agora à principal, com a foto da última
+    // passagem.
     testarCampainha: () => {
       const ultima = passagens.ultimaComFoto()
-      return avisar.naPorta(
+      const principal = cameras.ativa().id
+      const aviso = avisos.get(principal) ?? novoAviso(principal)
+      return aviso.naPorta(
         ultima === undefined ? {} : { passagemId: ultima.id },
       )
     },
@@ -221,7 +283,7 @@ export function montarCameraEAvisos(
 
   // A vigilância sobrevive a reiniciar a API: desligar foi decisão do dono, e
   // um `tsx watch` salvando arquivo não é o dono.
-  if (preferencias.ler(VIGILANCIA) === 'true') camera.vigiar(true)
+  if (preferencias.ler(VIGILANCIA) === 'true') aoVivo.vigiar(true)
   void whatsapp.retomar()
   alexa.retomar()
   // A sessão da Alexa arma um timer de renovação de 4 dias: sem soltá-lo, o

@@ -78,3 +78,42 @@ test('"siga a pessoa detectada" liga, "pare de seguir" desliga', () => {
 test('seguir sem alvo é conversa', () => {
   assert.equal(resolver('o que segue agora é importante').tipo, 'conversa')
 })
+
+test('a câmera pelo nome: abrir, trocar e o nome sozinho', () => {
+  assert.deepEqual(resolver('Abra a câmera do quintal.'), {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+    camera: 'quintal',
+  })
+  assert.deepEqual(resolver('Jarvis, troque para a câmera da entrada'), {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+    camera: 'entrada',
+  })
+  assert.deepEqual(resolver('câmera quintal'), {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+    camera: 'quintal',
+  })
+  assert.deepEqual(resolver('mostra a câmera da garagem, por favor'), {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+    camera: 'garagem',
+  })
+})
+
+test('sem nome abre a principal; comentário sobre a câmera não abre nada', () => {
+  assert.deepEqual(resolver('abra a câmera'), {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+  })
+  assert.deepEqual(resolver('feche a câmera do quintal'), {
+    tipo: 'abrir_painel',
+    painel: 'camera',
+    fechar: true,
+  })
+  assert.notEqual(
+    resolver('a câmera do quintal está suja hoje').tipo,
+    'abrir_painel',
+  )
+})

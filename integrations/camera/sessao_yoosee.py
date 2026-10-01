@@ -17,6 +17,12 @@ O que não se mexe sem reler o `MASTER_PLAN.md` do SAFE_HOUSE:
 - `iv_stop_av_link` nunca pode rodar enquanto outra thread está dentro de
   `iv_get_data_link_chn`: isso matou o processo com ACCESS_VIOLATION. O
   `_trava_do_canal` existe para isso.
+- **Uma sessão por processo, vários links.** O Yoosee.exe chama
+  `iv_access_init` uma vez só e mostra várias câmeras (MASTER_PLAN do
+  SAFE_HOUSE, §4 "one-time iv_access_init"). Inicializar de novo por cima, com
+  a primeira câmera ainda aberta, derrubou a ponte em 2026-10-01 — ao trocar a
+  Entrada pelo Quintal. Agora a sessão é do processo, e cada câmera é só um
+  `start_av_link`. Toda chamada à DLL passa pela mesma trava.
 """
 
 from __future__ import annotations
@@ -36,6 +42,15 @@ CAMINHO_DA_DLL = os.path.join(PASTA_DO_YOOSEE, "IOT_LIB.dll")
 # --- login na conta (HTTPS/JSON, capturado do Yoosee.PC) ---------------------
 
 URL_DE_LOGIN = "https://openapi-iot.cloudlinks.cn/openapi/app/user/login/account"
+
+# A sessão da DLL é do processo (ver o topo do módulo). A trava cobre toda
+# chamada, de qualquer câmera: ler uma enquanto a outra fecha é o mesmo
+# ACCESS_VIOLATION de sempre. Os buffers do init ficam aqui para sempre — a
+# DLL guarda os ponteiros, e coletá-los com a primeira câmera fechada seria
+# memória solta debaixo dela.
+_TRAVA_DA_DLL = threading.RLock()
+_SESSAO_INICIADA = False
+_SEGURAR_DA_SESSAO: list[object] = []
 
 # Constantes do cliente "Yoosee.PC", lidas do log dele. Não são segredo de
 # conta nenhuma: valem para qualquer instalação do Yoosee.PC.
@@ -283,7 +298,9 @@ class CanalDeVideo:
         self._definicao = definicao
         self._canal: int | None = None
         self._acumulado = bytearray()
-        self._trava_do_canal = threading.RLock()
+        # A trava é a da DLL inteira, e não deste canal: com duas câmeras, o
+        # `stop` de uma não pode cruzar o `get_data` da outra.
+        self._trava_do_canal = _TRAVA_DA_DLL
         self._leitura = (ctypes.c_ubyte * 0x20000)()
 
     def _chamar(self, rva: int, assinatura, *argumentos):  # noqa: ANN001, ANN202
@@ -333,8 +350,9 @@ class CanalDeVideo:
         self._segurar.append(pedido)
         return pedido
 
-    def abrir(self, espera_da_descoberta_s: float = 5.0) -> None:
-        """access_init → set_access_token → descoberta na LAN → start_av_link."""
+    def _iniciar_sessao(self) -> None:
+        """access_init → set_access_token, **uma vez por processo**."""
+        global _SESSAO_INICIADA  # noqa: PLW0603 — a sessão é do processo
         self._chamar(RVA_VERSAO, ctypes.WINFUNCTYPE(ctypes.c_int))
 
         bloco = self._bloco_de_init()
@@ -357,23 +375,48 @@ class CanalDeVideo:
         )
         if retorno != 0:
             raise RuntimeError(f"iv_set_access_token falhou: {retorno}")
+        _SEGURAR_DA_SESSAO.extend(self._segurar)
+        _SESSAO_INICIADA = True
 
-        # A DLL acha a câmera na LAN sozinha, pelo device_id. Sem esperar, o
-        # start_av_link sai antes de ela ter sido encontrada.
-        time.sleep(espera_da_descoberta_s)
-
+    def _iniciar_link(self) -> int:
         erro = ctypes.c_int(0)
-        canal = self._chamar(
-            RVA_START_AV_LINK,
-            ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)),
-            ctypes.cast(self._pedido_de_link(), ctypes.c_void_p),
-            ctypes.byref(erro),
-        )
+        with self._trava_do_canal:
+            canal = self._chamar(
+                RVA_START_AV_LINK,
+                ctypes.WINFUNCTYPE(
+                    ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)
+                ),
+                ctypes.cast(self._pedido_de_link(), ctypes.c_void_p),
+                ctypes.byref(erro),
+            )
         if canal <= 0:
             raise RuntimeError(
                 f"iv_start_av_link falhou: ret={canal} erro={erro.value}. "
                 "Outra sessão (o SAFE_HOUSE, o Yoosee) pode estar com a câmera."
             )
+        return canal
+
+    def abrir(self, espera_da_descoberta_s: float = 5.0) -> None:
+        """Sessão (a primeira vez) → descoberta na LAN → start_av_link."""
+        with self._trava_do_canal:
+            primeira = not _SESSAO_INICIADA
+            if primeira:
+                self._iniciar_sessao()
+
+        if primeira:
+            # A DLL acha a câmera na LAN sozinha, pelo device_id. Sem esperar,
+            # o start_av_link sai antes de ela ter sido encontrada.
+            time.sleep(espera_da_descoberta_s)
+            canal = self._iniciar_link()
+        else:
+            # Sessão já de pé: a descoberta está rodando desde o início. Se
+            # esta câmera ainda não foi achada, espera a mesma janela e tenta
+            # de novo — uma vez.
+            try:
+                canal = self._iniciar_link()
+            except RuntimeError:
+                time.sleep(espera_da_descoberta_s)
+                canal = self._iniciar_link()
         with self._trava_do_canal:
             self._canal = canal
 
