@@ -156,7 +156,10 @@ export function montarCameraEAvisos(
     const confirmacao = aviso.nomear(id, nome)
     const cena = emCena.get(id)
     if (nome !== null && cena?.trilha !== undefined) {
-      cena.ponte.rotular(cena.trilha, nome, 1)
+      // Com rosto na foto, o nome vale como reconhecido pelo rosto; sem ele,
+      // a ponte continua de olho e confere quando o rosto aparecer.
+      const comRosto = passagens.assinaturasDe(id)?.rosto !== undefined
+      cena.ponte.rotular(cena.trilha, nome, 1, comRosto ? 'rosto' : 'aparencia')
     }
     return confirmacao
   }
@@ -240,9 +243,33 @@ export function montarCameraEAvisos(
                 foto.trilha,
                 reconhecida.nome,
                 reconhecida.semelhanca,
+                reconhecida.por,
               )
             }
           })
+      },
+      aoReverRosto: (rosto) => {
+        const reconhecida = avisar.reviu({
+          trilha: rosto.trilha,
+          assinaturas: { rosto: rosto.assinatura, aparencia: rosto.aparencia },
+        })
+        servidor.log.info(
+          {
+            camera: nome(),
+            passagem: atual,
+            trilha: rosto.trilha,
+            reconhecida: reconhecida?.nome,
+          },
+          'câmera: rosto visto de novo',
+        )
+        if (reconhecida !== undefined) {
+          ponte.rotular(
+            rosto.trilha,
+            reconhecida.nome,
+            reconhecida.semelhanca,
+            'rosto',
+          )
+        }
       },
       aoChegarNaPorta: (chegada) => {
         servidor.log.info(

@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import struct
 from dataclasses import dataclass
+from functools import lru_cache
 
 QUADRO_CHAVE = 0x01
 AUDIO = 0x02
@@ -273,7 +274,12 @@ class VigiaDePessoa:
 
 
 def herdar_identidade(
-    identidades: dict[int, Identidade], pessoas: list[Pessoa]
+    identidades: dict[int, Identidade],
+    pessoas: list[Pessoa],
+    sumiu: tuple[float, Pessoa] | None,
+    agora: float,
+    janela_s: float = 1.5,
+    distancia: float = 0.15,
 ) -> dict[int, Identidade]:
     """O nome passa para a trilha nova quando o rastreador troca o id.
 
@@ -282,14 +288,28 @@ def herdar_identidade(
     passagem. Só herda quando não há dúvida: **um** nome conhecido, a trilha
     dele fora do quadro, e **uma** pessoa sem nome no quadro. Com duas pessoas
     em cena não há como saber qual é qual, e nome errado é pior que nenhum.
+
+    E só a troca de id de verdade: a trilha nova nasce **logo** (`janela_s`) e
+    **onde** a nomeada sumiu (`distancia`, entre os centros das caixas).
+    Sem isso, em 2026-10-01 às 13:26, o Bruno saiu do quadro, uma mulher
+    entrou sozinha segundos depois do outro lado da rua e virou "Bruno
+    Toledo 100%". `sumiu` é a última vez e a última caixa da trilha nomeada.
     """
-    if len(identidades) != 1:
+    if len(identidades) != 1 or sumiu is None:
         return identidades
     (trilha, identidade), = identidades.items()
-    presentes = {p.id for p in pessoas if p.id is not None}
-    if trilha in presentes or len(presentes) != 1:
+    presentes = [p for p in pessoas if p.id is not None]
+    if any(p.id == trilha for p in presentes) or len(presentes) != 1:
         return identidades
-    return {presentes.pop(): identidade}
+    instante, antes = sumiu
+    nova = presentes[0]
+    perto = (
+        abs((nova.x + nova.w / 2) - (antes.x + antes.w / 2)) <= distancia
+        and abs((nova.y + nova.h / 2) - (antes.y + antes.h / 2)) <= distancia
+    )
+    if agora - instante > janela_s or not perto:
+        return identidades
+    return {nova.id: identidade}  # type: ignore[dict-item] — `id` não é None aqui
 
 
 def direcao_para_centralizar(
@@ -406,22 +426,80 @@ def ler_zona(texto: str) -> tuple[Ponto, ...] | None:
     return tuple(pontos) if len(pontos) >= 3 else None
 
 
+# A grade em que o contorno da zona é pintado: cada célula é 1/256 da imagem
+# (~7 px num quadro de 1920), fina para a borda e barata de preencher.
+CELULAS_DA_ZONA = 256
+
+
 def dentro(ponto: Ponto, zona: tuple[Ponto, ...]) -> bool:
-    """Ponto no polígono, pelo raio que atravessa as arestas."""
+    """Ponto em tudo o que o contorno desenhado cerca.
+
+    Não é o raio par-ímpar: a zona é desenhada à mão, clique a clique, e a
+    linha cruza sobre si mesma. Pelo par-ímpar, onde duas voltas se sobrepõem
+    a área se cancela — a Entrada de 2026-10-01, com 13 pontos, ficou reduzida
+    a uma faixa fina, e quem pisava no meio da zona estava "fora". Vale o que
+    o dono vê: o que nenhum caminho de fora alcança sem cruzar a linha.
+    """
     x, y = ponto
-    resposta = False
+    lado = CELULAS_DA_ZONA + 2
+    coluna = 1 + min(CELULAS_DA_ZONA - 1, int(x * CELULAS_DA_ZONA))
+    linha = 1 + min(CELULAS_DA_ZONA - 1, int(y * CELULAS_DA_ZONA))
+    return not _fora_da_zona(zona)[linha * lado + coluna]
+
+
+@lru_cache(maxsize=16)
+def _fora_da_zona(zona: tuple[Ponto, ...]) -> bytearray:
+    """Pinta o contorno e inunda a grade a partir da borda: 1 = fora.
+
+    A grade tem uma célula de folga em volta, para o lado de fora ser um só
+    mesmo com a zona encostada na borda da imagem. A linha é pintada em passos
+    de meia célula — contínua na diagonal —, e a inundação anda só em cruz:
+    não escapa por entre duas células de linha que se tocam pela quina.
+    """
+    lado = CELULAS_DA_ZONA + 2
+    linha_da_zona = bytearray(lado * lado)
     anterior = zona[-1]
     for atual in zona:
         (x1, y1), (x2, y2) = anterior, atual
-        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
-            resposta = not resposta
+        passos = 1 + int(2 * CELULAS_DA_ZONA * max(abs(x2 - x1), abs(y2 - y1)))
+        for i in range(passos + 1):
+            t = i / passos
+            coluna = 1 + min(CELULAS_DA_ZONA - 1, int((x1 + (x2 - x1) * t) * CELULAS_DA_ZONA))
+            linha = 1 + min(CELULAS_DA_ZONA - 1, int((y1 + (y2 - y1) * t) * CELULAS_DA_ZONA))
+            linha_da_zona[linha * lado + coluna] = 1
         anterior = atual
-    return resposta
+
+    fora = bytearray(lado * lado)
+    pilha = [0]
+    fora[0] = 1
+    while pilha:
+        celula = pilha.pop()
+        linha, coluna = divmod(celula, lado)
+        for vizinha, existe in (
+            (celula - lado, linha > 0),
+            (celula + lado, linha < lado - 1),
+            (celula - 1, coluna > 0),
+            (celula + 1, coluna < lado - 1),
+        ):
+            if existe and not fora[vizinha] and not linha_da_zona[vizinha]:
+                fora[vizinha] = 1
+                pilha.append(vizinha)
+    return fora
 
 
-def pes(pessoa: Pessoa) -> Ponto:
-    """Onde a pessoa pisa: o meio da base da caixa. É o chão que diz onde ela está."""
-    return (pessoa.x + pessoa.w / 2, pessoa.y + pessoa.h)
+def encosta(pessoa: Pessoa, zona: tuple[Ponto, ...]) -> bool:
+    """Algum pé na zona — não só o meio da base da caixa.
+
+    Pedido do Jose em 2026-10-01: "encostou na área amarela, toca". Quem anda
+    abre as pernas, e o pé da frente pisa na zona antes do meio da caixa.
+    A base vai de 20% a 80% da largura: as pontas da caixa costumam ser braço
+    ou sacola, não chão.
+    """
+    y = pessoa.y + pessoa.h
+    return any(
+        dentro((pessoa.x + pessoa.w * fracao, y), zona)
+        for fracao in (0.2, 0.35, 0.5, 0.65, 0.8)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,16 +523,16 @@ class VigiaDaPorta:
     """Decide quando tocar a campainha — **chegar à porta**, não passar na rua.
 
     A zona é o chão junto à grade da varanda. Quem conta é a trilha que foi
-    vista **fora** dela e depois entrou — e então:
+    vista **fora** dela e depois **encostou** nela (`encosta`, algum pé):
 
-    - **sumiu dentro** dela (`sumico_s` sem ser vista): passou pela grade e
-      entrou na varanda. É o caso do vídeo de 2026-10-01;
-    - ou **ficou parada** nela por `permanencia_s`: está esperando na porta.
+    - **na hora** — `confirmacao` quadros seguidos com o pé na zona, e
+      `permanencia_s` zero. Pedido do Jose em 2026-10-01: esperar 3s parado
+      deixava a campainha tocar depois de a pessoa já estar no portão;
+    - ou, se ela passou rápido demais para confirmar, **sumiu dentro** dela
+      (`sumico_s` sem ser vista): passou pela grade e entrou na varanda.
 
     Por que "vista fora antes": quem sai de casa nasce na grade, e a campainha
-    tocando para o próprio dono a cada saída seria ruído. Quem passa pela
-    calçada atravessa a zona em menos de `permanencia_s` e some lá na frente,
-    não nela.
+    tocando para o próprio dono a cada saída seria ruído.
 
     Uma trilha toca uma vez só, e entre dois toques há `intervalo_s`: o
     rastreador troca o id de quem fica meio encoberto pela grade.
@@ -463,10 +541,10 @@ class VigiaDaPorta:
     def __init__(
         self,
         zona: tuple[Ponto, ...],
-        permanencia_s: float = 3.0,
+        permanencia_s: float = 0.0,
         sumico_s: float = 1.0,
         intervalo_s: float = 60.0,
-        confirmacao: int = 3,
+        confirmacao: int = 2,
     ) -> None:
         self.zona = zona
         self._permanencia_s = permanencia_s
@@ -485,7 +563,7 @@ class VigiaDaPorta:
             if pessoa.id is None:
                 continue
             presentes.add(pessoa.id)
-            na_zona = dentro(pes(pessoa), self.zona)
+            na_zona = encosta(pessoa, self.zona)
             rastro = self._rastros.get(pessoa.id)
             if rastro is None:
                 # Trilha nova já na grade: só conta como vinda de fora se outra

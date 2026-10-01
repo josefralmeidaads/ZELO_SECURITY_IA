@@ -306,8 +306,12 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                     and isinstance(pedido.get("nome"), str)
                     and isinstance(pedido.get("semelhanca"), int | float)
                 ):
+                    por = pedido.get("por")
                     transmissao.rotular(
-                        pedido["trilha"], pedido["nome"][:60], float(pedido["semelhanca"])
+                        pedido["trilha"],
+                        pedido["nome"][:60],
+                        float(pedido["semelhanca"]),
+                        por if isinstance(por, str) else "",
                     )
         except ConnectionClosed:
             pass

@@ -84,6 +84,10 @@ PASTA_DE_ZONAS = Path(
 ASSENTAR_S = 3.0
 # A cada quanto a posição é conferida — barato (320x180), mas não por quadro.
 INTERVALO_DA_ANCORA_S = 0.5
+# Rever o rosto no meio da passagem (`_rever_rostos`): uma olhada por segundo,
+# ~20 ms de CPU, e no máximo três rostos mandados por trilha.
+INTERVALO_DE_REVISTA_S = 1.0
+REVISTAS_POR_TRILHA = 3
 
 # O modelo que o SAFE_HOUSE mediu como o certo para esta câmera: `yolo26s`
 # genérico (COCO). Lá, 22 fine-tunings no quintal ficaram **piores** que ele, e
@@ -289,6 +293,13 @@ class Transmissao:
         # Trilha do rastreador → quem a API reconheceu nela. Trocado inteiro,
         # nunca alterado no lugar: a thread do encode lê sem trava.
         self._identidades: dict[int, Identidade] = {}
+        # Última vez e última caixa da trilha nomeada (`herdar_identidade`).
+        self._nomeada_vista: tuple[float, Pessoa] | None = None
+        # Trilhas nomeadas pelo rosto (não se revê) e quantos rostos já foram
+        # mandados de cada uma (`_rever_rostos`). Trocados inteiros, como acima.
+        self._com_rosto: set[int] = set()
+        self._revistas: dict[int, int] = {}
+        self._ultima_revista = 0.0
         self._seguidor = Seguidor()
         zona_da_camera = ler_zona(zona) if zona else ZONA_DA_PORTA
         self._porta = VigiaDaPorta(zona_da_camera) if zona_da_camera else None
@@ -531,9 +542,71 @@ class Transmissao:
             )
             self._publicar_estado()
 
-    def rotular(self, trilha: int, nome: str, semelhanca: float) -> None:
-        """A API reconheceu a pessoa desta trilha: o overlay passa a dizer quem."""
+    def rotular(self, trilha: int, nome: str, semelhanca: float, por: str = "") -> None:
+        """A API reconheceu a pessoa desta trilha: o overlay passa a dizer quem.
+
+        `por` é `rosto` ou `aparencia`. Pelo rosto, a trilha não é revista:
+        não há o que confirmar.
+        """
         self._identidades = {trilha: (nome, semelhanca)}
+        self._nomeada_vista = None
+        if por == "rosto":
+            self._com_rosto = self._com_rosto | {trilha}
+
+    def _lembrar_onde_sumiu(self, agora: float) -> None:
+        """A última caixa da trilha nomeada: a herança só vale perto dela."""
+        trilha = next(iter(self._identidades)) if len(self._identidades) == 1 else None
+        for pessoa in self._pessoas:
+            if pessoa.id == trilha:
+                self._nomeada_vista = (agora, pessoa)
+                return
+
+    def _rever_rostos(self, bgr, pessoas: list[Pessoa], agora: float) -> None:  # noqa: ANN001
+        """Reconhece de novo no meio da passagem, quando o rosto aparece.
+
+        Pedido do Jose em 2026-10-01: o Bruno saiu de costas ("pela roupa") e
+        voltou de frente segundos depois — na mesma passagem, sem foto nova, e
+        o Zelo calado. Agora a trilha sem nome, ou nomeada só pela roupa, é
+        olhada de novo a cada `INTERVALO_DE_REVISTA_S`; com rosto de frente, a
+        assinatura vai à API, que reconhece, fala e devolve o nome.
+
+        Até `REVISTAS_POR_TRILHA` rostos por trilha: um desconhecido não vira
+        uma consulta por segundo enquanto estiver em cena.
+        """
+        if self._rostos is None or not pessoas:
+            return
+        if agora - self._ultima_revista < INTERVALO_DE_REVISTA_S:
+            return
+        candidatas = [
+            p
+            for p in pessoas
+            if p.id is not None
+            and p.id not in self._com_rosto
+            and self._revistas.get(p.id, 0) < REVISTAS_POR_TRILHA
+        ]
+        if not candidatas:
+            return
+        self._ultima_revista = agora
+        pessoa = max(candidatas, key=lambda p: p.h)
+        try:
+            analise = self._rostos.analisar(bgr, pessoa)
+        except Exception as erro:  # noqa: BLE001 — rever é bônus, nunca derruba
+            print(f"[camera] rever o rosto falhou: {erro}")
+            return
+        if analise.assinatura is None:
+            return
+        self._revistas = {**self._revistas, pessoa.id: self._revistas.get(pessoa.id, 0) + 1}
+        print(f"[camera] rosto visto de novo na trilha {pessoa.id}")
+        self._transmitir(
+            protocolo.evento(
+                {
+                    "tipo": "pessoa_rosto",
+                    "trilha": pessoa.id,
+                    "assinatura": analise.assinatura,
+                    "aparencia": analise.aparencia,
+                }
+            )
+        )
 
     def estado(self) -> dict[str, object]:
         agora = time.monotonic()
@@ -764,7 +837,14 @@ class Transmissao:
 
                 agora = time.monotonic()
                 if self._identidades:
-                    self._identidades = herdar_identidade(self._identidades, self._pessoas)
+                    self._lembrar_onde_sumiu(agora)
+                    antes = self._identidades
+                    self._identidades = herdar_identidade(
+                        antes, self._pessoas, self._nomeada_vista, agora
+                    )
+                    if self._identidades is not antes and antes.keys() & self._com_rosto:
+                        # O nome pelo rosto passou de trilha: a certeza vai junto.
+                        self._com_rosto = self._com_rosto | self._identidades.keys()
                 self._seguir(self._pessoas, agora)
                 self._conferir_posicao(bgr, agora)
                 self._vigiar_porta(self._pessoas, agora)
@@ -777,6 +857,8 @@ class Transmissao:
 
                 if self._espera.pendente:
                     self._talvez_fotografar(bgr, self._pessoas, agora)
+                else:
+                    self._rever_rostos(bgr, self._pessoas, agora)
 
                 if isinstance(mudanca, Saida):
                     # Saiu antes de entrar por inteiro: a foto é a melhor que houve.
@@ -784,6 +866,9 @@ class Transmissao:
                         self._fotografar_melhor()
                     # A próxima passagem começa sem nome: pode ser outra pessoa.
                     self._identidades = {}
+                    self._nomeada_vista = None
+                    self._com_rosto = set()
+                    self._revistas = {}
                     print(f"[camera] a pessoa saiu depois de {mudanca.duracao_s:.0f}s")
                     self._transmitir(
                         protocolo.evento(

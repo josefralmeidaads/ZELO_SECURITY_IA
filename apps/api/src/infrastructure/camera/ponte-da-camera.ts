@@ -50,9 +50,17 @@ export interface ChegadaNaPortaDaCamera {
   readonly motivo: string
 }
 
+/** O rosto visto de novo no meio da passagem — reconhecer outra vez. */
+export interface RostoNaCamera {
+  readonly trilha: number
+  readonly assinatura: readonly number[]
+  readonly aparencia?: readonly number[]
+}
+
 export interface OuvintesDaCamera {
   aoDetectar(deteccao: DeteccaoNaCamera): void
   aoFotografar(foto: FotoNaCamera): void
+  aoReverRosto?(rosto: RostoNaCamera): void
   aoChegarNaPorta?(chegada: ChegadaNaPortaDaCamera): void
   aoSair(duracaoS: number): void
   /** O modo de seguir desligou sozinho (a pessoa sumiu). */
@@ -294,8 +302,13 @@ export class PonteDaCamera implements ControleDaCamera {
    * Quem está na trilha — o overlay passa a escrever o nome e a semelhança
    * embaixo do "Pessoa NN%". A ponte apaga ao fim da passagem.
    */
-  rotular(trilha: number, nome: string, semelhanca: number): void {
-    this.#mandar({ tipo: 'identidade', trilha, nome, semelhanca })
+  rotular(
+    trilha: number,
+    nome: string,
+    semelhanca: number,
+    por: 'rosto' | 'aparencia',
+  ): void {
+    this.#mandar({ tipo: 'identidade', trilha, nome, semelhanca, por })
   }
 
   /** Mantém a sessão de pé por `ms`, mesmo sem ninguém assistindo. */
@@ -453,6 +466,19 @@ export class PonteDaCamera implements ControleDaCamera {
       })
       // Não repassado: são ~250KB de foto que o painel não usa — ele já está
       // vendo a câmera.
+      return
+    }
+
+    if (
+      evento.tipo === 'pessoa_rosto' &&
+      typeof evento.trilha === 'number' &&
+      numeros(evento.assinatura)
+    ) {
+      this.#ouvintes?.aoReverRosto?.({
+        trilha: evento.trilha,
+        assinatura: evento.assinatura,
+        ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
+      })
       return
     }
 

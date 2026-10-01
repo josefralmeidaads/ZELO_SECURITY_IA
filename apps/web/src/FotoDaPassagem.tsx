@@ -145,7 +145,15 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
             <select
               value={conhece}
               onChange={(evento) => {
-                setConhece(evento.target.value as '' | 'sim' | 'nao')
+                const escolha = evento.target.value as '' | 'sim' | 'nao'
+                setConhece(escolha)
+                // Já tem nome — dado antes pelo dono, ou reconhecido, mesmo
+                // com semelhança baixa ou só pela roupa: o Sim vem com ele
+                // escrito. Do zero, só para quem o Zelo não conhece.
+                const conhecido = passagem.nome ?? passagem.reconhecida?.nome
+                if (escolha === 'sim' && nome === '' && conhecido) {
+                  setNome(conhecido)
+                }
               }}
               className="w-56 cursor-pointer border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
             >

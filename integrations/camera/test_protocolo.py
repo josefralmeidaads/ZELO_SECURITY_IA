@@ -17,6 +17,7 @@ from integrations.camera.protocolo import (
     Seguidor,
     VigiaDaPorta,
     VigiaDePessoa,
+    dentro,
     direcao_para_centralizar,
     evento,
     herdar_identidade,
@@ -207,13 +208,29 @@ def test_nome_viaja_no_quadro_so_na_trilha_reconhecida() -> None:
 
 def test_nome_passa_para_a_trilha_nova_so_sem_duvida() -> None:
     nome = {3: ("José", 0.9)}
+    sumiu = (10.0, Pessoa(0.12, 0.1, 0.2, 0.5, 0.9, id=3))
     sozinho = [Pessoa(0.1, 0.1, 0.2, 0.5, 0.9, id=7)]
-    assert herdar_identidade(nome, sozinho) == {7: ("José", 0.9)}
+    assert herdar_identidade(nome, sozinho, sumiu, 10.5) == {7: ("José", 0.9)}
     # A trilha antiga ainda está em cena: nada muda.
-    assert herdar_identidade(nome, [Pessoa(0.1, 0.1, 0.2, 0.5, 0.9, id=3)]) == nome
+    em_cena = [Pessoa(0.1, 0.1, 0.2, 0.5, 0.9, id=3)]
+    assert herdar_identidade(nome, em_cena, sumiu, 10.5) == nome
     # Duas pessoas novas: não dá para saber qual é o José.
     duas = [Pessoa(0.1, 0.1, 0.2, 0.5, 0.9, id=7), Pessoa(0.5, 0.1, 0.2, 0.5, 0.9, id=8)]
-    assert herdar_identidade(nome, duas) == nome
+    assert herdar_identidade(nome, duas, sumiu, 10.5) == nome
+
+
+def test_nome_nao_passa_para_quem_chega_depois_ou_longe() -> None:
+    # 13:26 de 2026-10-01: o Bruno sumiu na grade (direita, embaixo) e uma
+    # mulher apareceu sozinha lá em cima, na rua — não é troca de id.
+    nome = {3: ("Bruno Toledo", 1.0)}
+    sumiu = (10.0, Pessoa(0.72, 0.30, 0.08, 0.35, 0.9, id=3))
+    mulher_longe = [Pessoa(0.55, 0.10, 0.06, 0.25, 0.85, id=9)]
+    assert herdar_identidade(nome, mulher_longe, sumiu, 10.5) == nome
+    # Mesmo lugar, mas 5s depois: é outra passagem pela grade.
+    no_mesmo_lugar = [Pessoa(0.72, 0.30, 0.08, 0.35, 0.9, id=9)]
+    assert herdar_identidade(nome, no_mesmo_lugar, sumiu, 15.0) == nome
+    # Sem saber onde a nomeada sumiu, não herda.
+    assert herdar_identidade(nome, no_mesmo_lugar, None, 10.5) == nome
 
 
 def test_direcao_para_centralizar() -> None:
@@ -272,16 +289,17 @@ def _percorrer(vigia: VigiaDaPorta, trajeto, ate: float) -> list[tuple[float, Na
     return toques
 
 
-def test_porta_toca_quando_a_pessoa_do_video_entra_pela_grade() -> None:
+def test_porta_toca_quando_a_pessoa_do_video_encosta_na_grade() -> None:
     zona = ler_zona(ZONA_DA_PORTA_PADRAO)
     assert zona is not None
     toques = _percorrer(VigiaDaPorta(zona), TRAJETO_DO_VIDEO, ate=16.0)
 
-    # Uma vez só, e não aos 5s, quando ela saía pela mesma grade.
+    # Uma vez só, e não aos 5s, quando ela saía pela mesma grade. Na hora em
+    # que o pé encosta (11,6s) — antes esperava ela sumir na grade, aos 14,6s.
     assert len(toques) == 1
     instante, toque = toques[0]
-    assert toque == NaPorta(trilha=1, motivo="entrou")
-    assert 14.0 < instante < 15.5
+    assert toque == NaPorta(trilha=1, motivo="parada")
+    assert 11.0 < instante < 12.0
 
 
 def test_porta_toca_para_quem_espera_parado_na_grade() -> None:
@@ -302,9 +320,30 @@ def test_porta_nao_toca_para_quem_sai_de_casa_nem_para_quem_passa() -> None:
     ]
     assert _percorrer(VigiaDaPorta(zona), saindo, ate=10.0) == []
 
-    # Passa pela calçada, atravessando a zona em 1s, e some longe dela.
-    passando = [(t / 3, 0.40 + t * 0.04) for t in range(15)]
+    # Passa pela calçada sem pisar na zona, e some longe dela.
+    passando = [(t / 3, 0.40 + t * 0.015) for t in range(15)]
     assert _percorrer(VigiaDaPorta(zona), passando, ate=8.0) == []
+
+
+def test_zona_desenhada_com_linhas_cruzadas_vale_por_inteiro() -> None:
+    # A Entrada como o Jose desenhou em 2026-10-01: 13 cliques, a linha
+    # cruzando sobre si mesma. Pelo par-ímpar, os pés do vídeo das 12:51
+    # (x≈0,79, y≈0,87) caíam "fora" e a campainha calava.
+    zona = ler_zona(
+        "0.802,0.920;0.861,0.367;0.850,0.281;0.826,0.581;0.819,0.620;"
+        "0.725,0.608;0.642,0.876;0.841,0.625;0.853,0.498;0.862,0.367;"
+        "0.802,0.913;0.640,0.903;0.641,0.873"
+    )
+    assert zona is not None
+    assert dentro((0.793, 0.871), zona)
+    assert dentro((0.70, 0.88), zona)
+    assert not dentro((0.50, 0.50), zona)  # a rua
+    assert not dentro((0.95, 0.60), zona)  # a parede
+
+    # Uma gravata-borboleta: as duas metades contam, o cruzamento também.
+    gravata = ((0.1, 0.1), (0.9, 0.9), (0.9, 0.1), (0.1, 0.9))
+    assert dentro((0.2, 0.5), gravata) and dentro((0.8, 0.5), gravata)
+    assert not dentro((0.5, 0.15), gravata)
 
 
 def test_zona_invalida_ou_vazia_desliga_a_porta() -> None:

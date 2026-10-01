@@ -56,14 +56,20 @@ export interface ChegadaNaPorta {
   readonly nome?: string
 }
 
+/** O rosto visto de novo no meio da passagem (`ponte.py`, `_rever_rostos`). */
+export interface Revista {
+  readonly trilha: number
+  readonly assinaturas: Assinaturas
+}
+
 /**
- * Quanto a campainha espera a foto da passagem para saber o nome.
+ * Quanto esperar para dizer o mesmo nome de novo, pelo rosto.
  *
- * A foto sai quando a pessoa está inteira no quadro (até 6s depois da
- * detecção), e quem vem da rua costuma chegar à grade depois disso. Quando
- * não, a campainha não espera mais que isto: porteiro que demora não serve.
+ * O rastreador troca o id de quem fica meio encoberto pela grade, e cada
+ * trilha nova seria revista e anunciada. Quem sai e volta — o Bruno às 13:26
+ * de 2026-10-01 — leva mais que isto.
  */
-const PRAZO_DA_FOTO_MS = 4_000
+const REANUNCIAR_MS = 8_000
 
 /**
  * Alguém passou pela câmera da Entrada.
@@ -93,9 +99,11 @@ export class AvisarPassagemNaCamera {
   #confianca = 0
   #quantidade = 1
   #trilhaDaFoto: number | undefined
-  /** O reconhecimento da foto desta passagem — a campainha espera por ele. */
-  #foto: Promise<Reconhecimento | undefined> | undefined
-  #entregarFoto: ((quem: Reconhecimento | undefined) => void) | undefined
+  /** Último anúncio de cada nome: quando, e se foi pelo rosto ou pela roupa. */
+  readonly #anunciados = new Map<
+    string,
+    { readonly em: number; readonly por: Reconhecimento['por'] }
+  >()
 
   constructor(
     private readonly deps: {
@@ -136,10 +144,6 @@ export class AvisarPassagemNaCamera {
     this.#confianca = deteccao.confianca
     this.#quantidade = deteccao.quantidade
     this.#trilhaDaFoto = undefined
-    this.#entregarFoto?.(undefined)
-    this.#foto = new Promise((entregar) => {
-      this.#entregarFoto = entregar
-    })
 
     const quem =
       deteccao.quantidade > 1
@@ -162,8 +166,12 @@ export class AvisarPassagemNaCamera {
     )
     this.#quem = reconhecida
     this.#trilhaDaFoto = foto.trilha
-    this.#entregarFoto?.(reconhecida)
-    this.#entregarFoto = undefined
+    if (reconhecida !== undefined) {
+      this.#anunciados.set(reconhecida.nome, {
+        em: this.deps.relogio.agora().getTime(),
+        por: reconhecida.por,
+      })
+    }
 
     // As frases são as do Jose, ditadas em 2026-09-30. Pela roupa, o ", pela
     // roupa" no fim é o que separa certeza de sugestão: o rosto afirma, a
@@ -234,6 +242,43 @@ export class AvisarPassagemNaCamera {
     return reconhecida
   }
 
+  /**
+   * O rosto apareceu de novo no meio da passagem: reconhece e fala.
+   *
+   * Pedido do Jose em 2026-10-01: o Bruno saiu de costas, reconhecido pela
+   * roupa, e voltou de frente segundos depois — na mesma passagem, sem foto
+   * nova, e o Zelo não disse nada. Só o rosto conta aqui: a roupa já foi
+   * julgada na foto. Fala se o nome é novo nesta passagem, se antes era só
+   * pela roupa, ou se o último anúncio passou de `REANUNCIAR_MS`.
+   */
+  reviu(revista: Revista): Reconhecimento | undefined {
+    if (revista.assinaturas.rosto === undefined) return undefined
+    const agora = this.deps.relogio.agora().getTime()
+    const reconhecida = reconhecer(
+      { rosto: revista.assinaturas.rosto },
+      this.deps.rostos.listar(),
+      agora,
+    )
+    if (reconhecida?.por !== 'rosto') return undefined
+
+    if (this.#quem === undefined || this.#quem.por === 'aparencia') {
+      this.#quem = reconhecida
+      this.#trilhaDaFoto = revista.trilha
+    }
+    const anterior = this.#anunciados.get(reconhecida.nome)
+    if (
+      anterior === undefined ||
+      anterior.por === 'aparencia' ||
+      agora - anterior.em >= REANUNCIAR_MS
+    ) {
+      this.#anunciados.set(reconhecida.nome, { em: agora, por: 'rosto' })
+      this.deps.voz.dizer(
+        `Senhor, pessoa ${reconhecida.nome} identificado na câmera.`,
+      )
+    }
+    return reconhecida
+  }
+
   async saiu(duracaoS: number): Promise<void> {
     const quem = this.#quem?.nome
     this.deps.voz.dizer(
@@ -246,9 +291,6 @@ export class AvisarPassagemNaCamera {
       this.#chegouAs === undefined ? '' : ` Chegou às ${this.#chegouAs}.`
     this.#chegouAs = undefined
     this.#quem = undefined
-    this.#entregarFoto?.(undefined)
-    this.#entregarFoto = undefined
-    this.#foto = undefined
     await this.#enviar([...this.deps.imediatos, ...this.deps.comFoto], {
       tipo: 'saida',
       titulo:
@@ -269,7 +311,7 @@ export class AvisarPassagemNaCamera {
    * porta. Conhecida: o nome, sem pergunta.
    */
   async naPorta(porta: ChegadaNaPorta): Promise<void> {
-    const quem = await this.#quemChegou(porta)
+    const quem = this.#quemChegou(porta)
     const hora = horaCurta(this.deps.relogio.agora())
     const nome = quem?.nome
     const camera = this.deps.camera?.() ?? 'Entrada'
@@ -327,31 +369,22 @@ export class AvisarPassagemNaCamera {
   }
 
   /**
-   * Quem está na porta: o reconhecido na foto, se for a mesma pessoa; senão
-   * o nome que o overlay já dava à trilha.
+   * Quem está na porta: o que já se sabe **agora** — o reconhecido nesta
+   * passagem, se for a mesma pessoa; senão o nome que o overlay dava à trilha.
+   *
+   * Não espera a foto. Esperava até 4s, e com os 3s que a ponte exigia de
+   * pessoa parada a campainha tocava com ela já no portão (2026-10-01).
+   * Porteiro que demora não serve: sem nome ainda, é "alguém".
    *
    * "A mesma" é a trilha da foto — ou, com uma pessoa só na passagem, ela.
    */
-  async #quemChegou(
+  #quemChegou(
     porta: ChegadaNaPorta,
-  ): Promise<Pick<Reconhecimento, 'nome' | 'por'> | undefined> {
-    const foto = this.#foto
-    if (foto !== undefined) {
-      let prazo: ReturnType<typeof setTimeout> | undefined
-      const reconhecida = await Promise.race([
-        foto,
-        new Promise<undefined>((desistir) => {
-          prazo = setTimeout(() => {
-            desistir(undefined)
-          }, PRAZO_DA_FOTO_MS)
-        }),
-      ])
-      clearTimeout(prazo)
-      const mesma =
-        this.#quantidade === 1 ||
-        (porta.trilha !== undefined && porta.trilha === this.#trilhaDaFoto)
-      if (reconhecida !== undefined && mesma) return reconhecida
-    }
+  ): Pick<Reconhecimento, 'nome' | 'por'> | undefined {
+    const mesma =
+      this.#quantidade === 1 ||
+      (porta.trilha !== undefined && porta.trilha === this.#trilhaDaFoto)
+    if (this.#quem !== undefined && mesma) return this.#quem
     return porta.nome === undefined
       ? undefined
       : { nome: porta.nome, por: 'rosto' }

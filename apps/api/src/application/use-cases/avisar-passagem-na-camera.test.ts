@@ -277,21 +277,62 @@ test('porta, conhecida: chama pelo nome e não pergunta', async () => {
   assert.deepEqual(perguntas, [])
 })
 
-test('porta antes da foto: espera o reconhecimento para dizer o nome', async () => {
+test('porta antes da foto: toca na hora, sem esperar o nome', async () => {
   const { caso, tocadas } = montar([
     { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
   ])
 
   await caso.detectou({ passagemId: 'p11', confianca: 0.95, quantidade: 1 })
-  const tocando = caso.naPorta({ passagemId: 'p11', trilha: 4 })
-  await caso.fotografou({
-    passagemId: 'p11',
-    assinaturas: { rosto: ROSTO_DO_JOSE },
-    trilha: 4,
-  })
-  await tocando
+  // Nenhuma foto ainda, nenhum nome no overlay: "alguém", já.
+  await caso.naPorta({ passagemId: 'p11', trilha: 4 })
+  // O overlay já dizia o nome da trilha: ele vale.
+  await caso.naPorta({ passagemId: 'p11', trilha: 4, nome: 'Maria' })
 
-  assert.equal(tocadas[0]?.[1], `Senhor, ${NOME} está na porta da entrada.`)
+  assert.deepEqual(
+    tocadas.filter(([quem]) => quem === 'zelo').map(([, frase]) => frase),
+    [
+      'Senhor, alguém está na porta da entrada.',
+      'Senhor, Maria está na porta da entrada.',
+    ],
+  )
+})
+
+test('rosto visto de novo: fala o nome, pelo rosto, sem repetir à toa', async () => {
+  const { caso, falado } = montar([
+    {
+      nome: NOME,
+      assinaturas: [ROSTO_DO_JOSE],
+      aparencias: [{ vetor: ROUPA_DO_JOSE, em: AGORA.getTime() - 60_000 }],
+    },
+  ])
+
+  // Saiu de costas: a foto só tinha a roupa.
+  await caso.detectou({ passagemId: 'p20', confianca: 0.9, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: 'p20',
+    assinaturas: { aparencia: ROUPA_DO_JOSE },
+    trilha: 1,
+  })
+  falado.length = 0
+
+  // Voltou de frente, na mesma passagem: agora pelo rosto.
+  const reconhecida = caso.reviu({
+    trilha: 2,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+  })
+  assert.equal(reconhecida?.por, 'rosto')
+  assert.deepEqual(falado, [`Senhor, pessoa ${NOME} identificado na câmera.`])
+
+  // O rastreador trocou o id logo em seguida: não fala de novo.
+  caso.reviu({ trilha: 3, assinaturas: { rosto: ROSTO_DO_JOSE } })
+  assert.equal(falado.length, 1)
+
+  // Rosto de quem o Zelo não conhece: silêncio, e nenhum nome.
+  assert.equal(
+    caso.reviu({ trilha: 4, assinaturas: { rosto: [0, 0, 1] } }),
+    undefined,
+  )
+  assert.equal(falado.length, 1)
 })
 
 test('porta com duas pessoas: o nome da foto só vale para a trilha dela', async () => {
