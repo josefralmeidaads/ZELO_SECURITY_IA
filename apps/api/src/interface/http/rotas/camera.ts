@@ -50,13 +50,16 @@ export function registrarRotaDaCamera(
       socket: SocketDaCamera & { close(): void },
       requisicao: FastifyRequest<{ Querystring: { id?: string } }>,
     ) => {
-      const camera = cameras.ponte(requisicao.query.id)
+      // Id que não casa (câmera recadastrada, aba velha) abre a principal em
+      // vez de fechar: tela preta com "não abriu" não diz o que fazer.
+      const camera =
+        cameras.ponte(requisicao.query.id?.split('?')[0]) ?? cameras.ponte()
       if (camera === undefined) {
         socket.send(
           JSON.stringify({
             tipo: 'estado',
             fase: 'erro',
-            mensagem: 'essa câmera não está salva — veja o Config. Câmera',
+            mensagem: 'nenhuma câmera salva — veja o Config. Câmera (atalho 9)',
           }),
         )
         socket.close()

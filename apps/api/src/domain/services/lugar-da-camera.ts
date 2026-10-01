@@ -40,3 +40,40 @@ export function casaNome(dito: string, salvo: string): boolean {
   const b = limpar(salvo)
   return a !== '' && b !== '' && (a === b || a.includes(b) || b.includes(a))
 }
+
+/** Como uma câmera ficou depois do reparo: a fase que a ponte relatou. */
+export interface SituacaoDaCamera {
+  readonly nome: string
+  /** `ao_vivo`, `conectando`, `erro`, ou `sem_resposta` (a ponte calada). */
+  readonly fase: string
+  readonly mensagem?: string
+}
+
+/** O que o Jarvis diz depois de reiniciar as câmeras. */
+export function resumoDoReparo(situacoes: readonly SituacaoDaCamera[]): string {
+  if (situacoes.length === 0) {
+    return 'Senhor, não há câmera salva para reiniciar. Cadastre uma no Config. Câmera.'
+  }
+  const vivas = situacoes.filter((camera) => camera.fase === 'ao_vivo')
+  if (vivas.length === situacoes.length) {
+    return situacoes.length === 1
+      ? `Pronto, senhor. A câmera ${situacoes[0]?.nome ?? ''} está ao vivo de novo.`
+      : `Pronto, senhor. As câmeras ${juntar(vivas.map((c) => c.nome))} estão ao vivo de novo.`
+  }
+  if (situacoes.every((camera) => camera.fase === 'sem_resposta')) {
+    return 'Senhor, a ponte das câmeras não respondeu. Ela pode ter caído: reinicie o Jarvis no computador.'
+  }
+  const partes = situacoes.map((camera) =>
+    camera.fase === 'ao_vivo'
+      ? `${camera.nome} ao vivo`
+      : camera.fase === 'conectando'
+        ? `${camera.nome} ainda conectando`
+        : `${camera.nome} não abriu${camera.mensagem === undefined ? '' : `: ${camera.mensagem}`}`,
+  )
+  return `Senhor, reiniciei as câmeras. ${juntar(partes)}.`
+}
+
+function juntar(itens: readonly string[]): string {
+  if (itens.length <= 1) return itens.join('')
+  return `${itens.slice(0, -1).join(', ')} e ${itens.at(-1) ?? ''}`
+}

@@ -4,6 +4,7 @@ import type { ControladorDeDispositivos } from '../../domain/ports/controlador-d
 import type { AvisadorDeEscuta } from '../../domain/ports/avisador-de-escuta.js'
 import type { CatalogoDeCameras } from '../../domain/ports/catalogo-de-cameras.js'
 import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
+import type { ReparoDeCameras } from '../../domain/ports/reparo-de-cameras.js'
 import { daCamera } from '../../domain/services/lugar-da-camera.js'
 import type {
   LocalizadorDeVideo,
@@ -96,6 +97,8 @@ export interface DependenciasDeProcessamento {
   readonly camera?: ControleDaCamera
   /** As câmeras salvas, pelo nome dito: "abra a câmera do quintal". */
   readonly cameras?: CatalogoDeCameras
+  /** "As câmeras estão com erro": reiniciar todas e dizer como ficaram. */
+  readonly reparo?: ReparoDeCameras
   /** D31, passo 1. Ausente = o agente não abre site nenhum. */
   readonly navegador?: Navegador
   /** Descobre o primeiro vídeo da busca. Ausente = abre a busca e diz isso. */
@@ -357,6 +360,19 @@ export class ProcessarEnunciado {
 
     if (intencao.tipo === 'registrar_fato') {
       return this.guardarFato(interacao, intencao)
+    }
+
+    if (intencao.tipo === 'reparar_cameras') {
+      // O resultado vem depois, pela voz: reabrir uma Yoosee leva até 15s.
+      const reparo = this.deps.reparo
+      reparo?.reparar()
+      const texto =
+        reparo === undefined
+          ? 'Não alcanço as câmeras daqui, senhor.'
+          : 'Reiniciando as câmeras, senhor. Em alguns segundos digo como ficaram.'
+      interacao.registrarResposta(texto)
+      interacao.concluir(reparo === undefined ? 'falha' : 'sucesso')
+      return { tipo: 'responder', texto, interacao }
     }
 
     if (

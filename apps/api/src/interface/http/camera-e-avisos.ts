@@ -96,6 +96,11 @@ export function montarCameraEAvisos(
   ]
   const relogio = new RelogioDoSistema()
 
+  // O resultado do "as câmeras estão com erro" sai pela voz do Jarvis.
+  aoVivo.definirAnunciador((texto) => {
+    painel.mandarAoPipeline({ tipo: 'falar', texto })
+  })
+
   /** Um caso de uso por câmera: cada uma tem a sua passagem em andamento. */
   const novoAviso = (id: string): AvisarPassagemNaCamera =>
     new AvisarPassagemNaCamera({

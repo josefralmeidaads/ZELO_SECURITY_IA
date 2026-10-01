@@ -159,7 +159,7 @@ class Gerente:
         self._trava = threading.Lock()
         self._vagas: dict[str, _Vaga] = {}
 
-    def assistir(self, fonte: Fonte | None = None):  # noqa: ANN201 — (Transmissao, Espectador)
+    def assistir(self, fonte: Fonte | None = None, reiniciar: bool = False):  # noqa: ANN201 — (Transmissao, Espectador)
         # Importado aqui: puxa o PyAV, e o `/saude` precisa responder mesmo
         # numa máquina em que ele falte.
         from .transmissao import Transmissao
@@ -175,10 +175,12 @@ class Gerente:
             trocou = fonte != vaga.fonte
             vaga.fonte = fonte
             atual = vaga.transmissao
-            if atual is None or not atual.ativa or trocou:
+            # "Reiniciar" (o botão do painel, ou "as câmeras estão com erro"):
+            # fecha a sessão desta câmera e abre outra, mesmo que pareça viva.
+            if atual is None or not atual.ativa or trocou or reiniciar:
                 if atual is not None:
                     threading.Thread(target=atual.parar, daemon=True).start()
-                    if trocou:
+                    if trocou or reiniciar:
                         print(f"[camera] {fonte.nome}: fonte nova, reabrindo")
                         # O mesmo aparelho não abre duas vezes: a nova espera a
                         # velha soltar a câmera.
@@ -254,6 +256,7 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
     # A API diz qual câmera na primeira mensagem. Sem ela (uma API antiga, um
     # teste com `websockets` na mão), vale a que já estava.
     fonte: Fonte | None = None
+    reiniciar = False
     primeiro: dict[str, Any] | None = None
     try:
         bruto = conexao.recv(timeout=1.5)
@@ -261,6 +264,7 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
         if isinstance(pedido, dict):
             if pedido.get("tipo") == "fonte":
                 fonte = Fonte.do_pedido(pedido)
+                reiniciar = pedido.get("reiniciar") is True
             else:
                 primeiro = pedido
     except (TimeoutError, TypeError, ValueError):
@@ -268,7 +272,7 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
     except ConnectionClosed:
         return
 
-    transmissao, espectador = gerente.assistir(fonte)
+    transmissao, espectador = gerente.assistir(fonte, reiniciar)
 
     def mensagens():  # noqa: ANN202
         if primeiro is not None:

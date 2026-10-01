@@ -160,6 +160,7 @@ async function principal(): Promise<void> {
       computador,
       camera,
       cameras: camera,
+      reparo: camera,
       // D31, passo 1. Sem lista de permissão própria: os serviços são fechados
       // no código, e abrir uma busca no YouTube não executa nada na máquina.
       navegador: new NavegadorDoSistema(),

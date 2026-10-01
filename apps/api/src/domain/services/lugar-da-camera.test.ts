@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { casaNome, daCamera, fraseDaPorta } from './lugar-da-camera.js'
+import {
+  casaNome,
+  daCamera,
+  fraseDaPorta,
+  resumoDoReparo,
+} from './lugar-da-camera.js'
 
 test('o artigo sai do nome da câmera', () => {
   assert.equal(daCamera('Entrada'), 'da entrada')
@@ -26,4 +31,25 @@ test('o nome dito casa com o salvo sem acento, caixa ou "câmera"', () => {
   assert.equal(casaNome('entrada', 'Câmera Entrada'), true)
   assert.equal(casaNome('garagem', 'Quintal'), false)
   assert.equal(casaNome('', 'Quintal'), false)
+})
+
+test('o resumo do reparo diz como cada câmera ficou', () => {
+  assert.equal(
+    resumoDoReparo([
+      { nome: 'Entrada', fase: 'ao_vivo' },
+      { nome: 'Quintal', fase: 'ao_vivo' },
+    ]),
+    'Pronto, senhor. As câmeras Entrada e Quintal estão ao vivo de novo.',
+  )
+  assert.equal(
+    resumoDoReparo([
+      { nome: 'Entrada', fase: 'ao_vivo' },
+      { nome: 'Quintal', fase: 'erro', mensagem: 'a câmera não respondeu' },
+    ]),
+    'Senhor, reiniciei as câmeras. Entrada ao vivo e Quintal não abriu: a câmera não respondeu.',
+  )
+  assert.match(
+    resumoDoReparo([{ nome: 'Entrada', fase: 'sem_resposta' }]),
+    /a ponte das câmeras não respondeu/,
+  )
 })

@@ -44,8 +44,7 @@ const TOKEN = (import.meta.env['VITE_API_TOKEN'] as string | undefined) ?? ''
  * canal que sobra. A API redige o parâmetro antes de a linha chegar ao log.
  */
 export function enderecoDoSocket(caminho: string): string {
-  const base = `${API.replace(/^http/, 'ws')}${caminho}`
-  return TOKEN === '' ? base : `${base}?token=${encodeURIComponent(TOKEN)}`
+  return comToken(`${API.replace(/^http/, 'ws')}${caminho}`)
 }
 
 /**
@@ -53,8 +52,20 @@ export function enderecoDoSocket(caminho: string): string {
  * preflight. O resto da conversa com a API continua pelo socket.
  */
 export function enderecoHttp(caminho: string): string {
-  const base = `${API}${caminho}`
-  return TOKEN === '' ? base : `${base}?token=${encodeURIComponent(TOKEN)}`
+  return comToken(`${API}${caminho}`)
+}
+
+/**
+ * O token como mais um parâmetro — `&` quando o endereço já tem `?`.
+ *
+ * Com `?` fixo, `/camera?id=entrada` virava `/camera?id=entrada?token=…`: o id
+ * chegava à API como "entrada?token=…", nenhuma câmera casava e o socket
+ * fechava. Só aparecia fora desta máquina, onde há token (2026-10-01).
+ */
+function comToken(endereco: string): string {
+  if (TOKEN === '') return endereco
+  const separador = endereco.includes('?') ? '&' : '?'
+  return `${endereco}${separador}token=${encodeURIComponent(TOKEN)}`
 }
 
 function endereco(): string {

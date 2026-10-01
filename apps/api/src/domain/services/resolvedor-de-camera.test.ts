@@ -117,3 +117,24 @@ test('sem nome abre a principal; comentário sobre a câmera não abre nada', ()
     'abrir_painel',
   )
 })
+
+test('"as câmeras estão com erro" e "reinicie as câmeras" pedem o reparo', () => {
+  for (const frase of [
+    'Ei Jarvis, as câmeras estão com erro',
+    'a câmera não abre',
+    'reinicie as câmeras',
+    'corrija a câmera do quintal',
+    'as câmeras travaram',
+  ]) {
+    assert.deepEqual(resolver(frase), { tipo: 'reparar_cameras' }, frase)
+  }
+})
+
+test('frase de câmera sem problema não vira reparo', () => {
+  assert.notEqual(resolver('abra a câmera do quintal').tipo, 'reparar_cameras')
+  assert.notEqual(
+    resolver('mova a câmera para a direita').tipo,
+    'reparar_cameras',
+  )
+  assert.notEqual(resolver('o erro do código sumiu').tipo, 'reparar_cameras')
+})

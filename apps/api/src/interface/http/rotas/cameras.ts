@@ -228,6 +228,10 @@ export function registrarRotasDeCameras(
         )
         break
       }
+      case 'reiniciar':
+        aoVivo.reiniciar(pedido.id)
+        responder(true, 'Reiniciando a câmera — leva de 3 a 15 segundos.')
+        return
       case 'remover':
         if (!cameras.remover(pedido.id)) {
           responder(false, 'Escolha outra principal antes de remover esta.')

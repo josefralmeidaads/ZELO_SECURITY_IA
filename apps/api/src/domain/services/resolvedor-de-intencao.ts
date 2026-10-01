@@ -594,6 +594,27 @@ const VERBOS_DE_TROCAR_CAMERA: readonly string[] = [
   'ver',
 ]
 
+/** O que diz que a câmera está com problema: "erro", "não abre", "travou". */
+const PROBLEMA_NA_CAMERA =
+  /\b(erro|errada|errado|problema|travad\w*|travou|travaram|caiu|cairam|parou|pararam|quebrad\w*|falhando|offline|fora do ar|nao (?:abre|abrem|funciona|funcionam|conecta|conectam|carrega|carregam|liga|ligam|aparece|aparecem|mostra|mostram))\b/
+
+/** O que manda consertar: "reinicie as câmeras", "corrija a câmera". */
+const CONSERTO_DA_CAMERA =
+  /\b(reinici\w*|consert\w*|corrij\w*|corrig\w*|arrum\w*|repar\w*|reconect\w*|religu\w*|religa\w*)\b/
+
+/**
+ * "As câmeras estão com erro", "reinicie as câmeras", "a câmera não abre" —
+ * com o nome da câmera e um problema ou um conserto na mesma frase.
+ */
+export function pedeReparoDasCameras(texto: string): boolean {
+  const limpo = normalizar(texto)
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!/\bcam(?:era|ara)s?\b/.test(limpo)) return false
+  return PROBLEMA_NA_CAMERA.test(limpo) || CONSERTO_DA_CAMERA.test(limpo)
+}
+
 /** O que sobra no fim da frase e não é nome: "do quintal, por favor". */
 const CAUDA_SEM_NOME =
   /\s+(?:por favor|agora|ai|pra mim|para mim|rapidinho|ja)$/
@@ -822,6 +843,9 @@ export class ResolvedorDeIntencao {
 
     // Antes do painel: "câmera para a direita" tem o nome da camada e só
     // quatro palavras — sem esta ordem, abriria a câmera em vez de girá-la.
+    // Antes do giro e do painel: "a câmera não abre" tem o nome da camada.
+    if (pedeReparoDasCameras(texto)) return { tipo: 'reparar_cameras' }
+
     const seguir = this.seguirPedido(texto)
     if (seguir !== undefined) return seguir
 

@@ -230,7 +230,20 @@ async function conferirPreRequisitos() {
 
 // --- processos ------------------------------------------------------------
 
-function subir(servico, comando, argumentos, { opcional = false } = {}) {
+/**
+ * Quedas por serviço que se ressobe sozinho, para não virar laço: mais de
+ * `MAXIMO_DE_QUEDAS` em `JANELA_DE_QUEDAS_MS` e ele fica no chão, com aviso.
+ */
+const quedas = new Map()
+const MAXIMO_DE_QUEDAS = 5
+const JANELA_DE_QUEDAS_MS = 2 * 60_000
+
+function subir(
+  servico,
+  comando,
+  argumentos,
+  { opcional = false, ressubir = false } = {},
+) {
   const filho = spawn(comando, argumentos, {
     cwd: RAIZ,
     shell: ehWindows,
@@ -254,6 +267,31 @@ function subir(servico, comando, argumentos, { opcional = false } = {}) {
     if (encerrando) return
     // Serviço opcional que cai sozinho não leva o resto: a câmera é
     // conveniência, e o agente sem ela continua sendo o agente inteiro.
+    // A ponte da câmera volta sozinha: a DLL da Yoosee às vezes derruba o
+    // processo por dentro, e uma câmera morta até alguém reiniciar tudo foi o
+    // "não abriu" de 2026-10-01. Com limite, para não virar laço.
+    if (ressubir) {
+      const agora = Date.now()
+      const recentes = (quedas.get(servico) ?? []).filter(
+        (quando) => agora - quando < JANELA_DE_QUEDAS_MS,
+      )
+      recentes.push(agora)
+      quedas.set(servico, recentes)
+      if (recentes.length <= MAXIMO_DE_QUEDAS) {
+        log(servico, `caiu (código ${codigo}) — subindo de novo em 3s.`)
+        setTimeout(() => {
+          if (!encerrando) {
+            subir(servico, comando, argumentos, { opcional, ressubir })
+          }
+        }, 3_000)
+        return
+      }
+      log(
+        servico,
+        `caiu ${String(recentes.length)} vezes em 2 minutos — fica parado. A saída acima diz o motivo.`,
+      )
+      return
+    }
     if (opcional) {
       log(servico, `encerrou com código ${codigo} — o agente segue sem ele.`)
       return
@@ -419,7 +457,7 @@ async function subirCamera() {
     'camera',
     PYTHON_CAMERA,
     [...ARGS_PYTHON_CAMERA, '-u', '-m', 'integrations.camera.ponte'],
-    { opcional: true },
+    { opcional: true, ressubir: true },
   )
   for (let i = 0; i < 20; i++) {
     try {

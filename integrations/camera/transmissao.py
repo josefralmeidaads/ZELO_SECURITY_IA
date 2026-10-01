@@ -311,7 +311,7 @@ class Transmissao:
         self._inferencia_ms = 0.0
 
         self.fase = "conectando"
-        self.mensagem = f"conectando à câmera da {nome.lower()}…"
+        self.mensagem = f"conectando à câmera {nome}…"
         self.decodificador: str | None = None
         self.codificador: str | None = None
         self.modelo: str | None = None

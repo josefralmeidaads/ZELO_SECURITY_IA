@@ -917,6 +917,8 @@ export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
   }),
   z.object({ tipo: z.literal('ativar'), id: z.string() }),
   z.object({ tipo: z.literal('remover'), id: z.string() }),
+  /** O botão "reiniciar": a ponte fecha e reabre a câmera (todas, sem id). */
+  z.object({ tipo: z.literal('reiniciar'), id: z.string().optional() }),
   /** A zona desenhada no vídeo. Vazia: volta à do `.env`. */
   z.object({
     tipo: z.literal('zona'),

@@ -48,6 +48,21 @@ export function Camera(): React.JSX.Element {
   const ativa = cameras.estado?.cameras.find((camera) => camera.id === alvoId)
   const carregouLista = cameras.estado !== undefined
 
+  // Cada nova tentativa reabre o socket com a API: a queda (a API reiniciando
+  // a cada arquivo salvo) se resolve sozinha em dois segundos.
+  const [tentativa, setTentativa] = useState(0)
+
+  /** O botão "reiniciar": a ponte fecha e reabre esta câmera. */
+  const pedirAsCamerasReinicio = cameras.pedir
+  const reiniciar = (): void => {
+    pedirAsCamerasReinicio({
+      tipo: 'reiniciar',
+      ...(alvoId === undefined ? {} : { id: alvoId }),
+    })
+    setEstado({ fase: 'conectando', mensagem: 'reiniciando a câmera…' })
+    setTentativa((atual) => atual + 1)
+  }
+
   // A zona sendo desenhada: os cantos clicados, de 0 a 1. O laço de desenho
   // lê pelo ref — ele não re-renderiza o React a cada quadro.
   const [rascunho, setRascunho] = useState<[number, number][] | undefined>()
@@ -238,23 +253,28 @@ export function Camera(): React.JSX.Element {
       )
     }
 
+    let religar: ReturnType<typeof setTimeout> | undefined
     socket.onclose = () => {
       if (encerrado) return
       setEstado({
-        fase: 'erro',
-        mensagem: 'a conexão com a API caiu — reabra a câmera',
+        fase: 'conectando',
+        mensagem: 'a conexão com a API caiu — reconectando…',
       })
+      religar = setTimeout(() => {
+        setTentativa((atual) => atual + 1)
+      }, 2_000)
     }
 
     return () => {
       encerrado = true
+      clearTimeout(religar)
       socketRef.current = undefined
       socket.close()
       if (decodificador !== undefined && decodificador.state !== 'closed') {
         decodificador.close()
       }
     }
-  }, [semWebCodecs, aoAudio, alvoId, carregouLista])
+  }, [semWebCodecs, aoAudio, alvoId, carregouLista, tentativa])
 
   const aoVivo = estado.fase === 'ao_vivo'
 
@@ -384,7 +404,12 @@ export function Camera(): React.JSX.Element {
               por HTTPS.
             </p>
           ) : (
-            <Carregando fase={estado.fase} mensagem={estado.mensagem} />
+            <Carregando
+              key={tentativa}
+              fase={estado.fase}
+              mensagem={estado.mensagem}
+              aoReiniciar={reiniciar}
+            />
           ))}
 
         {pessoas > 0 && (
@@ -427,6 +452,12 @@ export function Camera(): React.JSX.Element {
             evento.stopPropagation()
           }}
         >
+          <Controle
+            rotulo="reiniciar"
+            titulo="Fechar e reabrir esta câmera na ponte — para imagem travada ou que não abre"
+            aoClicar={reiniciar}
+          />
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo="zona"
             titulo="Desenhar a zona da porta — quem chega nela toca a campainha"
@@ -1040,9 +1071,11 @@ function lerCores(): Cores {
 function Carregando({
   fase,
   mensagem,
+  aoReiniciar,
 }: {
   fase: string
   mensagem: string | undefined
+  aoReiniciar: () => void
 }): React.JSX.Element {
   const [inicio] = useState(() => Date.now())
   const [agora, setAgora] = useState(() => Date.now())
@@ -1086,6 +1119,21 @@ function Carregando({
           Está demorando. Confira se a câmera aparece online no app dela; aos
           45s o Jarvis desiste e diz o motivo provável.
         </p>
+      )}
+      {(erro || segundos >= 20) && (
+        <>
+          <button
+            type="button"
+            onClick={aoReiniciar}
+            className="rotulo-hud cursor-pointer border border-accent px-4 py-2 text-accent transition-colors duration-150 hover:bg-accent hover:text-background"
+          >
+            reiniciar a câmera
+          </button>
+          <p className="max-w-md text-xs text-muted-foreground">
+            Ou diga: "Ei Jarvis, as câmeras estão com erro" — ele reinicia todas
+            e diz como cada uma ficou.
+          </p>
+        </>
       )}
     </div>
   )

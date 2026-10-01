@@ -117,6 +117,7 @@ export class PonteDaCamera implements ControleDaCamera {
   #soltarPedido: (() => void) | undefined
   #prazoDoPedido: ReturnType<typeof setTimeout> | undefined
   #fonte: FonteDaCamera | undefined
+  #reiniciarNaProxima = false
 
   /**
    * Nasce sem ouvintes: o `ProcessarEnunciado` precisa dela (o PTZ por voz)
@@ -129,6 +130,49 @@ export class PonteDaCamera implements ControleDaCamera {
 
   ouvir(ouvintes: OuvintesDaCamera): void {
     this.#ouvintes = ouvintes
+  }
+
+  /**
+   * "Reiniciar": a ponte fecha a sessão desta câmera e abre outra, mesmo que
+   * ela pareça viva — o botão do painel e o "as câmeras estão com erro".
+   */
+  reiniciar(): void {
+    this.#reiniciarNaProxima = true
+    const socket = this.#socket
+    if (socket === undefined) return
+    this.#socket = undefined
+    this.#ultimoEstado = undefined
+    socket.close()
+    for (const estado of this.#espectadores.values()) {
+      estado.precisaDeChave = true
+    }
+    this.#conectar()
+  }
+
+  /** Abre a câmera mesmo sem ninguém assistindo, por `ms` — o reparo por voz. */
+  acordar(ms: number): void {
+    this.#segurar(ms)
+  }
+
+  /** A última notícia da ponte: ao vivo, conectando, erro — e o porquê. */
+  get situacao(): { fase: string; mensagem?: string } | undefined {
+    if (this.#ultimoEstado === undefined) return undefined
+    try {
+      const estado = JSON.parse(this.#ultimoEstado) as {
+        fase?: unknown
+        mensagem?: unknown
+      }
+      return typeof estado.fase === 'string'
+        ? {
+            fase: estado.fase,
+            ...(typeof estado.mensagem === 'string'
+              ? { mensagem: estado.mensagem }
+              : {}),
+          }
+        : undefined
+    } catch {
+      return undefined
+    }
   }
 
   /** A câmera saiu da lista: solta a sessão, a vigilância e os pedidos. */
@@ -287,7 +331,14 @@ export class PonteDaCamera implements ControleDaCamera {
     socket.addEventListener('open', () => {
       // Antes de tudo: a ponte decide qual câmera abrir por esta mensagem.
       if (this.#fonte !== undefined) {
-        socket.send(JSON.stringify({ tipo: 'fonte', ...this.#fonte }))
+        socket.send(
+          JSON.stringify({
+            tipo: 'fonte',
+            ...this.#fonte,
+            ...(this.#reiniciarNaProxima ? { reiniciar: true } : {}),
+          }),
+        )
+        this.#reiniciarNaProxima = false
       }
       // A ponte pode ter reiniciado: o modo de seguir é reafirmado.
       if (this.#seguindo) {
