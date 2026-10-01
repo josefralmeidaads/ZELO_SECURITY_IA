@@ -1,5 +1,5 @@
 {
-  "name": "@iron/api",
+  "name": "@zelo/api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
   },
   "dependencies": {
     "@fastify/websocket": "^11.3.0",
-    "@iron/contracts": "workspace:*",
-    "@iron/domain-core": "workspace:*",
+    "@zelo/contracts": "workspace:*",
+    "@zelo/domain-core": "workspace:*",
     "alexa-remote2": "8.1.1",
     "fastify": "^5.11.2",
     "web-push": "^3.6.7",
@@ -23,7 +23,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@iron/config": "workspace:*",
+    "@zelo/config": "workspace:*",
     "@types/node": "^22.13.0",
     "@types/web-push": "^3.6.4",
     "eslint": "^10.8.0",

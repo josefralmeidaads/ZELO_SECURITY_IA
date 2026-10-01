@@ -1,4 +1,4 @@
-import type { Interacao as InteracaoDTO } from '@iron/contracts'
+import type { Interacao as InteracaoDTO } from '@zelo/contracts'
 
 /**
  * O lado de leitura do histórico.

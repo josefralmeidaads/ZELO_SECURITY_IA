@@ -6,7 +6,7 @@
  * prova disso é ver a resposta chegando palavra por palavra — não uma rota
  * HTTP que devolve tudo pronto. O microfone entra na fase 3.
  *
- * Uso:  pnpm --filter @iron/api conversar
+ * Uso:  pnpm --filter @zelo/api conversar
  */
 import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
@@ -50,7 +50,7 @@ function banner(ambiente: Ambiente, modelo: string): void {
   stdout.write(
     [
       '',
-      `${NEGRITO}IRON_MAN_IA — fase 2 (cérebro)${FIM}`,
+      `${NEGRITO}ZELO_SECURITY_IA — fase 2 (cérebro)${FIM}`,
       `${CINZA}  modelo    ${FIM}${modelo}`,
       `${CINZA}  ollama    ${FIM}${ambiente.OLLAMA_URL}`,
       `${CINZA}  janela    ${FIM}${String(ambiente.SESSAO_JANELA)} turnos · expira com ${String(ambiente.SESSAO_INATIVIDADE_MIN)} min de silêncio`,
@@ -137,7 +137,7 @@ async function principal(): Promise<void> {
     try {
       const enunciado = Enunciado.de(entrada)
       const desfecho = await processar.executar(sessao.id, enunciado)
-      stdout.write(`${AMBAR}jarvis> ${FIM}`)
+      stdout.write(`${AMBAR}zelo> ${FIM}`)
 
       if (desfecho.tipo === 'responder') {
         // Comando de dispositivo: resolvido no domínio, sem passar pelo LLM.

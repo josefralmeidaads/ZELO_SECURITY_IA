@@ -63,6 +63,16 @@ const PONTE_CAMERA = `http://127.0.0.1:${process.env['CAMERA_PORTA'] ?? '8790'}`
 // RTX 5070 exige — levar torch para o voice/.venv repetiria o erro que D23
 // evitou com o XTTS. `-V:3.12` pede ao lançador a instalação registrada, e não
 // o venv que estiver ativo no terminal.
+// O que dizer para ativar, pelo modelo carregado: `hey_jarvis` → "hey jarvis",
+// `.../ei_zelo.onnx` → "ei zelo". O aviso mostra a palavra que funciona.
+const FRASE_DE_ATIVACAO =
+  (process.env['WAKE_MODELO'] ?? 'hey_jarvis')
+    .split(/[\\/]/)
+    .at(-1)
+    .replace(/\.(onnx|tflite)$/, '')
+    .replaceAll('_', ' ')
+    .trim() || 'ei zelo'
+
 const PYTHON_CAMERA = process.env['CAMERA_PYTHON'] ?? 'py'
 const ARGS_PYTHON_CAMERA = process.env['CAMERA_PYTHON'] ? [] : ['-V:3.12']
 const DLL_DO_YOOSEE = join(
@@ -401,7 +411,7 @@ async function subirPainelDoCelular() {
   log('celular', 'compilando o painel do celular…')
   const build = spawnSync(
     'pnpm',
-    ['--filter', '@iron/web', 'exec', 'vite', 'build', '--logLevel', 'warn'],
+    ['--filter', '@zelo/web', 'exec', 'vite', 'build', '--logLevel', 'warn'],
     { cwd: RAIZ, shell: ehWindows, encoding: 'utf8', env: process.env },
   )
   if (build.status !== 0) {
@@ -415,7 +425,7 @@ async function subirPainelDoCelular() {
   subir(
     'celular',
     'pnpm',
-    ['--filter', '@iron/web', 'exec', 'vite', 'preview'],
+    ['--filter', '@zelo/web', 'exec', 'vite', 'preview'],
     { opcional: true },
   )
   log('ok', 'Painel do celular (compilado) em http://127.0.0.1:4173')
@@ -480,7 +490,7 @@ async function subirCamera() {
 
 async function principal() {
   process.stdout.write(
-    `\n\x1b[1mIRON_MAN_IA\x1b[0m ${CORES.fraco}— subindo tudo${CORES.fim}\n\n`,
+    `\n\x1b[1mZELO_SECURITY_IA\x1b[0m ${CORES.fraco}— subindo tudo${CORES.fim}\n\n`,
   )
 
   await conferirPreRequisitos()
@@ -496,12 +506,12 @@ async function principal() {
   await subirCamera()
 
   log('api', 'subindo…')
-  subir('api', 'pnpm', ['--filter', '@iron/api', 'dev'])
+  subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
   await esperarResponder(`${API_URL}/saude`, 'api')
   log('ok', `API no ar em ${API_URL}`)
 
   log('web', 'subindo…')
-  subir('web', 'pnpm', ['--filter', '@iron/web', 'dev'])
+  subir('web', 'pnpm', ['--filter', '@zelo/web', 'dev'])
   await esperarResponder(WEB_URL, 'web')
   log('ok', `Painel no ar em ${WEB_URL}`)
 
@@ -534,7 +544,7 @@ async function principal() {
   subir('voz', PYTHON, ['-u', '-m', 'voice.principal'])
 
   process.stdout.write(
-    `\n${CORES.ok}Tudo no ar.${CORES.fim} ${CORES.fraco}Diga "hey jarvis", espere o bipe e fale. Ctrl+C encerra tudo.${CORES.fim}\n\n`,
+    `\n${CORES.ok}Tudo no ar.${CORES.fim} ${CORES.fraco}Diga "${FRASE_DE_ATIVACAO}", espere o bipe e fale. Ctrl+C encerra tudo.${CORES.fim}\n\n`,
   )
 }
 

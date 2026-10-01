@@ -1,4 +1,4 @@
-import type { Interacao } from '@iron/contracts'
+import type { Interacao } from '@zelo/contracts'
 
 import { BarraDeEtapas } from './barra-de-etapas.js'
 import { cn } from './cn.js'
@@ -73,7 +73,7 @@ export function LinhaDoTempo({
   if (interacoes.length === 0) {
     return (
       <p className={cn('text-xs text-muted-foreground', className)}>
-        Nada ainda. Diga &ldquo;hey jarvis&rdquo; ou mande um texto pela API.
+        Nada ainda. Diga a palavra de ativação ou mande um texto pela API.
       </p>
     )
   }

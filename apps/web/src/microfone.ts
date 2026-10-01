@@ -1,7 +1,7 @@
 /**
  * O microfone do navegador — o celular virando entrada de voz do agente.
  *
- * A máquina tem o openWakeWord escutando "hey jarvis" o tempo todo; o celular
+ * A máquina tem o openWakeWord escutando a palavra de ativação o tempo todo; o celular
  * não. Rodar detecção de palavra de ativação dentro do navegador significaria
  * um segundo modelo, no aparelho de bateria menor, transmitindo áudio por uma
  * VPN o dia inteiro para escutar silêncio. Então aqui quem abre o microfone é
@@ -36,7 +36,7 @@ export interface Captura {
   /**
    * Para de mandar áudio sem fechar o microfone.
    *
-   * Serve para o modo "ei jarvis": enquanto o agente responde pelo alto-falante
+   * Serve para o modo "ei zelo": enquanto o agente responde pelo alto-falante
    * do próprio aparelho, o que o microfone capta é a voz dele. Sem isto, a
    * resposta atravessa a palavra de ativação e vira a próxima pergunta.
    * Fechar e reabrir o microfone a cada resposta acenderia o indicador de

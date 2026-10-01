@@ -8,8 +8,8 @@ import type {
   PedidoDeAutorizacao,
   Rotina,
   VozAtiva,
-} from '@iron/contracts'
-import type { EstadoDoReator } from '@iron/ui'
+} from '@zelo/contracts'
+import type { EstadoDoReator } from '@zelo/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AltoFalante } from './alto-falante.js'
@@ -61,7 +61,7 @@ function nomeDoAparelho(): string {
  *
  * Decide sozinho se a escuta contínua sobe: em `localhost` o microfone desta
  * sala já é escutado pelo pipeline, e abrir um segundo caminho para o mesmo
- * áudio faria os dois detectores dispararem no mesmo "hey jarvis".
+ * áudio faria os dois detectores dispararem no mesmo "ei zelo".
  */
 function ehOutroAparelho(): boolean {
   const local = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
@@ -154,14 +154,14 @@ export interface EstadoDoPainel {
   /** Abre o microfone, ou fecha se já estiver aberto. */
   readonly alternarMicrofone: () => void
   /**
-   * O celular está escutando "ei jarvis" continuamente.
+   * O celular está escutando "ei zelo" continuamente.
    *
    * Diferente de `falando`, que é o botão de uma frase só: aqui o microfone
    * fica aberto e o áudio atravessa a palavra de ativação do pipeline — a
    * mesma que roda para o microfone da máquina.
    */
   readonly escutandoSempre: boolean
-  /** Liga ou desliga o "ei jarvis" por este navegador. */
+  /** Liga ou desliga o "ei zelo" por este navegador. */
   readonly alternarEscutaContinua: () => void
   /**
    * O navegador quer um toque antes de abrir o microfone.
@@ -419,7 +419,7 @@ export function usePainel(): EstadoDoPainel {
         } else if (pipeline.tipo === 'fala.inicio') {
           altoFalante.current.abrir(pipeline.taxa)
           // Cala o microfone antes da primeira amostra sair. No modo "ei
-          // jarvis" o microfone continua aberto durante a resposta, e o que
+          // zelo" o microfone continua aberto durante a resposta, e o que
           // ele capta é a voz do próprio agente a centímetros de distância —
           // sem isto, a resposta atravessa a palavra de ativação e vira a
           // pergunta seguinte.
@@ -603,7 +603,7 @@ export function usePainel(): EstadoDoPainel {
   }, [])
 
   /**
-   * Abre a escuta contínua — o "ei jarvis" por este aparelho.
+   * Abre a escuta contínua — o "ei zelo" por este aparelho.
    *
    * O microfone fica aberto e o áudio sobe continuamente; quem decide se
    * alguém chamou é o **detector do pipeline**, o mesmo que escuta o microfone
@@ -632,7 +632,7 @@ export function usePainel(): EstadoDoPainel {
       aoPedaco: (pcm) => {
         // O modo vai em **cada** pedaço, e não só no `ouvir.abrir`. Ver o
         // comentário no contrato: combinado uma vez, ele dessincronizava numa
-        // reconexão e o "ei jarvis" morria até alguém recarregar a página.
+        // reconexão e o "ei zelo" morria até alguém recarregar a página.
         ligacao.current?.enviar({ tipo: 'ouvir.trecho', pcm, continuo: true })
       },
       aoFim: () => {
@@ -647,7 +647,7 @@ export function usePainel(): EstadoDoPainel {
         // uma chamada entrando, a aba perdendo o foco por um instante. Quando
         // isso acontecia, a escuta simplesmente não voltava: o efeito de
         // partida não roda de novo porque as dependências dele não mudaram, e
-        // só um recarregamento ressuscitava o "ei jarvis".
+        // só um recarregamento ressuscitava o "ei zelo".
         if (!pararDeProposito.current) {
           setTimeout(() => {
             iniciarEscutaRef.current?.()
@@ -704,7 +704,7 @@ export function usePainel(): EstadoDoPainel {
    * **Só fora da máquina.** Aberto em `localhost`, este painel está na mesma
    * sala do microfone que o pipeline já escuta: subir a captura aqui mandaria
    * o mesmo áudio duas vezes, os dois detectores disparariam no mesmo "hey
-   * jarvis" e ele responderia em dobro. É o mesmo motivo da tranca de
+   * zelo" e ele responderia em dobro. É o mesmo motivo da tranca de
    * instância única em `voice/principal.py`.
    *
    * Depende de `conectado` porque sem socket não há para onde mandar o áudio,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { CameraConfigurada } from '@iron/contracts'
+import type { CameraConfigurada } from '@zelo/contracts'
 
 import {
   urlRtsp,

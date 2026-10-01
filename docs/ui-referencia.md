@@ -1,6 +1,6 @@
 # docs/ui-referencia.md
 
-Direção de UI/UX do painel do IRON_MAN_IA.
+Direção de UI/UX do painel do ZELO_SECURITY_IA.
 
 > **Pendente:** o vídeo de referência indicado (`youtube.com/watch?v=sl-ByvLRAP0`) ainda não foi incorporado — não é possível assistir vídeos. Descreva o que te chamou atenção nele (layout, paleta, animações, telas) e este documento é atualizado com essa direção.
 
@@ -32,7 +32,7 @@ O painel se parece mais com estas categorias que com um site institucional:
 | Consoles de log e trace                          | linha do tempo de eventos encadeados                                 |
 | HUDs de ficção científica                        | acento luminoso sobre fundo escuro — **como tempero, não como tema** |
 
-Sobre o último: a tentação de fazer um HUD estilo Iron Man é grande e costuma custar legibilidade. Use um acento âmbar/dourado sobre superfícies escuras e neutras. Contraste vem antes de estética.
+Sobre o último: a tentação de fazer um HUD de filme de ficção científica é grande e costuma custar legibilidade. Use um acento âmbar/dourado sobre superfícies escuras e neutras. Contraste vem antes de estética.
 
 ---
 

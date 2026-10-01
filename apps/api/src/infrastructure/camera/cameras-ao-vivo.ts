@@ -74,6 +74,16 @@ export class CamerasAoVivo
     this.#principal = principal
   }
 
+  /**
+   * O servidor está fechando: solta todas — senão o socket com a ponte fica
+   * tentando reconectar a cada 3s e segura o processo vivo (os testes de rota
+   * travavam com a vigilância ligada no banco).
+   */
+  encerrar(): void {
+    for (const ponte of this.#pontes.values()) ponte.encerrar()
+    this.#pontes.clear()
+  }
+
   /** A câmera pelo id — ou a principal, sem id. */
   ponte(id?: string): PonteDaCamera | undefined {
     return this.#pontes.get(id ?? this.#principal ?? '')
@@ -95,7 +105,7 @@ export class CamerasAoVivo
     return this.#catalogo?.nomes() ?? []
   }
 
-  /** Como o reparo diz o resultado — a voz do Jarvis. */
+  /** Como o reparo diz o resultado — a voz do Zelo. */
   definirAnunciador(anunciar: (texto: string) => void): void {
     this.#anunciar = anunciar
   }
@@ -108,7 +118,7 @@ export class CamerasAoVivo
   }
 
   /**
-   * "Ei Jarvis, as câmeras estão com erro": reinicia todas, espera elas
+   * "Ei Zelo, as câmeras estão com erro": reinicia todas, espera elas
    * voltarem e diz como cada uma ficou. Não aguardado — a voz confirma na
    * hora e o resultado vem quando houver.
    */

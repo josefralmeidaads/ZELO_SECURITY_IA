@@ -2,7 +2,7 @@ import {
   EventoDeCamerasSchema,
   type EventoDeCameras,
   type PedidoDeCameras,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket } from './api.js'

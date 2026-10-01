@@ -1,9 +1,9 @@
-# Design System Master — IRON_MAN_IA Painel
+# Design System Master — ZELO_SECURITY_IA Painel
 
-> **LÓGICA:** ao construir uma tela, verifique antes `design-system/iron_man_ia-painel/pages/[tela].md`.
+> **LÓGICA:** ao construir uma tela, verifique antes `design-system/zelo_security_ia-painel/pages/[tela].md`.
 > Se existir, as regras dele **sobrescrevem** este arquivo. Se não existir, siga estritamente o que está aqui.
 
-**Projeto:** IRON_MAN_IA — painel de monitoramento e depuração do agente de voz
+**Projeto:** ZELO_SECURITY_IA — painel de monitoramento e depuração do agente de voz
 **Categoria real:** Observability / Real-Time Monitoring (não é landing page, não é site institucional)
 **Fonte de verdade de produto:** `docs/ui-referencia.md` · `docs/planejamento.md`
 **Gerado com:** ui-ux-pro-max v2.14.1 (`.claude/skills/ui-ux-pro-max`), curado à mão contra `ui-referencia.md`

@@ -2,7 +2,7 @@ import {
   EventoDoPainelSchema,
   type ComandoDoPainel,
   type EventoDoPainel,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 
 /**
  * D5: a API vive em 127.0.0.1 e o painel é operado só nesta máquina. O

@@ -1,7 +1,7 @@
 /**
- * Painel do IRON_MAN_IA — o Core é a interface.
+ * Painel do ZELO_SECURITY_IA — o Core é a interface.
  *
- * Direção visual: `docs/briefing-ui-jarvis.md`. Em repouso a tela é cabeçalho
+ * Direção visual: `docs/briefing-ui-zelo.md`. Em repouso a tela é cabeçalho
  * + Core e mais nada; linha do tempo, diagnóstico, áudio, frases, memória e
  * latência vivem em **camadas sobrepostas**, abertas por nó orbital, por
  * tecla, e — quando o resolvedor conhecer a intenção — por voz.
@@ -35,7 +35,7 @@ import {
   rotuloDoEstado,
   type EstadoDoReator,
   type NoOrbital,
-} from '@iron/ui'
+} from '@zelo/ui'
 import { useCallback, useEffect, useState } from 'react'
 
 import { Audio } from './Audio.js'
@@ -263,7 +263,7 @@ export function App(): React.JSX.Element {
       {painel.erro !== undefined && (
         <p className="relative border-b border-state-error/40 bg-state-error/10 px-5 py-2 text-xs text-state-error">
           {painel.erro} — a API está no ar?{' '}
-          <code>pnpm --filter @iron/api dev</code>
+          <code>pnpm --filter @zelo/api dev</code>
         </p>
       )}
 
@@ -492,7 +492,7 @@ export function App(): React.JSX.Element {
       <Camada
         aberta={camada === 'cameras'}
         titulo="Config. Câmera"
-        descricao="As câmeras que o Jarvis conhece, a busca na rede e qual ele assiste. A zona da porta se desenha na camada da câmera (7), sobre o vídeo."
+        descricao="As câmeras que o Zelo conhece, a busca na rede e qual ele assiste. A zona da porta se desenha na camada da câmera (7), sobre o vídeo."
         aoFechar={fechar}
         origem={origemDaCamada}
         largura="media"
@@ -539,9 +539,9 @@ function Cabecalho({
     <header className="backdrop-blur-md relative z-20 flex items-center gap-5 border-b border-border bg-background/50 px-5 py-3">
       <span className="flex items-baseline gap-2">
         <span className="brilho-acento font-semibold text-lg tracking-[0.24em] text-accent">
-          IRON_MAN_IA
+          ZELO_SECURITY_IA
         </span>
-        <span className="rotulo-hud">jarvis</span>
+        <span className="rotulo-hud">zelo</span>
       </span>
 
       <div className="ml-auto flex items-center gap-4">

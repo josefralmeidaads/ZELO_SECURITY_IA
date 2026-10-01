@@ -5,7 +5,7 @@ import {
   type CameraEncontrada,
   type EventoDeCameras,
   type PedidoDeCameras,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 
 import { casaNome } from '../../../domain/services/lugar-da-camera.js'
 import {
@@ -32,7 +32,7 @@ const BUSCA_PERIODICA_MS = 10 * 60_000
 
 /**
  * `/cameras` — o "Config. Câmera": buscar câmeras na rede, testar a senha,
- * salvar, escolher qual o Jarvis assiste.
+ * salvar, escolher qual o Zelo assiste.
  *
  * Por socket, como o resto do painel. A busca leva uns 5s, e o painel vê o
  * "buscando…" e o resultado sem perguntar de novo.

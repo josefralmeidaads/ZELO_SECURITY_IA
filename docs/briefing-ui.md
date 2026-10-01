@@ -1,10 +1,10 @@
-# Briefing de UI/UX — IRON_MAN_IA
+# Briefing de UI/UX — ZELO_SECURITY_IA
 
 Verificação do planejamento e briefing de execução do painel.
 Produzido em 2026-08-06 com a skill `ui-ux-pro-max` v2.14.1 instalada em `.claude/skills/`.
 
 Fontes: `CLAUDE.md` · `planejamento.md` · `ui-referencia.md` · banco `styles.csv` / `colors.csv` / `typography.csv` da skill.
-Saída de design: `design-system/iron_man_ia-painel/MASTER.md`.
+Saída de design: `design-system/zelo_security_ia-painel/MASTER.md`.
 
 ---
 
@@ -15,11 +15,11 @@ Saída de design: `design-system/iron_man_ia-painel/MASTER.md`.
 O que existe hoje na raiz:
 
 ```
-IRON_MAN_IA/
+ZELO_SECURITY_IA/
 ├── CLAUDE.md
 ├── planejamento.md
 ├── ui-referencia.md
-├── mnt/user-data/outputs/IRON_MAN_IA/   (vazio)
+├── mnt/user-data/outputs/ZELO_SECURITY_IA/   (vazio)
 └── .claude/skills/                       (instalado hoje)
 ```
 
@@ -35,7 +35,7 @@ Consequência direta: **o painel (fase 6) está a seis fases de distância.** Co
 | 2   | `CLAUDE.md` referencia `docs/planejamento.md` e `docs/ui-referencia.md`; os arquivos estão na raiz.                                                                                                                      | Média     | `CLAUDE.md`        |
 | 3   | `CLAUDE.md` referencia 6 `CLAUDE.md` de subpasta (`apps/web`, `apps/api`, `packages/ui`, `voice`, `integrations`, `infra`) — nenhum existe. As regras de dado pessoal e de voz plugável remetem a eles.                  | Média     | `CLAUDE.md`        |
 | 4   | `ui-referencia.md` declara pendência: o vídeo de referência (`sl-ByvLRAP0`) nunca foi incorporado. A direção visual atual é derivada do produto, não da referência que você tinha em mente.                              | Média     | `ui-referencia.md` |
-| 5   | `mnt/user-data/outputs/IRON_MAN_IA/` vazio, resíduo de export.                                                                                                                                                           | Baixa     | raiz               |
+| 5   | `mnt/user-data/outputs/ZELO_SECURITY_IA/` vazio, resíduo de export.                                                                                                                                                      | Baixa     | raiz               |
 
 ### 1.3 Achados de design resolvidos no MASTER.md
 
@@ -83,7 +83,7 @@ Um terceiro requisito é de segurança operacional, não de produto: o **badge d
 | Movimento          | 2/10 — só transição de estado. Zero scroll reveal.                |
 | Forma              | Raio ≤ 8px, sem sombra, borda de 1px                              |
 
-Especificação completa e tokens: `design-system/iron_man_ia-painel/MASTER.md`.
+Especificação completa e tokens: `design-system/zelo_security_ia-painel/MASTER.md`.
 
 ### 2.4 Escopo de tela, por prioridade
 
@@ -128,7 +128,7 @@ python .claude/skills/ui-ux-pro-max/scripts/search.py "timeline trace" -d ux --s
 
 # override por tela (não sobrescreve o MASTER)
 python .claude/skills/ui-ux-pro-max/scripts/search.py "<query>" --design-system \
-  --project-name "IRON_MAN_IA Painel" --page timeline -o .
+  --project-name "ZELO_SECURITY_IA Painel" --page timeline -o .
 ```
 
 O `MASTER.md` foi curado à mão. **Não rode `--design-system --force` sobre ele** — isso restaura o template de landing page descrito em 1.3(d).

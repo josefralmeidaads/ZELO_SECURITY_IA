@@ -1,3 +1,3 @@
-import react from '@iron/config/eslint/react'
+import react from '@zelo/config/eslint/react'
 
 export default react

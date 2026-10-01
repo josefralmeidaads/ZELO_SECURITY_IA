@@ -1,4 +1,4 @@
-import { ErroDeDominio } from '@iron/domain-core'
+import { ErroDeDominio } from '@zelo/domain-core'
 
 /** Fato sem texto não é fato. Guardá-lo só suja a memória e a busca. */
 export class FatoVazio extends ErroDeDominio {

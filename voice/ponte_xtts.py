@@ -91,7 +91,7 @@ class Voz:
         self._latentes, self._embedding = self._condicionar(referencia)
 
         # Primeira inferência compila kernels e aloca buffers; sem isto o
-        # primeiro "hey jarvis" do dia paga por todos os outros.
+        # primeiro "ei zelo" do dia paga por todos os outros.
         for pedaco in self._modelo.inference_stream(
             "Aquecimento.", "pt", self._latentes, self._embedding
         ):

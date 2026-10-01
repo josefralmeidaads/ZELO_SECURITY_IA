@@ -1,5 +1,5 @@
 /**
- * "Ei Jarvis, as câmeras estão com erro" — reinicia a conexão de cada câmera
+ * "Ei Zelo, as câmeras estão com erro" — reinicia a conexão de cada câmera
  * e diz, pela voz, como cada uma ficou.
  *
  * Não devolve o resultado: reabrir uma câmera Yoosee leva de 3 a 15 segundos,

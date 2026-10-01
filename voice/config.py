@@ -96,3 +96,13 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         # de todo mundo, e o pipeline precisa apresentar.
         api_token=env.get("API_TOKEN", "").strip(),
     )
+
+
+def frase_de_ativacao(modelo: str) -> str:
+    """O que dizer para ativar, pelo nome do modelo: `hey_jarvis` → "hey jarvis",
+    `.../ei_zelo.onnx` → "ei zelo". É o que os avisos de "diga …" mostram — a
+    palavra que funciona, e não a que se gostaria que funcionasse.
+    """
+    nome = modelo.replace("\\", "/").rsplit("/", 1)[-1]
+    nome = nome.rsplit(".", 1)[0] if nome.endswith((".onnx", ".tflite")) else nome
+    return nome.replace("_", " ").strip() or "ei zelo"

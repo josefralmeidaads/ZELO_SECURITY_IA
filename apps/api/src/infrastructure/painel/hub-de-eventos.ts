@@ -1,4 +1,4 @@
-import type { EventoDoPainel, VozAtiva } from '@iron/contracts'
+import type { EventoDoPainel, VozAtiva } from '@zelo/contracts'
 
 import type { Interacao } from '../../domain/entities/interacao.js'
 import type { PublicadorDeInteracoes } from '../../domain/ports/publicador-de-interacoes.js'

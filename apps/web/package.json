@@ -1,5 +1,5 @@
 {
-  "name": "@iron/web",
+  "name": "@zelo/web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,15 +11,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@iron/contracts": "workspace:*",
-    "@iron/ui": "workspace:*",
+    "@zelo/contracts": "workspace:*",
+    "@zelo/ui": "workspace:*",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@iron/config": "workspace:*",
+    "@zelo/config": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",

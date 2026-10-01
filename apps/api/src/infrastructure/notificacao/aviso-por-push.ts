@@ -159,5 +159,5 @@ export class AvisoPorPush implements CanalDeAviso {
 function assunto(origem: string): string {
   return origem.startsWith('https://')
     ? origem
-    : 'mailto:jarvis@iron-man-ia.invalid'
+    : 'mailto:zelo@zelo-security-ia.invalid'
 }

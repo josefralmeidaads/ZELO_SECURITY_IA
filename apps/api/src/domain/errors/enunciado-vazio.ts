@@ -1,4 +1,4 @@
-import { ErroDeDominio } from '@iron/domain-core'
+import { ErroDeDominio } from '@zelo/domain-core'
 
 /** Transcrição vazia não é enunciado — é silêncio que o VAD deixou passar. */
 export class EnunciadoVazio extends ErroDeDominio {

@@ -14,7 +14,7 @@ import {
   type Interacao as InteracaoDTO,
   type Rotina as RotinaDTO,
   type VozAtiva,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 
 import type { RepositorioDeInteracoes } from '../../../domain/ports/repositorio-de-interacoes.js'
 import {
@@ -182,7 +182,7 @@ export function registrarRotasDoPainel(
   }
 
   // O ditado ligou ou desligou: o pipeline precisa saber se captura direto ou
-  // se volta a esperar "ei jarvis".
+  // se volta a esperar "ei zelo".
   avisoDeEscuta.aoMudar((ligado) => {
     mandarAoPipeline({ tipo: 'escuta.ditando', ligado })
   })

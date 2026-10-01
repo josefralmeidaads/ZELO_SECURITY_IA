@@ -622,7 +622,7 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
      * `ouvir.abrir`, e vivia só do lado do pipeline — bastava o socket cair e
      * voltar para os dois lados discordarem sem nada que os reconciliasse: o
      * navegador continuava mandando áudio contínuo, o pipeline continuava
-     * achando que era o botão, e o "ei jarvis" parava de existir até alguém
+     * achando que era o botão, e o "ei zelo" parava de existir até alguém
      * recarregar a página. Foi exatamente o que aconteceu no uso.
      *
      * Um booleano por pedaço custa nada e torna o estado impossível de
@@ -636,7 +636,7 @@ export const ComandoDoPainelSchema = z.discriminatedUnion('tipo', [
    * `continuo: false` é o botão: tudo que chegar até o `ouvir.fim` é uma frase
    * só, e vai direto para a transcrição.
    *
-   * `continuo: true` é o "ei jarvis" pelo celular: o áudio atravessa a mesma
+   * `continuo: true` é o "ei zelo" pelo celular: o áudio atravessa a mesma
    * palavra de ativação que roda para o microfone da máquina — o modelo já
    * está carregado e já está calibrado na voz do usuário (`WAKE_LIMIAR`).
    * Rodar um segundo detector dentro do navegador significaria carregar
@@ -684,7 +684,7 @@ export const EstadoDoWhatsAppSchema = z.enum([
 
 /** Cada lugar em que a campainha da porta pode tocar, ligável um a um. */
 export const CanaisDaCampainhaSchema = z.object({
-  jarvis: z.boolean(),
+  zelo: z.boolean(),
   alexa: z.boolean(),
   push: z.boolean(),
   whatsapp: z.boolean(),
@@ -790,7 +790,7 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('testar') }),
   z.object({ tipo: z.literal('alexa.conectar') }),
   z.object({ tipo: z.literal('alexa.desconectar') }),
-  /** A campainha inteira — Jarvis, navegadores, Alexa, push e WhatsApp. */
+  /** A campainha inteira — Zelo, navegadores, Alexa, push e WhatsApp. */
   z.object({ tipo: z.literal('campainha.testar') }),
   z.object({
     tipo: z.literal('campainha.canais'),

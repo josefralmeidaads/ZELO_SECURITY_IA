@@ -14,7 +14,7 @@
  * Retirar apaga: a mesma foto não reabre duas vezes.
  */
 
-const CAIXA = 'jarvis-push'
+const CAIXA = 'zelo-push'
 const CHAVE = '/__foto-pendente'
 /** Um toque de minutos atrás não é pedido para agora. */
 const VALIDADE_MS = 2 * 60_000

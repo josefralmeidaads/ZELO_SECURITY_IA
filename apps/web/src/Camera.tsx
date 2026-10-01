@@ -1117,7 +1117,7 @@ function Carregando({
       {!erro && segundos >= 20 && (
         <p className="max-w-md text-xs text-muted-foreground">
           Está demorando. Confira se a câmera aparece online no app dela; aos
-          45s o Jarvis desiste e diz o motivo provável.
+          45s o Zelo desiste e diz o motivo provável.
         </p>
       )}
       {(erro || segundos >= 20) && (
@@ -1130,8 +1130,8 @@ function Carregando({
             reiniciar a câmera
           </button>
           <p className="max-w-md text-xs text-muted-foreground">
-            Ou diga: "Ei Jarvis, as câmeras estão com erro" — ele reinicia todas
-            e diz como cada uma ficou.
+            Ou diga: "Ei Zelo, as câmeras estão com erro" — ele reinicia todas e
+            diz como cada uma ficou.
           </p>
         </>
       )}

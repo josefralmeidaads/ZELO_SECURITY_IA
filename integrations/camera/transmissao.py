@@ -110,7 +110,7 @@ RASTREADOR = "botsort.yaml"
 PESSOA_COCO = 0
 
 # O chão junto à grade da varanda (`protocolo.ZONA_DA_PORTA_PADRAO`): quem
-# chega nele vindo da rua faz o Jarvis tocar a campainha. Vazio desliga.
+# chega nele vindo da rua faz o Zelo tocar a campainha. Vazio desliga.
 # Vale para o enquadramento de sempre — com a câmera girada, o chão é outro.
 ZONA_DA_PORTA = ler_zona(os.environ.get("CAMERA_ZONA_DA_PORTA", ZONA_DA_PORTA_PADRAO))
 

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Contexto central do **IRON_MAN_IA** — agente pessoal de voz com personalidade estilo Jarvis, que conhece o usuário e controla os dispositivos da casa.
+Contexto central do **ZELO_SECURITY_IA** — agente pessoal de voz com personalidade de mordomo britânico, que conhece o usuário e controla os dispositivos da casa.
 
 Regras específicas ficam nos `CLAUDE.md` das subpastas — o Claude Code os carrega ao trabalhar nelas.
 
@@ -44,14 +44,14 @@ Roda **na máquina local** (RTX 5070). Nuvem é exceção, não padrão.
 | Persistência | **SQLite com WAL** (D11)                                    |
 | Formatação   | Prettier no estilo Rocketseat + ESLint 10 flat              |
 
-O agente **responde em português** com a voz Piper `pt_BR-faber-medium`. A personalidade britânica do Jarvis — tratamento formal, respostas curtas, ironia seca — vive no **prompt**, não no timbre.
+O agente **responde em português** com a voz Piper `pt_BR-faber-medium`. A personalidade britânica do Zelo — tratamento formal, respostas curtas, ironia seca — vive no **prompt**, não no timbre.
 
 ---
 
 ## Estrutura
 
 ```
-IRON_MAN_IA/
+ZELO_SECURITY_IA/
 ├── apps/
 │   ├── web/            # painel de controle, histórico e memória
 │   └── api/            # orquestrador (DDD)
@@ -115,7 +115,7 @@ Revisado em `docs/decisoes.md`. A ordem prioriza **ver o agente conversando ante
 | ---- | ----------------------------------------------------------------------- | ---------- |
 | 0    | Scaffold, CI, lint, teste de arquitetura, bind local, tokens de design  | —          |
 | 1    | **Ouvido** — wake word `hey_jarvis` → faster-whisper → texto no console | 0          |
-| 2    | **Cérebro** — Ollama + persona Jarvis, texto→texto, streaming           | 1          |
+| 2    | **Cérebro** — Ollama + persona Zelo, texto→texto, streaming             | 1          |
 | 3    | **Voz** — Piper, streaming LLM→TTS. _O agente conversa._                | 2          |
 | 4    | **Domínio** — `Interacao`, intenções, `ControladorDeDispositivos` falso | 3          |
 | 5    | **Painel** — timeline, escuta, badge de voz, diagnóstico                | 4          |

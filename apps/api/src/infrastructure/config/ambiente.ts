@@ -42,7 +42,7 @@ const EsquemaAmbiente = z.object({
    *
    * `true` é o padrão e continua sendo o certo para quem não pediu o
    * contrário. Em `false`, o pedido reconhecido desliga na hora — a pedido do
-   * Jose, que quer "hey jarvis, desligue o computador" imediato.
+   * Jose, que quer "ei zelo, desligue o computador" imediato.
    *
    * **Nunca dispensa o que veio do classificador de D31.** O usuário pode
    * abrir mão da confirmação sobre o que ele mesmo disse; sobre o que um

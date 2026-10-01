@@ -11,7 +11,7 @@ Regras globais: `CLAUDE.md` da raiz.
 Luzes **Tuya**, hoje integradas à Alexa. O objetivo é assumir esse controle sem depender da Alexa nem da nuvem Tuya.
 
 ```
-IRON_MAN_IA ──► Home Assistant ──► LocalTuya ──► lâmpadas (LAN)
+ZELO_SECURITY_IA ──► Home Assistant ──► LocalTuya ──► lâmpadas (LAN)
                       └──────────► Tuya Cloud (fallback)
 ```
 
@@ -96,7 +96,7 @@ DLL Yoosee ─► NVDEC (hevc_cuvid) ─► NVENC (h264_nvenc) ─► WS /fluxo 
 
 ### Campainha da porta (2026-10-01)
 
-Quem chega à grade da varanda **vindo da rua** faz o Jarvis tocar a campainha
+Quem chega à grade da varanda **vindo da rua** faz o Zelo tocar a campainha
 — nas caixas do PC, em todo navegador com o painel aberto e nos Echos — e
 dizer quem é ("Senhor, <nome> está na porta de entrada da sua casa", ou
 "alguém"). Push e WhatsApp levam a foto; desconhecida volta à pergunta "você

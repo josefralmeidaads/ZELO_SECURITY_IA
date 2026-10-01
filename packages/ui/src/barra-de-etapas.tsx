@@ -1,4 +1,4 @@
-import type { EtapaMedida } from '@iron/contracts'
+import type { EtapaMedida } from '@zelo/contracts'
 
 import { cn } from './cn.js'
 

@@ -187,7 +187,7 @@ A tela de configuração vira uma aba dentro de diagnóstico e é **somente leit
 
 | #             | Decisão                                                                                                                                                                                            |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **D14** (V14) | Âmbar `#FBBF24` = atenção do agente; aviso = laranja `#FB923C`. Já aplicado em `design-system/iron_man_ia-painel/MASTER.md`.                                                                       |
+| **D14** (V14) | Âmbar `#FBBF24` = atenção do agente; aviso = laranja `#FB923C`. Já aplicado em `design-system/zelo_security_ia-painel/MASTER.md`.                                                                  |
 | **D15** (V15) | `Sessao` não carrega consentimento. Garantido por **teste**, não por comentário: falha se qualquer campo de autorização aparecer nela. Comentário se ignora; teste vermelho, não.                  |
 | **D16** (V16) | Copiar o `packages/config` do PANC Vision como ponto de partida e **desacoplar na hora**. Sem dependência viva entre os dois repositórios.                                                         |
 | **D17** (V17) | Toda `Interacao` que executou comando guarda a **ação inversa** quando ela existe. Botão desfazer na timeline por 60s. Barato agora com luzes; indispensável quando entrar fechadura ou tomada.    |
@@ -221,7 +221,7 @@ A lista de permissão é o mesmo mecanismo do `AutorizadorDeCompartilhamento`: o
 > - **A garantia ficou estrutural, não procedural.** O adapter não tem caminho que receba texto e execute: `abrir` só aceita um `Aplicativo`, e a única fonte de `Aplicativo` é a lista que ele mesmo carregou. Uma checagem que alguém pudesse esquecer de fazer seria mais fraca que a ausência do caminho.
 > - **A restrição 3 precisou de vocabulário além da lista.** Para recusar "abra o navegador" em vez de deixar cair em `Conversa`, o resolvedor precisa reconhecer que aquilo _soa_ como programa — o que é diferente de estar permitido. São duas listas com papéis distintos: `PALAVRAS_DE_PROGRAMA` é vocabulário e vive no domínio; `PROGRAMAS_PERMITIDOS` é permissão e vive na configuração.
 >
-> Diferente do painel, **o nome sozinho não abre**. "Jarvis, histórico" abre uma camada; "bloco de notas" não abre nada, e exige verbo. O custo de errar não é o mesmo: lá é uma camada aparecendo na tela, aqui é um processo nascendo.
+> Diferente do painel, **o nome sozinho não abre**. "Zelo, histórico" abre uma camada; "bloco de notas" não abre nada, e exige verbo. O custo de errar não é o mesmo: lá é uma camada aparecendo na tela, aqui é um processo nascendo.
 
 ---
 
@@ -341,7 +341,7 @@ O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` po
 
 ## D25 — O celular é um microfone, não um segundo agente
 
-**Contexto.** O painel abre no celular pelo Tailscale, em HTTPS. O Jose pediu para chamar o Jarvis por ali também. O aparelho tem microfone; o que ele não tem é palavra de ativação.
+**Contexto.** O painel abre no celular pelo Tailscale, em HTTPS. O Jose pediu para chamar o Zelo por ali também. O aparelho tem microfone; o que ele não tem é palavra de ativação.
 
 **Decisão.** O navegador captura por **botão** — aperta, fala, aperta de novo — e manda PCM 16 bits mono 16kHz em base64 pelo socket que já existe. A API **não transcreve**: repassa ao pipeline de voz pelo canal de comandos, e o `faster-whisper` que já está quente na GPU faz o resto. A resposta segue o caminho de sempre.
 
@@ -361,7 +361,7 @@ O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` po
 
 ## D26 — O celular ouve e responde; o wake word continua sendo um só
 
-**Contexto.** D25 deixou o celular como microfone de botão, com a resposta saindo no alto-falante da máquina. O Jose pediu as duas metades que faltavam: chamar por "ei jarvis" no telefone, e ouvir a resposta nele.
+**Contexto.** D25 deixou o celular como microfone de botão, com a resposta saindo no alto-falante da máquina. O Jose pediu as duas metades que faltavam: chamar por "ei zelo" no telefone, e ouvir a resposta nele.
 
 **Decisão.** O navegador transmite continuamente e o **detector do pipeline** decide se alguém chamou — uma segunda instância do openWakeWord, no mesmo processo. A fala sintetizada volta pelo socket em PCM base64 e toca no navegador. Quando a volta começou no celular, a resposta sai **só** no celular.
 
@@ -371,7 +371,7 @@ O compromisso restritivo que sobrou é o que importa: **nada entra em `baixa` po
 - **Segunda instância, e não a mesma.** O openWakeWord guarda estado entre quadros; intercalar dois fluxos de áudio numa instância só misturaria as duas salas. Nasce sob demanda: carregar os três modelos custa cerca de um segundo, e nem toda sessão usa o celular.
 - **A resposta não toca nos dois.** Sairia a mesma frase duas vezes, defasada pela viagem. Quem perguntou de lá ouve de lá.
 - **`reportar_em_ordem` ao lado de `reportar`.** O caminho normal descarta o aviso mais velho quando a fila enche, e isso é certo para nível de áudio e uso de CPU. Para áudio não: um pedaço perdido no meio não degrada a resposta, corta uma sílaba fora e vira outra palavra. O caminho novo espera vaga, com teto de dois segundos.
-- **A saudação vai junto.** Sem retorno sonoro a pessoa repete "ei jarvis" achando que não pegou — foi o que motivou trocar o bipe por uma frase. No celular vale ainda mais: não há nem o LED do microfone da máquina para olhar. Vai o array já sintetizado no boot, e não uma chamada ao sintetizador, porque essa linha roda na thread de comandos.
+- **A saudação vai junto.** Sem retorno sonoro a pessoa repete "ei zelo" achando que não pegou — foi o que motivou trocar o bipe por uma frase. No celular vale ainda mais: não há nem o LED do microfone da máquina para olhar. Vai o array já sintetizado no boot, e não uma chamada ao sintetizador, porque essa linha roda na thread de comandos.
 - **O microfone cala enquanto ele fala.** No modo contínuo o microfone segue aberto durante a resposta, e o que ele capta é a voz do agente a centímetros de distância. Sem calar, a resposta atravessa a palavra de ativação e vira a pergunta seguinte. Calar sem fechar: fechar e reabrir acenderia o indicador de gravação do sistema a cada frase e pediria permissão de novo no iPhone.
 
 **Limites conhecidos, e são do aparelho, não do código.**
@@ -551,7 +551,7 @@ Mudanças em **negrito**.
 | 1    | Wake word → STT → texto no console, **+ medição de falso positivo (D18)**                                            | —          |
 | 2    | Home Assistant + LocalTuya: **conectividade verificada, sem linguagem natural (D3)**                                 | 1          |
 | 3    | Domínio e orquestrador: intenções, dispositivos, **`Interacao` (D2)** — **`Rotina` sai**                             | 2          |
-| 4    | TTS com voz genérica + persona Jarvis, **+ TTS no orçamento de latência (D6)**                                       | 3          |
+| 4    | TTS com voz genérica + persona Zelo, **+ TTS no orçamento de latência (D6)**                                         | 3          |
 | 5    | Memória pessoal + `RoteadorDeModelo` **(D7)** + `AutorizadorDeCompartilhamento`, **nuvem desligada por padrão (D1)** | 3          |
 | 6    | Painel: **timeline, dispositivos, memória, rotinas, diagnóstico (D8, D9)** — liga a nuvem                            | 5          |
 | 7    | Voz privada, **com gate de latência (D6)**                                                                           | 4          |

@@ -5,7 +5,7 @@
  * Sem cache de página nenhuma, de propósito (o Cache Storage guarda só o id
  * da foto pedida, ver `guardarPendente`). O painel é uma tela ao vivo de um
  * agente na mesma casa; servir uma versão guardada quando a API está fora do
- * ar mostraria um Jarvis que parece funcionar e não funciona.
+ * ar mostraria um Zelo que parece funcionar e não funciona.
  *
  * A carga vem da API cifrada (Web Push, RFC 8291) e só é aberta aqui:
  * `{ titulo, texto, url, publico }`. `url` é relativa — resolve contra a
@@ -16,7 +16,7 @@
 self.addEventListener('push', (evento) => {
   const dado = evento.data ? evento.data.json() : {}
   evento.waitUntil(
-    self.registration.showNotification(dado.titulo ?? 'Jarvis', {
+    self.registration.showNotification(dado.titulo ?? 'Zelo', {
       body: dado.texto ?? '',
       icon: '/icone-192.png',
       badge: '/icone-192.png',
@@ -64,7 +64,7 @@ async function painelAlcancavel() {
  */
 async function guardarPendente(id) {
   try {
-    const caixa = await caches.open('jarvis-push')
+    const caixa = await caches.open('zelo-push')
     await caixa.put(
       '/__foto-pendente',
       new Response(JSON.stringify({ id, em: Date.now() }), {

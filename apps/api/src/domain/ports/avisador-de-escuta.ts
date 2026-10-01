@@ -2,7 +2,7 @@
  * Avisa o pipeline de voz que o jeito de escutar mudou.
  *
  * Existe por causa do ditado. O pipeline só captura depois da palavra de
- * ativação — e ditar exigindo "ei jarvis" antes de cada frase é mais lento que
+ * ativação — e ditar exigindo "ei zelo" antes de cada frase é mais lento que
  * escrever à mão. Quem sabe que o ditado ligou é o caso de uso, aqui na API;
  * quem tem o microfone é o processo Python. Esta port é a linha entre os dois.
  *

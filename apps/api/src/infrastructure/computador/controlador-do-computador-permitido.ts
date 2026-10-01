@@ -149,7 +149,7 @@ export class ControladorDoComputadorPermitido implements ControladorDoComputador
         '/t',
         String(Math.max(0, Math.floor(segundos))),
         '/c',
-        'Desligamento pedido ao JARVIS',
+        'Desligamento pedido ao ZELO',
       ],
       'o computador',
     )

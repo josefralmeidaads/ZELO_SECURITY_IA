@@ -50,7 +50,7 @@ function montar(
     imediatos: [push],
     comFoto: [whatsapp],
     voz: { dizer: (texto) => falado.push(texto) },
-    campainhas: [campainha('jarvis'), campainha('alexa')],
+    campainhas: [campainha('zelo'), campainha('alexa')],
     fotosDa: (id) => ({ passagemId: id, original: ORIGINAL }),
     relogio: { agora: () => AGORA },
     rostos: {
@@ -243,7 +243,7 @@ test('porta, desconhecida: campainha em todos, foto e a pergunta', async () => {
 
   const frase = 'Senhor, alguém está na porta da entrada.'
   assert.deepEqual(tocadas, [
-    ['jarvis', frase],
+    ['zelo', frase],
     ['alexa', frase],
   ])
   const naPorta = push.recebidos.find((aviso) => aviso.tipo === 'porta')
@@ -309,7 +309,7 @@ test('porta com duas pessoas: o nome da foto só vale para a trilha dela', async
   await caso.naPorta({ passagemId: 'p12', trilha: 3, nome: 'Maria' })
 
   assert.deepEqual(
-    tocadas.filter(([quem]) => quem === 'jarvis').map(([, frase]) => frase),
+    tocadas.filter(([quem]) => quem === 'zelo').map(([, frase]) => frase),
     [
       'Senhor, alguém está na porta da entrada.',
       'Senhor, Maria está na porta da entrada.',
@@ -328,7 +328,7 @@ test('uma campainha fora do ar não cala a outra nem o push', async () => {
     campainhas: [
       { nome: 'alexa', tocar: () => Promise.reject(new Error('sem login')) },
       {
-        nome: 'jarvis',
+        nome: 'zelo',
         tocar: (frase) => {
           tocadas.push(frase)
           return Promise.resolve()
@@ -361,12 +361,12 @@ test('Quintal: o nome da câmera na frase, e canal desligado não toca', async (
     comFoto: [whatsapp],
     voz: { dizer: () => undefined },
     camera: () => 'Quintal',
-    canais: () => ({ jarvis: true, alexa: false, push: true, whatsapp: false }),
+    canais: () => ({ zelo: true, alexa: false, push: true, whatsapp: false }),
     campainhas: [
       {
-        nome: 'jarvis',
+        nome: 'zelo',
         tocar: (frase) => {
-          tocadas.push(`jarvis: ${frase}`)
+          tocadas.push(`zelo: ${frase}`)
           return Promise.resolve()
         },
       },
@@ -390,7 +390,7 @@ test('Quintal: o nome da câmera na frase, e canal desligado não toca', async (
   await caso.naPorta({ motivo: 'entrou' })
 
   assert.deepEqual(tocadas, [
-    'jarvis: Senhor, alguém entrou pela porta do quintal.',
+    'zelo: Senhor, alguém entrou pela porta do quintal.',
   ])
   assert.equal(push.recebidos[0]?.titulo, '🔔 Alguém na porta do quintal')
   assert.equal(whatsapp.recebidos.length, 0)

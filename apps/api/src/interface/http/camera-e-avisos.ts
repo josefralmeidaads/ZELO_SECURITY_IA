@@ -30,9 +30,9 @@ import { registrarRotasPublicas } from './rotas/publico.js'
 
 /**
  * A câmera da Entrada e o que acontece quando ela vê alguém: o push na hora,
- * a voz do Jarvis e o WhatsApp com as fotos quando a pessoa entra inteira no
+ * a voz do Zelo e o WhatsApp com as fotos quando a pessoa entra inteira no
  * quadro, a conversa do "você conhece?", o nome de quem já passou, e a
- * campainha — Jarvis, navegadores e Alexa — quando ela chega à porta.
+ * campainha — Zelo, navegadores e Alexa — quando ela chega à porta.
  *
  * Montado aqui, e não no `servidor.ts`, porque são peças que só fazem sentido
  * juntas — e o servidor já tem o suficiente para cuidar.
@@ -55,9 +55,19 @@ export function montarCameraEAvisos(
   registrarRotasDeCameras(servidor, { cameras, aoVivo })
   const canais = (): CanaisLigados => {
     const salvos = preferencias.ler(CANAIS_DA_CAMPAINHA)
-    return salvos === null
-      ? { jarvis: true, alexa: true, push: true, whatsapp: true }
-      : (JSON.parse(salvos) as CanaisLigados)
+    if (salvos === null) {
+      return { zelo: true, alexa: true, push: true, whatsapp: true }
+    }
+    // Salvo antes de o Jarvis virar Zelo (2026-10-01): a chave era `jarvis`.
+    const lidos = JSON.parse(salvos) as Partial<CanaisLigados> & {
+      jarvis?: boolean
+    }
+    return {
+      zelo: lidos.zelo ?? lidos.jarvis ?? true,
+      alexa: lidos.alexa ?? true,
+      push: lidos.push ?? true,
+      whatsapp: lidos.whatsapp ?? true,
+    }
   }
   const link = new LinkPublico(preferencias, ambiente.PUBLICO_URL)
   const push = new AvisoPorPush(preferencias, (id) => link.url(id))
@@ -78,7 +88,7 @@ export function montarCameraEAvisos(
     {
       // A campainha e a frase nas caixas do PC e em todo navegador com o
       // painel aberto — o pipeline manda o mesmo áudio aos dois.
-      nome: 'jarvis',
+      nome: 'zelo',
       tocar: (frase: string) => {
         if (
           painel.mandarAoPipeline({
@@ -96,7 +106,7 @@ export function montarCameraEAvisos(
   ]
   const relogio = new RelogioDoSistema()
 
-  // O resultado do "as câmeras estão com erro" sai pela voz do Jarvis.
+  // O resultado do "as câmeras estão com erro" sai pela voz do Zelo.
   aoVivo.definirAnunciador((texto) => {
     painel.mandarAoPipeline({ tipo: 'falar', texto })
   })
@@ -295,6 +305,7 @@ export function montarCameraEAvisos(
   // servidor fechado (o `tsx watch`, os testes) não encerra o processo.
   servidor.addHook('onClose', (_instancia, pronto) => {
     alexa.parar()
+    aoVivo.encerrar()
     pronto()
   })
 }

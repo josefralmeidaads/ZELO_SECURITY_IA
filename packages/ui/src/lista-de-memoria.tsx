@@ -1,4 +1,4 @@
-import type { FatoPessoal } from '@iron/contracts'
+import type { FatoPessoal } from '@zelo/contracts'
 
 import { cn } from './cn.js'
 

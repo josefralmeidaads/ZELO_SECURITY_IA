@@ -450,7 +450,7 @@ export class ProcessarEnunciado {
       /*
        * Com a confirmação dispensada, o pedido reconhecido desliga na hora.
        *
-       * Pedido do Jose em 2026-08-12: "ao dizer hey jarvis desligue o
+       * Pedido do Jose em 2026-08-12: "ao dizer ei zelo desligue o
        * computador é para desligar imediatamente". Cai a trava 2 de D28.
        *
        * **A trava 3 fica, e vira a que protege sozinha.** Sem a confirmação, a
@@ -624,7 +624,7 @@ export class ProcessarEnunciado {
       }
 
       this.#ditando.set(sessaoId, alvo)
-      // O pipeline passa a capturar direto, sem "ei jarvis" a cada frase —
+      // O pipeline passa a capturar direto, sem "ei zelo" a cada frase —
       // que é o que separa ditar de repetir a palavra de ativação vinte vezes.
       this.deps.escuta?.ditando(true)
       const texto = `Pode falar, senhor. Escrevendo no ${alvo.nome}.`

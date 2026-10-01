@@ -40,7 +40,7 @@ export interface Fotografia {
 
 /** Os lugares em que a campainha toca, ligáveis no painel de avisos. */
 export interface CanaisLigados {
-  readonly jarvis: boolean
+  readonly zelo: boolean
   readonly alexa: boolean
   readonly push: boolean
   readonly whatsapp: boolean
@@ -73,10 +73,10 @@ const PRAZO_DA_FOTO_MS = 4_000
  * 1. **Detectou** — o push sai na hora, sem foto. A detecção não espera nada.
  * 2. **Fotografou** — a ponte só tira a foto com a pessoa inteira no quadro
  *    (pedido do Jose: o ciclista das 14:34 saiu cortado ao meio na borda).
- *    Aqui o Jarvis fala, reconhece, e manda as fotos pelo WhatsApp. Conhecida:
+ *    Aqui o Zelo fala, reconhece, e manda as fotos pelo WhatsApp. Conhecida:
  *    fala o nome e não pergunta nada. Desconhecida: pergunta se o dono conhece.
  * 3. **Chegou à porta** — passou da calçada para a grade da varanda: a
- *    campainha toca no Jarvis (PC e navegadores) e na Alexa, com o nome de
+ *    campainha toca no Zelo (PC e navegadores) e na Alexa, com o nome de
  *    quem é, e o push e o WhatsApp levam a foto.
  * 4. **Saiu** — voz, push e WhatsApp com o tempo que ficou.
  *
@@ -104,7 +104,7 @@ export class AvisarPassagemNaCamera {
       /** O WhatsApp: com as fotos, e é onde a conversa do nome acontece. */
       readonly comFoto: readonly CanalDeAviso[]
       readonly voz: AnunciadorDeVoz
-      /** O Jarvis e a Alexa, quando alguém chega à porta. */
+      /** O Zelo e a Alexa, quando alguém chega à porta. */
       readonly campainhas?: readonly Campainha[]
       /** O nome da câmera ativa — "Entrada", "Quintal". */
       readonly camera?: () => string

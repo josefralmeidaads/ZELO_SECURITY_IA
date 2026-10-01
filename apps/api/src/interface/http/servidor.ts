@@ -2,8 +2,8 @@ import websocket from '@fastify/websocket'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { ZodError } from 'zod'
 
-import type { Saude } from '@iron/contracts'
-import { ErroDeDominio } from '@iron/domain-core'
+import type { Saude } from '@zelo/contracts'
+import { ErroDeDominio } from '@zelo/domain-core'
 
 import type { CamerasAoVivo } from '../../infrastructure/camera/cameras-ao-vivo.js'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'

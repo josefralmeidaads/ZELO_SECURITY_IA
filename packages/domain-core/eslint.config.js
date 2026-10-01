@@ -1,3 +1,3 @@
-import base from '@iron/config/eslint/base'
+import base from '@zelo/config/eslint/base'
 
 export default base

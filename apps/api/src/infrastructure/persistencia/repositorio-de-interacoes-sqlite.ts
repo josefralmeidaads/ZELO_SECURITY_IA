@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-import type { Interacao as InteracaoDTO } from '@iron/contracts'
+import type { Interacao as InteracaoDTO } from '@zelo/contracts'
 
 import type { Interacao } from '../../domain/entities/interacao.js'
 import type { RepositorioDeInteracoes } from '../../domain/ports/repositorio-de-interacoes.js'

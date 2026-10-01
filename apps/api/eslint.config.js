@@ -1,4 +1,4 @@
-import base from '@iron/config/eslint/base'
+import base from '@zelo/config/eslint/base'
 
 /**
  * D2 (docs/decisoes.md): "O domínio registra as etapas. A infraestrutura

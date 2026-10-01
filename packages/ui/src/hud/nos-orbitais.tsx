@@ -13,7 +13,7 @@ export interface NoOrbital {
  * Os pontos que orbitam o Core e abrem as camadas.
  *
  * Em círculo, e não numa barra ao lado: a hierarquia deste painel é radial
- * (`docs/briefing-ui-jarvis.md` §2), e uma barra de botões recriaria o layout
+ * (`docs/briefing-ui-zelo.md` §2), e uma barra de botões recriaria o layout
  * de colunas que este redesenho veio desfazer.
  *
  * Cada nó é um `<button>` de verdade, com rótulo textual e atalho anunciado —

@@ -98,7 +98,7 @@ export interface PainelPedido {
 export type DirecaoDaCamera = 'CIMA' | 'BAIXO' | 'ESQUERDA' | 'DIREITA'
 
 /**
- * "Ei Jarvis, as câmeras estão com erro" — reiniciar todas e dizer como
+ * "Ei Zelo, as câmeras estão com erro" — reiniciar todas e dizer como
  * ficaram. Pedido do Jose em 2026-10-01, com o painel preso em "não abriu".
  */
 export interface CamerasReparadas {

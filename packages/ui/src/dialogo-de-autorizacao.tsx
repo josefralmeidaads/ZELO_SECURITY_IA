@@ -1,4 +1,4 @@
-import type { PedidoDeAutorizacao } from '@iron/contracts'
+import type { PedidoDeAutorizacao } from '@zelo/contracts'
 import { useEffect, useRef } from 'react'
 
 import { cn } from './cn.js'
@@ -52,7 +52,7 @@ export function DialogoDeAutorizacao({
       {/* Deliberadamente sem partícula, brilho ou cantoneira animada, ao
           contrário do resto do painel: aqui se decide dado pessoal saindo da
           máquina, e efeito nenhum deve competir com essa leitura. Ver
-          docs/briefing-ui-jarvis.md §8. */}
+          docs/briefing-ui-zelo.md §8. */}
       <div className="max-w-xl flex max-h-full w-full flex-col gap-3 overflow-auto border border-border-strong bg-surface p-5">
         <div className="flex items-center gap-2">
           <h2 id="titulo-autorizacao" className="font-semibold text-lg">

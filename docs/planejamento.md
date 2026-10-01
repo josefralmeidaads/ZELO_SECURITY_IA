@@ -1,6 +1,6 @@
-# IRON_MAN_IA — Planejamento
+# ZELO_SECURITY_IA — Planejamento
 
-Agente pessoal de voz, local, com personalidade estilo Jarvis. Conhece o usuário e controla os dispositivos da casa.
+Agente pessoal de voz, local, com personalidade de mordomo britânico. Conhece o usuário e controla os dispositivos da casa.
 
 Este documento guarda o **porquê** das decisões. As regras operacionais ficam nos `CLAUDE.md` de cada pasta.
 
@@ -54,7 +54,7 @@ O padrão inverso — voz privada como default, trocando na hora de gravar — f
 
 ## 3. Voz: personalidade vs. timbre
 
-A sensação de "Jarvis" vem majoritariamente da **personalidade**, não do timbre:
+A sensação de "Zelo" vem majoritariamente da **personalidade**, não do timbre:
 
 - tratamento formal e constante ("senhor")
 - respostas curtas, sem preâmbulo
@@ -127,7 +127,7 @@ Reordenado — decisões em `docs/decisoes.md`. A prioridade passou a ser **ver 
 | ---- | ----------------------------------------------------------------------- | ---------- |
 | 0    | Scaffold, CI, lint, teste de arquitetura, bind local, tokens de design  | —          |
 | 1    | **Ouvido** — wake word `hey_jarvis` → faster-whisper → texto no console | 0          |
-| 2    | **Cérebro** — Ollama + persona Jarvis, texto→texto, streaming           | 1          |
+| 2    | **Cérebro** — Ollama + persona Zelo, texto→texto, streaming             | 1          |
 | 3    | **Voz** — Piper, streaming LLM→TTS. _O agente conversa._                | 2          |
 | 4    | **Domínio** — `Interacao`, intenções, controlador de dispositivo falso  | 3          |
 | 5    | **Painel** — timeline, escuta, badge de voz, diagnóstico                | 4          |

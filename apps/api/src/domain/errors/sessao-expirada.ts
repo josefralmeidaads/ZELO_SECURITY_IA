@@ -1,4 +1,4 @@
-import { ErroDeDominio } from '@iron/domain-core'
+import { ErroDeDominio } from '@zelo/domain-core'
 
 /**
  * Invariante 2 da `Sessao` (apps/api/CLAUDE.md): sessão expira por inatividade

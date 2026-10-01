@@ -167,7 +167,7 @@ test('pergunta de hora é resolvida pelo domínio, nunca pelo LLM', () => {
   for (const pedido of [
     'que horas são',
     'que horas são?',
-    'jarvis, qual o horário de agora?',
+    'zelo, qual o horário de agora?',
     'me diga as horas',
   ]) {
     assert.equal(resolver(pedido).tipo, 'hora', pedido)

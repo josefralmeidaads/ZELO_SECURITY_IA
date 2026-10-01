@@ -1,8 +1,8 @@
 {
-  "name": "iron-man-ia",
+  "name": "zelo-security-ia",
   "version": "0.0.0",
   "private": true,
-  "description": "Agente pessoal de voz local com personalidade estilo Jarvis",
+  "description": "Agente pessoal de voz local com personalidade de mordomo britânico",
   "packageManager": "pnpm@9.0.0",
   "engines": {
     "node": ">=22.13.0"

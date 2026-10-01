@@ -18,7 +18,7 @@ Vazio até a fase 1. O que entra aqui, na ordem:
 
 **A voz é escolhida por variável de ambiente** (`VOZ_ADAPTER`), nunca por edição de código. `publica` é o padrão. Isso é o que impede a voz privada de vazar numa gravação por distração.
 
-**Britânico aqui é jeito, não sotaque.** O agente responde em português com `pt_BR-faber-medium`. A personalidade Jarvis — tratamento formal, respostas curtas, ironia seca — vive no prompt do LLM, não no timbre. `planejamento.md` §3 já defendia isso: a sensação vem da personalidade.
+**Britânico aqui é jeito, não sotaque.** O agente responde em português com `pt_BR-faber-medium`. A personalidade Zelo — tratamento formal, respostas curtas, ironia seca — vive no prompt do LLM, não no timbre. `planejamento.md` §3 já defendia isso: a sensação vem da personalidade.
 
 ## Latência
 

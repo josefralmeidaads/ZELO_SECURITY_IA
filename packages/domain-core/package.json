@@ -1,5 +1,5 @@
 {
-  "name": "@iron/domain-core",
+  "name": "@zelo/domain-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@iron/config": "workspace:*",
+    "@zelo/config": "workspace:*",
     "eslint": "^10.8.0",
     "typescript": "~6.0.3"
   }

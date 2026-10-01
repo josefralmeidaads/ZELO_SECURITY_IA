@@ -1,5 +1,5 @@
 {
-  "name": "@iron/config",
+  "name": "@zelo/config",
   "version": "0.0.0",
   "private": true,
   "description": "tsconfig, eslint e tokens de design compartilhados",

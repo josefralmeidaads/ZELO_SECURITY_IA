@@ -119,10 +119,10 @@ Lista original:
 
 10. **Desenhar a zona da porta no painel** — clicar os cantos sobre o vídeo ao
     vivo, por câmera, sem editar `.env`.
-11. **Escolher onde a campainha toca** — Jarvis (PC e navegadores), Alexa,
+11. **Escolher onde a campainha toca** — Zelo (PC e navegadores), Alexa,
     push, WhatsApp, cada um ligável.
 12. **Google Assistant / Nest** — adaptador de `Campainha` pelo Google Cast
-    (local, e toca o áudio do Jarvis, não uma voz do Google).
+    (local, e toca o áudio do Zelo, não uma voz do Google).
 
 **Achado de 2026-10-01:** o PTZ pelo ONVIF da Yoosee é de fachada — aceita o
 comando e não move (medido por foto: 0 px em quatro variantes). Nas Yoosee o
@@ -131,7 +131,7 @@ PTZ continua pela DLL; o ONVIF fica para câmeras que o tenham de verdade.
 **A rede manda mais que o código.** A câmera só é alcançável pelo RTSP na mesma
 rede do PC. Hoje ela está no hotspot do PC, e por isso o app Yoosee no celular
 perdeu o acesso. Fora do hotspot (no segundo roteador, `192.168.101.x`), o
-Jarvis volta para a DLL e o RTSP não alcança. A solução de verdade é **uma rede
+Zelo volta para a DLL e o RTSP não alcança. A solução de verdade é **uma rede
 só**: o segundo roteador em modo _access point_ (ponte), ou a câmera no Wi-Fi
 do roteador principal.
 
@@ -139,7 +139,7 @@ do roteador principal.
 
 ## Nome do projeto para distribuir
 
-"Jarvis" é personagem da Marvel (Disney) — marca registrada. Para distribuir,
+"Zelo" é personagem da Marvel (Disney) — marca registrada. Para distribuir,
 o projeto precisa de outro nome **e de outra palavra de ativação**: o modelo
 `hey_jarvis` do openWakeWord é pré-treinado, e um nome novo exige treinar um
 modelo próprio (o openWakeWord treina com fala sintética).

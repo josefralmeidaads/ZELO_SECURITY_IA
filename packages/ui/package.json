@@ -1,5 +1,5 @@
 {
-  "name": "@iron/ui",
+  "name": "@zelo/ui",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,12 +13,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@iron/contracts": "workspace:*",
+    "@zelo/contracts": "workspace:*",
     "clsx": "^2.1.1",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
-    "@iron/config": "workspace:*",
+    "@zelo/config": "workspace:*",
     "@types/react": "^19.2.18",
     "eslint": "^10.8.0",
     "react": "^19.2.8",

@@ -1,4 +1,4 @@
-"""O que sai da ponte da câmera, e quando o Jarvis avisa que viu alguém.
+"""O que sai da ponte da câmera, e quando o Zelo avisa que viu alguém.
 
 Sem dependência pesada de propósito: nada aqui importa PyAV, torch ou a DLL,
 para poder ser testado em qualquer máquina.
@@ -204,7 +204,7 @@ class Saida:
 class VigiaDePessoa:
     """Decide quando avisar — uma chegada e uma saída por passagem.
 
-    Avisar a cada quadro com gente seria o Jarvis repetindo a frase sem parar
+    Avisar a cada quadro com gente seria o Zelo repetindo a frase sem parar
     enquanto alguém atravessa o quintal; avisar por track id seria repetir a
     cada vez que o rastreador perde e reencontra a mesma pessoa atrás de uma
     árvore. O que o dono quer saber é **que alguém apareceu**, e depois

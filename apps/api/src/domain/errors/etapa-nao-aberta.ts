@@ -1,4 +1,4 @@
-import { ErroDeDominio } from '@iron/domain-core'
+import { ErroDeDominio } from '@zelo/domain-core'
 
 /**
  * Fechar etapa que não estava aberta significa que o orquestrador perdeu o

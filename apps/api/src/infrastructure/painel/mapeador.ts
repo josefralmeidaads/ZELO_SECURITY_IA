@@ -2,7 +2,7 @@ import type {
   ComandoExecutado,
   EtapaMedida,
   Interacao as InteracaoDTO,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 
 import type { Interacao } from '../../domain/entities/interacao.js'
 import { alvoDaEtapa } from '../../domain/value-objects/orcamento-de-latencia.js'

@@ -185,7 +185,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   async enviar(aviso: AvisoDaCamera): Promise<void> {
-    const texto = `*Jarvis · Câmera da Entrada*\n${aviso.titulo}\n${aviso.texto}`
+    const texto = `*Zelo · Câmera da Entrada*\n${aviso.titulo}\n${aviso.texto}`
     const fotos = aviso.fotos
     if (fotos === undefined) {
       await this.#mandar(texto)
@@ -205,7 +205,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   /**
-   * O chatbot do Jarvis, depois dos avisos da chegada.
+   * O chatbot do Zelo, depois dos avisos da chegada.
    *
    * Desconhecida: "Você conhece essa pessoa? SIM ou NÃO". SIM → "Qual é o
    * nome?" → aprende. NÃO → segue como desconhecida. Dá para pular o SIM e
@@ -225,8 +225,8 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   ): Promise<void> {
     const texto =
       sugestao === undefined
-        ? `*Jarvis*\nVocê conhece essa pessoa (passagem das ${hora})? Responda *SIM* ou *NÃO*.`
-        : `*Jarvis*\nParece ser *${sugestao}* (passagem das ${hora}). É essa pessoa? Responda *SIM* ou *NÃO*.`
+        ? `*Zelo*\nVocê conhece essa pessoa (passagem das ${hora})? Responda *SIM* ou *NÃO*.`
+        : `*Zelo*\nParece ser *${sugestao}* (passagem das ${hora}). É essa pessoa? Responda *SIM* ou *NÃO*.`
     const id = await this.#mandar(texto)
     if (id !== undefined) this.#perguntas.set(id, passagemId)
     this.#conversas.delete(passagemId)
@@ -245,7 +245,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
 
   /** A confirmação do nome, na mesma conversa. */
   async responder(texto: string): Promise<void> {
-    await this.#mandar(`*Jarvis*\n${texto}`)
+    await this.#mandar(`*Zelo*\n${texto}`)
   }
 
   /** Devolve o id da mensagem — quando a lib o devolve (mídia não devolve). */
@@ -272,7 +272,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
             ),
             { caption: texto },
           )
-    // O que o próprio Jarvis mandou não pode voltar como resposta do dono: na
+    // O que o próprio Zelo mandou não pode voltar como resposta do dono: na
     // conversa "mensagens para mim", as duas coisas chegam como `fromMe`.
     //
     // `enviada` pode vir vazia: com o WhatsApp Web de setembro de 2026 a lib
@@ -307,7 +307,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
    *
    * Três condições, cada uma fecha um erro: há conversa aberta (senão uma
    * anotação qualquer para si mesmo viraria nome), é a conversa do número
-   * configurado (ou a "mensagens para mim"), e não foi o Jarvis que mandou.
+   * configurado (ou a "mensagens para mim"), e não foi o Zelo que mandou.
    */
   async #talvezResposta(mensagem: MensagemDaLib): Promise<void> {
     this.#esquecerVencidas()
@@ -335,7 +335,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
       } else if (resposta === 'nao') {
         conversa.estado = 'nome'
         await this.#mandar(
-          '*Jarvis*\nEntão quem é? Responda o nome, ou *NÃO* para deixar como desconhecida.',
+          '*Zelo*\nEntão quem é? Responda o nome, ou *NÃO* para deixar como desconhecida.',
         )
       } else if (typeof nome === 'string') {
         this.#concluir(passagemId, nome)
@@ -346,7 +346,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     if (conversa.estado === 'conhece' && resposta === 'sim') {
       conversa.estado = 'nome'
       await this.#mandar(
-        `*Jarvis*\nQual é o nome da pessoa da passagem das ${conversa.hora}?`,
+        `*Zelo*\nQual é o nome da pessoa da passagem das ${conversa.hora}?`,
       )
       return
     }

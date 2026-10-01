@@ -1,4 +1,4 @@
-import type { CapacidadeDaRotina, NovaRotina, Rotina } from '@iron/contracts'
+import type { CapacidadeDaRotina, NovaRotina, Rotina } from '@zelo/contracts'
 import { useState } from 'react'
 
 /**

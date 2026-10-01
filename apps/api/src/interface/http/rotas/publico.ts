@@ -167,7 +167,7 @@ ${respondida}
   <label id="campo-nome" hidden>Nome
     <input id="nome" maxlength="40" autocomplete="off" placeholder="ex.: José">
   </label>
-  <button type="submit">Ensinar ao Jarvis</button>
+  <button type="submit">Ensinar ao Zelo</button>
   <p id="resposta" class="destaque"></p>
 </form>
 <script>
@@ -195,7 +195,7 @@ document.getElementById('quem').onsubmit = async (ev) => {
   if (corpo.conhece) corpo.nome = nome
   const r = await fetch(base + '/nome' + t, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) })
   const e = await r.json().catch(() => ({}))
-  saida.textContent = e.mensagem || 'Não consegui falar com o Jarvis.'
+  saida.textContent = e.mensagem || 'Não consegui falar com o Zelo.'
 }
 </script>`,
   )
@@ -206,7 +206,7 @@ function pagina(titulo: string, corpo: string): string {
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>${escapar(titulo)} — Jarvis</title>
+<title>${escapar(titulo)} — Zelo</title>
 <style>
 :root { color-scheme: dark; --fundo:#0b0507; --texto:#f5f0e8; --fraco:#a8a29e; --acento:#ffc300; --azul:#2563eb; --borda:#3a2a2a }
 * { box-sizing: border-box }

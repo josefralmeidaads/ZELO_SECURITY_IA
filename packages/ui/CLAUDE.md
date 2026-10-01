@@ -1,6 +1,6 @@
 # packages/ui — CLAUDE.md
 
-Design system do IRON_MAN_IA. Tailwind CSS + shadcn/ui.
+Design system do ZELO_SECURITY_IA. Tailwind CSS + shadcn/ui.
 
 Regras globais: `CLAUDE.md` da raiz. Direção visual por tela e referências: `docs/ui-referencia.md`.
 
@@ -23,7 +23,7 @@ Painel de agente doméstico é interface de **monitoramento**, não de leitura l
 - Cor comunica **estado** (ligado/desligado, online/offline, erro), não decoração
 - Animação só onde carrega significado (fala sendo transcrita, comando executando)
 
-Acento âmbar/dourado sobre superfícies escuras dá a identidade Iron Man sem virar tema temático que prejudique legibilidade. **Contraste vem antes de estética.**
+Acento âmbar/dourado sobre superfícies escuras dá a identidade de HUD sem virar tema temático que prejudique legibilidade. **Contraste vem antes de estética.**
 
 ---
 

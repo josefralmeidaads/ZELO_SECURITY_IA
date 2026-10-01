@@ -13,7 +13,7 @@ test('"mova a câmera para a direita" gira, nas quatro direções', () => {
     tipo: 'girar_camera',
     direcao: 'DIREITA',
   })
-  assert.deepEqual(resolver('Ei Jarvis, mova a câmera para a esquerda'), {
+  assert.deepEqual(resolver('Ei Zelo, mova a câmera para a esquerda'), {
     tipo: 'girar_camera',
     direcao: 'ESQUERDA',
   })
@@ -28,7 +28,7 @@ test('"mova a câmera para a direita" gira, nas quatro direções', () => {
 })
 
 test('frase curta dispensa o nome da câmera; o verbo de subir já diz a direção', () => {
-  assert.deepEqual(resolver('Jarvis, mova para a direita'), {
+  assert.deepEqual(resolver('Zelo, mova para a direita'), {
     tipo: 'girar_camera',
     direcao: 'DIREITA',
   })
@@ -57,7 +57,7 @@ test('abrir e fechar a câmera continuam sendo a camada', () => {
 })
 
 test('"siga a pessoa detectada" liga, "pare de seguir" desliga', () => {
-  assert.deepEqual(resolver('Jarvis, siga a pessoa detectada.'), {
+  assert.deepEqual(resolver('Zelo, siga a pessoa detectada.'), {
     tipo: 'seguir_pessoa',
     ligar: true,
   })
@@ -85,7 +85,7 @@ test('a câmera pelo nome: abrir, trocar e o nome sozinho', () => {
     painel: 'camera',
     camera: 'quintal',
   })
-  assert.deepEqual(resolver('Jarvis, troque para a câmera da entrada'), {
+  assert.deepEqual(resolver('Zelo, troque para a câmera da entrada'), {
     tipo: 'abrir_painel',
     painel: 'camera',
     camera: 'entrada',
@@ -120,7 +120,7 @@ test('sem nome abre a principal; comentário sobre a câmera não abre nada', ()
 
 test('"as câmeras estão com erro" e "reinicie as câmeras" pedem o reparo', () => {
   for (const frase of [
-    'Ei Jarvis, as câmeras estão com erro',
+    'Ei Zelo, as câmeras estão com erro',
     'a câmera não abre',
     'reinicie as câmeras',
     'corrija a câmera do quintal',

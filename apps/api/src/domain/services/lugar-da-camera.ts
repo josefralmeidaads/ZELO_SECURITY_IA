@@ -49,7 +49,7 @@ export interface SituacaoDaCamera {
   readonly mensagem?: string
 }
 
-/** O que o Jarvis diz depois de reiniciar as câmeras. */
+/** O que o Zelo diz depois de reiniciar as câmeras. */
 export function resumoDoReparo(situacoes: readonly SituacaoDaCamera[]): string {
   if (situacoes.length === 0) {
     return 'Senhor, não há câmera salva para reiniciar. Cadastre uma no Config. Câmera.'
@@ -61,7 +61,7 @@ export function resumoDoReparo(situacoes: readonly SituacaoDaCamera[]): string {
       : `Pronto, senhor. As câmeras ${juntar(vivas.map((c) => c.nome))} estão ao vivo de novo.`
   }
   if (situacoes.every((camera) => camera.fase === 'sem_resposta')) {
-    return 'Senhor, a ponte das câmeras não respondeu. Ela pode ter caído: reinicie o Jarvis no computador.'
+    return 'Senhor, a ponte das câmeras não respondeu. Ela pode ter caído: reinicie o Zelo no computador.'
   }
   const partes = situacoes.map((camera) =>
     camera.fase === 'ao_vivo'

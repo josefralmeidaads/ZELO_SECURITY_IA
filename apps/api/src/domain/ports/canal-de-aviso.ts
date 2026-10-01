@@ -40,7 +40,7 @@ export interface CanalDeAviso {
 }
 
 /**
- * Quem toca a campainha da casa quando alguém chega à porta: o Jarvis (as
+ * Quem toca a campainha da casa quando alguém chega à porta: o Zelo (as
  * caixas do PC e todo navegador com o painel aberto) e a Alexa.
  *
  * Cada uma toca o próprio som de campainha e diz a frase com a própria voz.
@@ -50,7 +50,7 @@ export interface Campainha {
   tocar(frase: string): Promise<void>
 }
 
-/** A voz do Jarvis, para uma frase que não foi resposta a ninguém. */
+/** A voz do Zelo, para uma frase que não foi resposta a ninguém. */
 export interface AnunciadorDeVoz {
   dizer(texto: string): void
 }

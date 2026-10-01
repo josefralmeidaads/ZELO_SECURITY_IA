@@ -346,7 +346,7 @@ class Cerebro:
         except self._httpx.HTTPError as erro:
             raise CerebroIndisponivel(
                 f"Não consegui falar com o orquestrador em {endereco}.\n"
-                "Suba a API com:  pnpm --filter @iron/api dev"
+                "Suba a API com:  pnpm --filter @zelo/api dev"
             ) from erro
 
 

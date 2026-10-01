@@ -2,7 +2,7 @@ import {
   EventoDeNotificacaoSchema,
   type EventoDeNotificacao,
   type PedidoDeNotificacao,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -65,8 +65,8 @@ export function Notificacoes(): React.JSX.Element {
         <h3 className="rotulo-hud text-accent">pessoas conhecidas</h3>
         <p className="text-xs text-muted-foreground">
           Quem você nomeou — respondendo no WhatsApp ou na tela da foto. Ao
-          passar de novo, o Jarvis diz o nome. A assinatura do rosto fica só
-          nesta máquina; esquecer apaga de verdade.
+          passar de novo, o Zelo diz o nome. A assinatura do rosto fica só nesta
+          máquina; esquecer apaga de verdade.
         </p>
         {estado.conhecidos.length === 0 ? (
           <p className="text-xs text-muted-foreground">ninguém ainda.</p>
@@ -241,8 +241,8 @@ function Push({
       ) : iphone && !instalado ? (
         <p className="text-xs text-state-warn">
           No iPhone o push só funciona com o painel instalado: toque em
-          Compartilhar → Adicionar à Tela de Início, abra o Jarvis por lá e
-          ative aqui.
+          Compartilhar → Adicionar à Tela de Início, abra o Zelo por lá e ative
+          aqui.
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
@@ -461,7 +461,7 @@ const CANAIS: readonly {
   chave: keyof Estado['campainha']
   rotulo: string
 }[] = [
-  { chave: 'jarvis', rotulo: 'Jarvis — caixas do PC e navegadores abertos' },
+  { chave: 'zelo', rotulo: 'Zelo — caixas do PC e navegadores abertos' },
   { chave: 'alexa', rotulo: 'Alexa — som de campainha e a frase nos Echos' },
   { chave: 'push', rotulo: 'Push no celular' },
   { chave: 'whatsapp', rotulo: 'WhatsApp, com a foto e o "você conhece?"' },

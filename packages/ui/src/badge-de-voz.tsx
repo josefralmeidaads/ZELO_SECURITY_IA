@@ -1,4 +1,4 @@
-import type { VozAtiva } from '@iron/contracts'
+import type { VozAtiva } from '@zelo/contracts'
 
 import { cn } from './cn.js'
 

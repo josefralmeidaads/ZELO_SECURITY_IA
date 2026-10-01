@@ -20,7 +20,7 @@ test('abre o que está na lista', () => {
   for (const pedido of [
     'abra o bloco de notas',
     'abre a calculadora',
-    'jarvis, abra o bloco de notas por favor',
+    'zelo, abra o bloco de notas por favor',
   ]) {
     const intencao = resolver(pedido)
     assert.equal(intencao.tipo, 'abrir_programa', pedido)
@@ -116,7 +116,7 @@ test('descartar ganha de fechar quando os dois aparecem', () => {
 })
 
 test('o nome sozinho não abre — abrir exige verbo', () => {
-  // Diferente do painel, onde "jarvis, histórico" abre: lá o custo de errar é
+  // Diferente do painel, onde "zelo, histórico" abre: lá o custo de errar é
   // uma camada aparecendo na tela; aqui é um processo nascendo. O wake word
   // tem falso positivo medido, e o STT confunde palavras.
   assert.equal(resolver('bloco de notas').tipo, 'conversa')

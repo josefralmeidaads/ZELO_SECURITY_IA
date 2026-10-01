@@ -1,13 +1,13 @@
 """Fase 3 — o agente conversa.
 
-    "hey jarvis" -> captura -> VAD -> faster-whisper -> orquestrador (Ollama)
+    "ei zelo" -> captura -> VAD -> faster-whisper -> orquestrador (Ollama)
                  -> frase a frase -> Piper -> alto-falante
 
 O laço inteiro, com o orçamento de latência de D6 medido a cada volta. A
 síntese começa na primeira frase pronta, não no fim da resposta: é o que faz
 os 300ms da primeira amostra de áudio caberem.
 
-Precisa da API no ar:  pnpm --filter @iron/api dev
+Precisa da API no ar:  pnpm --filter @zelo/api dev
 
     python -m voice.principal
     python -m voice.principal --so-ouvir          # comportamento da fase 1
@@ -62,6 +62,7 @@ from .config import (
     Config,
     PerfilDeVozInvalido,
     carregar,
+    frase_de_ativacao,
 )
 from .metricas import CINZA, FIM, VERMELHO, Cronometro
 from .stt import ModeloDeSttIndisponivel, Transcritor, duracao_segundos
@@ -74,7 +75,7 @@ NEGRITO = "\033[1m"
 # O que ele diz ao ser chamado.
 #
 # Substituiu o bipe a pedido do usuário. Custa mais que 90ms de tom — mas o
-# retorno sonoro é o que impede a pessoa de repetir "hey jarvis" achando que
+# retorno sonoro é o que impede a pessoa de repetir "ei zelo" achando que
 # não pegou, e uma frase comunica isso melhor que um som abstrato.
 SAUDACAO = "No que posso ajudar, senhor?"
 
@@ -182,7 +183,7 @@ def travar_instancia() -> bool:
 
 
 def _banner(config: Config) -> None:
-    print(f"\n{NEGRITO}IRON_MAN_IA — fase 3 (o agente conversa){FIM}")
+    print(f"\n{NEGRITO}ZELO_SECURITY_IA — fase 3 (o agente conversa){FIM}")
     print(f"{CINZA}  wake      {FIM}{config.wake_modelo} (limiar {config.wake_limiar})")
     verificador = config.wake_verificador or "desligado"
     print(f"{CINZA}  locutor   {FIM}{verificador}")
@@ -220,7 +221,7 @@ def escutar(config: Config, dispositivo: int | None) -> int:
     fim_da_fala = DetectorDeFim()
     ativacoes = 0
 
-    print(f'\n{AMBAR}Diga "hey jarvis". Ctrl+C encerra.{FIM}\n')
+    print(f'\n{AMBAR}Diga "{frase_de_ativacao(config.wake_modelo)}". Ctrl+C encerra.{FIM}\n')
 
     try:
         with Microfone(dispositivo) as microfone:
@@ -525,7 +526,7 @@ def _falar(falante: Falante, sintetizador, texto: str) -> None:  # noqa: ANN001
     VAD não pega fala ou a transcrição volta vazia, não há resposta do modelo
     para sintetizar — e o usuário fica sem saber se ele travou, não ouviu, ou
     está pensando. No teste com voz humana isso apareceu como "ouço o bipe mas
-    não ouço o Jarvis": não havia defeito de áudio, havia nada a dizer.
+    não ouço o Zelo": não havia defeito de áudio, havia nada a dizer.
 
     O texto é fixo e curto de propósito: mandar "não entendi" para um modelo de
     8B custa meio segundo e às vezes volta diferente.
@@ -585,7 +586,7 @@ def _responder(
     ouviu_token = False
     enfileirou_audio = False
 
-    print(f"{AMBAR}  jarvis> {FIM}", end="", flush=True)
+    print(f"{AMBAR}  zelo> {FIM}", end="", flush=True)
 
     def enfileirar(frase: str) -> None:
         """Toca o primeiro pedaço sem esperar a frase inteira sintetizar.
@@ -864,7 +865,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     cerebro.reportar(tipo="pronto", voz=sintetizador.identificador)
 
     print(f"{CINZA}orquestrador em {config.api_url}{FIM}")
-    print(f'\n{AMBAR}Diga "hey jarvis". Ctrl+C encerra.{FIM}\n')
+    print(f'\n{AMBAR}Diga "{frase_de_ativacao(config.wake_modelo)}". Ctrl+C encerra.{FIM}\n')
 
     # Sintetizada uma vez, no boot: a saudação é sempre a mesma frase, e pagar
     # 200ms de Piper a cada ativação seria latência gratuita bem no momento em
@@ -880,7 +881,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
     # O ditado está ligado?
     #
-    # Enquanto estiver, este pipeline captura **sem esperar "ei jarvis"**:
+    # Enquanto estiver, este pipeline captura **sem esperar "ei zelo"**:
     # ditar exigindo a palavra de ativação antes de cada frase é mais lento que
     # escrever à mão, e foi a primeira coisa que o uso mostrou. Quem sabe que
     # ligou é a API, que resolve a intenção; quem tem o microfone é este
@@ -915,7 +916,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # Cada satélite tem o **próprio detector**, e não uma instância
     # compartilhada: o openWakeWord guarda estado entre quadros, e intercalar o
     # áudio da cozinha com o do quarto na mesma instância misturaria as duas
-    # salas — o "ei" de uma e o "jarvis" da outra virariam uma ativação que
+    # salas — o "ei" de uma e o "zelo" da outra virariam uma ativação que
     # ninguém fez. Nasce sob demanda porque carregar os três modelos custa
     # cerca de um segundo, e nem todo aparelho aberto usa a escuta contínua.
     satelites: dict[str, dict[str, object]] = {}
@@ -1002,7 +1003,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     def _escutar_continuo(
         origem: str, estado: dict[str, object], bloco: np.ndarray
     ) -> None:
-        """O "ei jarvis" dito no satélite, medido pelo detector daqui.
+        """O "ei zelo" dito no satélite, medido pelo detector daqui.
 
         É o mesmo modelo, com o mesmo `WAKE_LIMIAR` calibrado nesta voz (0,33,
         ver `voice/CLAUDE.md`). Rodar um detector dentro do navegador
@@ -1018,7 +1019,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             if not estado["capturando"]:
                 if ditando["ligado"]:
                     # Ditando pelo satélite: quem abre é a voz, como no laço
-                    # local. Sem isto, ditar do celular exigiria "ei jarvis"
+                    # local. Sem isto, ditar do celular exigiria "ei zelo"
                     # antes de cada frase.
                     energia = float(
                         np.sqrt(np.mean(quadro.astype(np.float32) ** 2))
@@ -1047,7 +1048,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
                 # A saudação sai no satélite que chamou, como sai na máquina.
                 #
-                # Sem retorno sonoro a pessoa repete "ei jarvis" achando que
+                # Sem retorno sonoro a pessoa repete "ei zelo" achando que
                 # não pegou — foi o que motivou trocar o bipe por uma frase.
                 # Aqui vale ainda mais: no celular não há nem o LED do
                 # microfone da máquina para olhar.
@@ -1131,7 +1132,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             if estado["continuo"] and not _garantir_detector(estado):
                 return
 
-            modo = "ei jarvis" if estado["continuo"] else "botão"
+            modo = "ei zelo" if estado["continuo"] else "botão"
             print(f"{CINZA}{_rotulo(estado)} escutando ({modo}){FIM}")
             return
 
@@ -1154,7 +1155,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             # O modo vinha só do `ouvir.abrir`, e vivia só deste lado: bastava
             # o socket cair e voltar para os dois discordarem, sem nada que os
             # reconciliasse — o navegador mandando áudio contínuo e o pipeline
-            # achando que era o botão. O "ei jarvis" morria até alguém
+            # achando que era o botão. O "ei zelo" morria até alguém
             # recarregar a página, e só o botão continuava funcionando, porque
             # o botão é justamente o modo em que o pipeline tinha ficado preso.
             continuo = bool(ordem.get("continuo", estado["continuo"]))
@@ -1249,7 +1250,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                         sessao_id = desfecho.sessao_id
                     # Nada de `descartar_acumulado` aqui: a resposta saiu no
                     # celular, e o microfone da máquina não ouviu eco nenhum.
-                    # Jogar fora o acumulado engoliria um "hey jarvis" dito
+                    # Jogar fora o acumulado engoliria um "ei zelo" dito
                     # nesta sala enquanto o telefone respondia.
                     continue
 
@@ -1282,7 +1283,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
 
                 # A saudação primeiro, antes de qualquer I/O: é a única coisa
                 # aqui que o usuário percebe, e é ela que evita ele repetir
-                # "hey jarvis" achando que não pegou.
+                # "ei zelo" achando que não pegou.
                 if ativacao is not None:
                     falante.enfileirar(saudacao)
                     print(
@@ -1302,7 +1303,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 # com a saída numa caixa Bluetooth, a própria fala do agente
                 # volta pelo mic. Sem isto o VAD dispara na voz dele, a captura
                 # fecha antes de o usuário falar, e o Whisper transcreve o
-                # Jarvis cumprimentando a si mesmo.
+                # Zelo cumprimentando a si mesmo.
                 falante.aguardar_silencio()
                 microfone.descartar_acumulado()
 
@@ -1320,7 +1321,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                         confianca=round(float(ativacao.confianca), 3),
                     )
 
-                # Eco não deve custar um "hey jarvis" novo: se o que voltou foi
+                # Eco não deve custar um "ei zelo" novo: se o que voltou foi
                 # a própria fala do agente, ele descarta e **continua ouvindo**
                 # a mesma ativação. O teto de tentativas existe para o caso de
                 # a caixa estar tão alta que todo silêncio vire eco — aí para,

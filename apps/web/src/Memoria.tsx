@@ -1,5 +1,5 @@
-import type { FatoPessoal } from '@iron/contracts'
-import { ListaDeMemoria } from '@iron/ui'
+import type { FatoPessoal } from '@zelo/contracts'
+import { ListaDeMemoria } from '@zelo/ui'
 import { useState } from 'react'
 
 /**

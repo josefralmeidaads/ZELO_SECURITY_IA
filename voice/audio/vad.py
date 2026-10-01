@@ -78,7 +78,7 @@ class DetectorDeFim:
     def recortar(self, quadros: list[np.ndarray], preroll: int = 2) -> np.ndarray:
         """Descarta o silêncio das pontas, guardando uma folga.
 
-        Sem isso o Whisper recebe o intervalo entre "hey jarvis" e a frase,
+        Sem isso o Whisper recebe o intervalo entre "ei zelo" e a frase,
         mais os 800ms de silêncio que encerraram a captura. Áudio mais curto
         transcreve mais rápido e com confiança melhor — silêncio longo empurra
         o modelo para alucinar pontuação e repetição.

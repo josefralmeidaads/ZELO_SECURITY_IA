@@ -527,9 +527,19 @@ const LIMITE_DE_GIRO_SEM_CAMERA = 4
 
 /**
  * O chamado não conta como palavra do pedido: o Whisper às vezes transcreve o
- * "Jarvis" junto, e "Jarvis, mova para a direita" é tão curto quanto sem ele.
+ * "Zelo" junto, e "Zelo, mova para a direita" é tão curto quanto sem ele.
  */
-const CHAMADOS: ReadonlySet<string> = new Set(['ei', 'hey', 'jarvis', 'javis'])
+// "Zelo" e o que o Whisper faz dele ("selo", "zélo" sem acento); "jarvis" fica
+// enquanto o modelo de ativação for o `hey_jarvis`.
+const CHAMADOS: ReadonlySet<string> = new Set([
+  'ei',
+  'hey',
+  'zelo',
+  'selo',
+  'zelu',
+  'jarvis',
+  'javis',
+])
 
 const VERBOS_DE_SEGUIR: readonly string[] = [
   'siga',
@@ -1363,7 +1373,7 @@ export class ResolvedorDeIntencao {
 
     // **O nome sozinho também abre**, desde que o enunciado seja curto.
     //
-    // Falar "jarvis, histórico" é o jeito natural de pedir, e exigir o verbo
+    // Falar "zelo, histórico" é o jeito natural de pedir, e exigir o verbo
     // era fricção que ninguém pediu. Mas aceitar o nome em qualquer frase
     // faria "o histórico está grande hoje" abrir a camada no meio de uma
     // conversa — o agente agindo por conta própria, que é o defeito que este

@@ -139,7 +139,7 @@ test('a persona vai como system, e os turnos viram user e assistant', async () =
   const sistema = mensagens[0]
   assert.ok(sistema, 'a chamada saiu sem mensagem de sistema')
   assert.equal(sistema.role, 'system')
-  assert.match(sistema.content, /JARVIS/)
+  assert.match(sistema.content, /ZELO/)
 
   // A conversa em si vem depois de todas as mensagens de sistema.
   const conversa = mensagens.filter((m) => m.role !== 'system')

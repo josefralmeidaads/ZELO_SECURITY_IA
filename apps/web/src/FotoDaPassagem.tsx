@@ -2,7 +2,7 @@ import {
   EventoDeNotificacaoSchema,
   type EventoDeNotificacao,
   type PedidoDeNotificacao,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket, enderecoHttp } from './api.js'
@@ -18,7 +18,7 @@ type Passagem = Extract<EventoDeNotificacao, { tipo: 'passagem' }>
  * novo pelo socket).
  *
  * "Você conhece esta pessoa?" faz o mesmo que o SIM/NÃO do WhatsApp — um
- * caminho só, `nomear` na API. Com nome, o Jarvis aprende: pelo rosto, para
+ * caminho só, `nomear` na API. Com nome, o Zelo aprende: pelo rosto, para
  * sempre; pela roupa, por algumas horas.
  */
 export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
@@ -179,7 +179,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
             type="submit"
             className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent"
           >
-            ensinar ao Jarvis
+            ensinar ao Zelo
           </button>
         </form>
       )}

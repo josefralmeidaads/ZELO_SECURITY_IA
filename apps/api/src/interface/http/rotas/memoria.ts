@@ -7,7 +7,7 @@ import {
   type Compartilhamento as CompartilhamentoDTO,
   type FatoPessoal as FatoPessoalDTO,
   type Rotina as RotinaDTO,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 
 import type {
   EsquecerFatoPessoal,

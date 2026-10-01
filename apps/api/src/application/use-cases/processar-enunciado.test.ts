@@ -523,7 +523,7 @@ test('falar da interface sem verbo continua conversa', async () => {
 })
 
 test('o nome sozinho abre: "histórico" é pedido, não conversa', async () => {
-  // Falar "jarvis, histórico" é o jeito natural de pedir. Exigir o verbo era
+  // Falar "zelo, histórico" é o jeito natural de pedir. Exigir o verbo era
   // fricção que ninguém pediu.
   const desfecho = await processar('histórico')
 

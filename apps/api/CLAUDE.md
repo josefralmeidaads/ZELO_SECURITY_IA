@@ -173,7 +173,7 @@ interface AutorizadorDeCompartilhamento {
 
 ---
 
-## Personalidade Jarvis
+## Personalidade Zelo
 
 A personalidade vive em **prompt e configuração**, nunca espalhada em código. Um único módulo em `infrastructure/llm/persona/` concentra:
 

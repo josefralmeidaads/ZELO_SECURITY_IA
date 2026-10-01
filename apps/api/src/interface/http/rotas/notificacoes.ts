@@ -5,7 +5,7 @@ import {
   type CanaisDaCampainha,
   type EventoDeNotificacao,
   type PedidoDeNotificacao,
-} from '@iron/contracts'
+} from '@zelo/contracts'
 
 import type {
   CanalDeAviso,
@@ -212,7 +212,7 @@ export function registrarRotasDeNotificacoes(
             tipo: 'resultado',
             ok: true,
             mensagem: camera.vigiando
-              ? 'Campainha tocada: Jarvis, navegadores, Alexa, push e WhatsApp.'
+              ? 'Campainha tocada: Zelo, navegadores, Alexa, push e WhatsApp.'
               : 'Campainha tocada. Atenção: com a vigilância desligada, a câmera só toca a campainha com o painel dela aberto.',
           } satisfies EventoDeNotificacao),
         )
@@ -303,7 +303,7 @@ async function testar(
     canais.map((canal) =>
       canal.enviar({
         tipo: 'chegada',
-        titulo: 'Teste do Jarvis',
+        titulo: 'Teste do Zelo',
         texto:
           fotos === undefined
             ? 'Se isto chegou, o aviso da câmera da entrada vai chegar também. (Sem foto: nenhuma passagem guardada ainda.)'

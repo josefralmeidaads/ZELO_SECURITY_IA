@@ -1,4 +1,4 @@
 {
-  "extends": "@iron/config/tsconfig/node.json",
+  "extends": "@zelo/config/tsconfig/node.json",
   "include": ["src/**/*.ts"]
 }

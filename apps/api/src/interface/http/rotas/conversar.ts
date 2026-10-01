@@ -2,7 +2,7 @@ import { Readable } from 'node:stream'
 
 import type { FastifyInstance } from 'fastify'
 
-import { PedidoDeConversaSchema, type EventoDeConversa } from '@iron/contracts'
+import { PedidoDeConversaSchema, type EventoDeConversa } from '@zelo/contracts'
 
 import type { Conversar } from '../../../application/use-cases/conversar.js'
 import type { PrepararContexto } from '../../../application/use-cases/preparar-contexto.js'

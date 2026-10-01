@@ -43,10 +43,10 @@ importers:
       '@fastify/websocket':
         specifier: ^11.3.0
         version: 11.3.0
-      '@iron/contracts':
+      '@zelo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@iron/domain-core':
+      '@zelo/domain-core':
         specifier: workspace:*
         version: link:../../packages/domain-core
       alexa-remote2:
@@ -65,15 +65,15 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@iron/config':
-        specifier: workspace:*
-        version: link:../../packages/config
       '@types/node':
         specifier: ^22.13.0
         version: 22.20.1
       '@types/web-push':
         specifier: ^3.6.4
         version: 3.6.4
+      '@zelo/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       eslint:
         specifier: ^10.8.0
         version: 10.8.0(jiti@2.7.0)
@@ -86,10 +86,10 @@ importers:
 
   apps/web:
     dependencies:
-      '@iron/contracts':
+      '@zelo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@iron/ui':
+      '@zelo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       qrcode.react:
@@ -105,9 +105,6 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@iron/config':
-        specifier: workspace:*
-        version: link:../../packages/config
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(vite@8.2.1(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.9))
@@ -120,6 +117,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.0.5
         version: 6.0.5(vite@8.2.1(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.9))
+      '@zelo/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       eslint:
         specifier: ^10.8.0
         version: 10.8.0(jiti@2.7.0)
@@ -164,7 +164,7 @@ importers:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@iron/config':
+      '@zelo/config':
         specifier: workspace:*
         version: link:../config
       eslint:
@@ -176,7 +176,7 @@ importers:
 
   packages/domain-core:
     devDependencies:
-      '@iron/config':
+      '@zelo/config':
         specifier: workspace:*
         version: link:../config
       eslint:
@@ -188,7 +188,7 @@ importers:
 
   packages/ui:
     dependencies:
-      '@iron/contracts':
+      '@zelo/contracts':
         specifier: workspace:*
         version: link:../contracts
       clsx:
@@ -198,12 +198,12 @@ importers:
         specifier: ^3.6.0
         version: 3.6.0
     devDependencies:
-      '@iron/config':
-        specifier: workspace:*
-        version: link:../config
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      '@zelo/config':
+        specifier: workspace:*
+        version: link:../config
       eslint:
         specifier: ^10.8.0
         version: 10.8.0(jiti@2.7.0)

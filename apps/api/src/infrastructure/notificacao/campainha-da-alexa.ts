@@ -112,7 +112,7 @@ export function urlDeLogin(mensagem: string): string | undefined {
  * **Não há API oficial para isso.** É a `alexa-remote2` — a mesma do ioBroker
  * e do Node-RED —, que fala com a Alexa como o app do celular fala: rotina de
  * dois passos (som, fala) mandada a cada Echo. A voz é a da Alexa, e não a do
- * Jarvis: o Echo só toca áudio próprio por skill publicada.
+ * Zelo: o Echo só toca áudio próprio por skill publicada.
  *
  * **O login é por proxy, uma vez.** Sem sessão salva, a lib sobe um proxy da
  * página da Amazon em `127.0.0.1:<porta>`; o dono entra nele com a conta da

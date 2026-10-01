@@ -1,6 +1,6 @@
 # Briefing de UI/UX — como a interface reage quando ele fala
 
-Continuação de `docs/briefing-ui-jarvis.md`, que resolveu **onde as coisas
+Continuação de `docs/briefing-ui-zelo.md`, que resolveu **onde as coisas
 ficam**. Este resolve **o que acontece durante uma volta** — do wake word até a
 resposta terminar.
 

@@ -2,7 +2,7 @@
 
 Terceiro briefing, derivado de dois vídeos novos em `UI/UX/`:
 
-- **JARVIS controlando o celular** — o que o Core deveria ser.
+- **ZELO controlando o celular** — o que o Core deveria ser.
 - **Genos (Gravyx)** — o que deveria existir ao redor dele.
 
 Corrige duas coisas que os briefings anteriores erraram, e uma que eu entreguei

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { EventoDeConversaSchema, type EventoDeConversa } from '@iron/contracts'
+import { EventoDeConversaSchema, type EventoDeConversa } from '@zelo/contracts'
 
 import { Conversar } from '../../../application/use-cases/conversar.js'
 import { ProcessarEnunciado } from '../../../application/use-cases/processar-enunciado.js'

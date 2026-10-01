@@ -30,7 +30,7 @@ em seguida. O estado de repouso do painel é: cabeçalho, Core, e mais nada.
 ```
 repouso                          consultando
 ┌──────────────────────────┐     ┌──────────────────────────┐
-│ IRON_MAN_IA      ao vivo │     │ IRON_MAN_IA      ao vivo │
+│ ZELO_SECURITY_IA      ao vivo │     │ ZELO_SECURITY_IA      ao vivo │
 │                          │     │ ░░░░░░░░░░░░░░░░░░░░░░░░ │
 │         ⟨ CORE ⟩         │ ──► │ ░░┌────────────────┐░░░░ │
 │                          │     │ ░░│ LINHA DO TEMPO │░░░░ │

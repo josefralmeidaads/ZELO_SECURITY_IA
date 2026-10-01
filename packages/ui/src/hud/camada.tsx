@@ -8,7 +8,7 @@ import { Teleporte } from './teleporte.js'
  *
  * O painel em repouso é cabeçalho + Core e mais nada; linha do tempo,
  * diagnóstico, áudio, frases e memória vivem aqui, abertos sob demanda
- * (`docs/briefing-ui-jarvis.md` §2).
+ * (`docs/briefing-ui-zelo.md` §2).
  *
  * **O Core não some atrás dela.** O véu escurece e desfoca, mas deixa passar —
  * esconder o Core enquanto se lê o histórico tiraria justamente a resposta a

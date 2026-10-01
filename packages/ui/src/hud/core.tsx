@@ -133,7 +133,7 @@ const ANEIS = [
  * O Core — esfera de partículas com raios e anéis inclinados.
  *
  * Direção visual: `docs/briefing-ui-instrumentos.md` §2, tirada do vídeo do
- * JARVIS controlando o celular.
+ * ZELO controlando o celular.
  *
  * **Por que canvas e não SVG.** A versão anterior desenhava circunferências
  * concêntricas no mesmo plano, e o resultado lia como mostrador, não como

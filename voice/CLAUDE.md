@@ -50,7 +50,7 @@ O projeto usa **duas vozes**, escolhidas por variável de ambiente (`VOICE_PROFI
 - `publica` — voz TTS genérica: Piper `pt_BR-faber-medium`. **Padrão.**
 - `privada` — voz clonada, uso doméstico exclusivo
 
-**O agente responde em português.** "Britânico" aqui é jeito, não sotaque: em português não existe timbre britânico, e forçar um rende sotaque estrangeiro ruim. A sensação de Jarvis — tratamento formal, concisão, ironia seca — vem do prompt da persona em `apps/api`. Ver §Personalidade vs. voz.
+**O agente responde em português.** "Britânico" aqui é jeito, não sotaque: em português não existe timbre britânico, e forçar um rende sotaque estrangeiro ruim. A sensação de Zelo — tratamento formal, concisão, ironia seca — vem do prompt da persona em `apps/api`. Ver §Personalidade vs. voz.
 
 ### Inegociáveis
 
@@ -101,7 +101,7 @@ Pipeline de preparação, dado que o áudio já está em mãos:
 
 ## Personalidade vs. voz
 
-São coisas separadas, e a maior parte da sensação de "Jarvis" vem da **personalidade**, não do timbre: tratamento formal, concisão, ironia leve, relatórios proativos.
+São coisas separadas, e a maior parte da sensação de "Zelo" vem da **personalidade**, não do timbre: tratamento formal, concisão, ironia leve, relatórios proativos.
 
 Isso vive no prompt da persona em `apps/api`, não aqui. A camada de voz só sintetiza o texto que recebe.
 

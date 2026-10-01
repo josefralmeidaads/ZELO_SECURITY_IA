@@ -11,7 +11,7 @@ import {
   FUSO_DA_CASA,
   horaPorExtenso,
 } from '../../../domain/services/hora-por-extenso.js'
-import { PERSONA_JARVIS } from '../persona/jarvis.js'
+import { PERSONA_ZELO } from '../persona/zelo.js'
 import { OllamaIndisponivel, OllamaRecusou } from './erros.js'
 
 /**
@@ -141,7 +141,7 @@ export class ConversadorOllama implements Conversador {
       stream: true,
       keep_alive: MANTER_CARREGADO,
       messages: [
-        { role: 'system', content: PERSONA_JARVIS },
+        { role: 'system', content: PERSONA_ZELO },
         {
           role: 'system',
           content: `Agora é ${agoraPorExtenso(this.opcoes.relogio)}. Use esta data e hora quando o senhor perguntar, repetindo por extenso como está escrito aqui — nunca em formato de relógio. Não estime.`,

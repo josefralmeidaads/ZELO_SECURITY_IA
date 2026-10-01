@@ -1,4 +1,4 @@
-import type { CameraConfigurada, CameraEncontrada } from '@iron/contracts'
+import type { CameraConfigurada, CameraEncontrada } from '@zelo/contracts'
 import { useState } from 'react'
 
 import { Botao } from './Notificacoes.js'
@@ -36,7 +36,7 @@ const VAZIO: Formulario = {
 }
 
 /**
- * "Config. Câmera": quais câmeras o Jarvis conhece e qual ele assiste.
+ * "Config. Câmera": quais câmeras o Zelo conhece e qual ele assiste.
  *
  * Três caminhos para uma câmera entrar: a **busca** na rede (RTSP, ONVIF e
  * Yoosee pelo MAC), o **RTSP** à mão, e a **Yoosee pelo ID** do app — que
