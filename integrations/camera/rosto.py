@@ -60,7 +60,7 @@ class Rosto:
     decide com ela (`reconhecer-rosto.ts`). `miniatura` é o rosto alinhado,
     112x112, e `corpo` a pessoa inteira pequena: as fotos que a tela Biometria
     mostra de cada amostra guardada. `marcos` são os cinco pontos do rosto no
-    quadro inteiro, para o CodeFormer (`melhorar`).
+    quadro inteiro, para a IA que melhora o rosto (`melhorar`).
     """
 
     jpeg: bytes
@@ -259,11 +259,11 @@ def semelhanca(a: list[float], b: list[float]) -> float:
 
 # --- o rosto melhorado por IA, só para ver -----------------------------------
 
-MELHORADOR = os.environ.get("CAMERA_ROSTO_MELHORADOR", str(PASTA / "codeformer.onnx"))
+MELHORADOR = os.environ.get("CAMERA_ROSTO_MELHORADOR", str(PASTA / "gfpgan_1.4.onnx"))
 
 # Os cinco pontos do rosto no molde FFHQ de 512 (olho direito, olho esquerdo,
 # nariz, canto direito e esquerdo da boca) — o enquadramento em que o
-# CodeFormer foi treinado.
+# GFPGAN foi treinado.
 MOLDE_FFHQ_512 = (
     np.array(
         [
@@ -278,8 +278,10 @@ MOLDE_FFHQ_512 = (
     * 512
 )
 
-# 0 inventa mais, 1 é mais fiel ao borrão. 0,7: nitidez sem trocar a pessoa.
-FIDELIDADE = 0.7
+# Só rosto que já serve para reconhecer ganha a versão melhorada: de perfil ou
+# com 25 px, a IA não tem o que restaurar e desenha um rosto qualquer — foi o
+# que deformou as fotos de 2026-10-01 (qualidade 0, orelha virando bolha).
+QUALIDADE_PARA_MELHORAR = 0.5
 
 _melhorador: cv2.dnn.Net | None = None
 _melhorador_falhou = False
@@ -287,16 +289,23 @@ _trava_do_melhorador = threading.Lock()
 
 
 def melhorar(bgr: np.ndarray, marcos: tuple[tuple[float, float], ...]) -> bytes | None:
-    """O rosto refeito pelo CodeFormer, 512x512 — **só para o dono ver**.
+    """O rosto refeito pelo GFPGAN 1.4, 512x512 — **só para o dono ver**.
 
-    Pedido do Jose em 2026-10-01. O CodeFormer não amplia o rosto: ele o
+    Pedido do Jose em 2026-10-01. A IA não amplia o rosto: ela o
     **redesenha**, inventando olhos, boca e pele plausíveis a partir de um
-    rosto de 40 px. Por isso esta foto nunca vira assinatura nem biometria —
+    rosto de 30–40 px. Por isso esta foto nunca vira assinatura nem biometria —
     reconhecer pelo que a IA desenhou faria dois rostos borrados diferentes
     saírem parecidos, o contrário do que se quer. O painel e o WhatsApp a
     mostram marcada "melhorada por IA".
 
-    ~2 s na CPU (o OpenCV roda o ONNX sem GPU; a placa já está cheia): quem
+    **GFPGAN, e não o CodeFormer** da primeira versão: comparados lado a lado
+    nos rostos do José de 2026-10-01, o CodeFormer deformava (a faixa de
+    compressão do vídeo na testa virava vinco, a orelha virava bolha) e mudar
+    a fidelidade dele quase não mudava nada; o GFPGAN deu o rosto mais
+    natural, em metade do tempo. Antes dele, a **limpeza**: o vídeo chega com
+    blocos de compressão, e a IA "restaura" o bloco como se fosse pele.
+
+    ~0,8 s na CPU (o OpenCV roda o ONNX sem GPU; a placa já está cheia): quem
     chama roda numa thread à parte. Sem o modelo, `None`.
     """
     global _melhorador, _melhorador_falhou
@@ -305,7 +314,7 @@ def melhorar(bgr: np.ndarray, marcos: tuple[tuple[float, float], ...]) -> bytes 
             try:
                 _melhorador = cv2.dnn.readNet(MELHORADOR)
             except Exception as erro:  # noqa: BLE001 — sem ele, sem foto melhorada
-                print(f"[camera] CodeFormer indisponível ({erro})")
+                print(f"[camera] melhorador de rosto indisponível ({erro})")
                 _melhorador_falhou = True
         if _melhorador is None:
             return None
@@ -318,10 +327,10 @@ def melhorar(bgr: np.ndarray, marcos: tuple[tuple[float, float], ...]) -> bytes 
         rosto = cv2.warpAffine(
             bgr, matriz, (512, 512), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC
         )
+        rosto = cv2.GaussianBlur(cv2.fastNlMeansDenoisingColored(rosto, None, 7, 7, 7, 21), (0, 0), 1.2)
         entrada = rosto[:, :, ::-1].astype(np.float32) / 255.0
         entrada = ((entrada - 0.5) / 0.5).transpose(2, 0, 1)[np.newaxis]
         _melhorador.setInput(np.ascontiguousarray(entrada), "input")
-        _melhorador.setInput(np.array([FIDELIDADE], dtype=np.float64), "weight")
         saida = _melhorador.forward("output")[0]
     imagem = ((np.clip(saida.transpose(1, 2, 0), -1, 1) + 1) / 2 * 255).astype(np.uint8)
     return _jpeg(np.ascontiguousarray(imagem[:, :, ::-1]), 92)

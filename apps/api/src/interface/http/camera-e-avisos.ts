@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 import type { FastifyInstance } from 'fastify'
@@ -146,6 +147,19 @@ export function montarCameraEAvisos(
         cameras.listar().find((camera) => camera.id === id)?.nome ?? 'Entrada',
       canais,
       relogio,
+      // Cada toque, uma linha: quando, quem, e o que cada canal respondeu.
+      aoTocarCampainha: (registro) => {
+        try {
+          appendFileSync(
+            join(dados, 'camera', 'campainha.log'),
+            `${JSON.stringify({ em: new Date().toISOString(), ...registro })}
+`,
+          )
+        } catch {
+          // Sem o arquivo a campainha tocou do mesmo jeito.
+        }
+        servidor.log.info(registro, 'câmera: campainha')
+      },
       rostos,
       passagens,
       perguntar: (passagemId, hora, sugestao) =>
@@ -305,7 +319,7 @@ export function montarCameraEAvisos(
             rosto.trilha,
             reconhecida.nome,
             reconhecida.semelhanca,
-            'rosto',
+            reconhecida.por,
           )
         }
       },
@@ -324,12 +338,29 @@ export function montarCameraEAvisos(
           { camera: nome(), passagem: atual, ...chegada },
           'câmera: na porta',
         )
-        void avisar.naPorta({
-          motivo: chegada.motivo === 'entrou' ? 'entrou' : 'parada',
-          ...(atual === undefined ? {} : { passagemId: atual }),
-          ...(chegada.trilha === undefined ? {} : { trilha: chegada.trilha }),
-          ...(chegada.nome === undefined ? {} : { nome: chegada.nome }),
-        })
+        void avisar
+          .naPorta({
+            motivo: chegada.motivo === 'entrou' ? 'entrou' : 'parada',
+            ...(atual === undefined ? {} : { passagemId: atual }),
+            ...(chegada.trilha === undefined ? {} : { trilha: chegada.trilha }),
+            ...(chegada.nome === undefined ? {} : { nome: chegada.nome }),
+          })
+          .then((quem) => {
+            // A campainha disse um nome que o overlay não mostrava (a trilha
+            // na porta não era a da foto): passa a mostrar.
+            if (
+              quem !== undefined &&
+              chegada.nome === undefined &&
+              chegada.trilha !== undefined
+            ) {
+              ponte.rotular(
+                chegada.trilha,
+                quem.nome,
+                quem.semelhanca,
+                quem.por,
+              )
+            }
+          })
       },
       aoSair: (duracaoS) => {
         servidor.log.info({ camera: nome(), duracaoS }, 'câmera: a pessoa saiu')
@@ -394,21 +425,25 @@ export function montarCameraEAvisos(
     canais,
     // Como se alguém tivesse chegado agora à principal, com a foto da última
     // passagem.
-    testarCampainha: () => {
+    testarCampainha: async () => {
       const ultima = passagens.ultimaComFoto()
       const principal = cameras.ativa().id
       const aviso = avisos.get(principal) ?? novoAviso(principal)
-      return aviso.naPorta(
-        ultima === undefined ? {} : { passagemId: ultima.id },
-      )
+      await aviso.naPorta(ultima === undefined ? {} : { passagemId: ultima.id })
     },
   })
 
   // A vigilância sobrevive a reiniciar a API: desligar foi decisão do dono, e
   // um `tsx watch` salvando arquivo não é o dono.
   if (preferencias.ler(VIGILANCIA) === 'true') aoVivo.vigiar(true)
-  void whatsapp.retomar()
-  alexa.retomar()
+  // Em teste, nunca: o servidor de teste usa a mesma `dados/` e retomaria a
+  // sessão **de verdade** do WhatsApp do dono — um segundo Chrome no perfil
+  // em uso pelo Zelo, que ninguém fechava, e o processo de teste não terminava
+  // (2026-10-01: o `autenticacao.test.ts` preso por 8 minutos).
+  if (ambiente.NODE_ENV !== 'test') {
+    void whatsapp.retomar()
+    alexa.retomar()
+  }
   // A sessão da Alexa arma um timer de renovação de 4 dias: sem soltá-lo, o
   // servidor fechado (o `tsx watch`, os testes) não encerra o processo.
   servidor.addHook('onClose', (_instancia, pronto) => {

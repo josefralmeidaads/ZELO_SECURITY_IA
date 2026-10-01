@@ -294,12 +294,23 @@ def test_porta_toca_quando_a_pessoa_do_video_encosta_na_grade() -> None:
     assert zona is not None
     toques = _percorrer(VigiaDaPorta(zona), TRAJETO_DO_VIDEO, ate=16.0)
 
-    # Uma vez só, e não aos 5s, quando ela saía pela mesma grade. Na hora em
-    # que o pé encosta (11,6s) — antes esperava ela sumir na grade, aos 14,6s.
-    assert len(toques) == 1
-    instante, toque = toques[0]
-    assert toque == NaPorta(trilha=1, motivo="parada")
-    assert 11.0 < instante < 12.0
+    # Duas vezes, uma por pisada: ao sair pela grade (5s) e ao voltar (11,6s),
+    # na hora em que o pé encosta. Antes tocava só na volta, ao sumir na
+    # grade, aos 14,6s.
+    assert [(round(i), t) for i, t in toques] == [
+        (5, NaPorta(trilha=1, motivo="parada")),
+        (12, NaPorta(trilha=1, motivo="parada")),
+    ]
+
+
+def test_porta_nao_toca_de_novo_quando_o_rastreador_troca_o_id() -> None:
+    zona = ler_zona(ZONA_DA_PORTA_PADRAO)
+    assert zona is not None
+    vigia = VigiaDaPorta(zona)
+    toques = [vigia.observar([_de_pe(0.80, trilha=1)], t / 3) for t in range(6)]
+    # A trilha 1 some atrás da grade e a mesma pessoa volta como trilha 2.
+    toques += [vigia.observar([_de_pe(0.80, trilha=2)], 2.3 + t / 3) for t in range(9)]
+    assert [t.trilha for t in toques if t is not None] == [1]
 
 
 def test_porta_toca_para_quem_espera_parado_na_grade() -> None:
@@ -311,14 +322,23 @@ def test_porta_toca_para_quem_espera_parado_na_grade() -> None:
     assert [t.motivo for _, t in toques] == ["parada"]
 
 
-def test_porta_nao_toca_para_quem_sai_de_casa_nem_para_quem_passa() -> None:
+def test_porta_toca_uma_vez_por_pisada_e_nao_para_quem_so_passa() -> None:
     zona = ler_zona(ZONA_DA_PORTA_PADRAO)
     assert zona is not None
-    # Sai pela grade, fica 4s trancando o portão e vai embora pela calçada.
+    # Sai pela grade, fica 4s trancando o portão e vai embora pela calçada:
+    # um toque só (pedido do Jose: "pisou, toca", saindo também).
     saindo = [(t / 3, 0.78) for t in range(12)] + [
         (4 + t / 3, 0.70 - t * 0.02) for t in range(10)
     ]
-    assert _percorrer(VigiaDaPorta(zona), saindo, ate=10.0) == []
+    assert len(_percorrer(VigiaDaPorta(zona), saindo, ate=10.0)) == 1
+
+    # Pisa, sai 2s, pisa de novo: dois toques.
+    pisa_e_volta = (
+        [(t / 3, 0.80) for t in range(4)]
+        + [(1.5 + t / 3, 0.60) for t in range(6)]
+        + [(4 + t / 3, 0.80) for t in range(4)]
+    )
+    assert len(_percorrer(VigiaDaPorta(zona), pisa_e_volta, ate=6.0)) == 2
 
     # Passa pela calçada sem pisar na zona, e some longe dela.
     passando = [(t / 3, 0.40 + t * 0.015) for t in range(15)]

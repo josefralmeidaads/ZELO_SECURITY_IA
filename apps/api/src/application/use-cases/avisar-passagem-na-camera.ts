@@ -77,6 +77,8 @@ export interface Revista {
  * de 2026-10-01 — leva mais que isto.
  */
 const REANUNCIAR_MS = 8_000
+/** Pela roupa, o mesmo nome só volta a ser dito depois de um minuto. */
+const REANUNCIAR_PELA_ROUPA_MS = 60_000
 
 /**
  * Alguém passou pela câmera da Entrada.
@@ -141,6 +143,17 @@ export class AvisarPassagemNaCamera {
         sugestao?: string,
       ) => Promise<void>
       readonly aoFalhar?: (canal: string, erro: unknown) => void
+      /**
+       * Cada toque da campainha, com o que cada canal respondeu (`ok` ou o
+       * erro). Vai para um arquivo: "não tocou na Alexa" se responde lendo,
+       * não adivinhando.
+       */
+      readonly aoTocarCampainha?: (registro: {
+        readonly quem: string
+        readonly motivo: 'entrou' | 'parada'
+        readonly camera: string
+        readonly canais: Readonly<Record<string, string>>
+      }) => void
     },
   ) {}
 
@@ -260,9 +273,11 @@ export class AvisarPassagemNaCamera {
    * pela roupa, ou se o último anúncio passou de `REANUNCIAR_MS`.
    */
   reviu(revista: Revista): Reconhecimento | undefined {
-    const { rosto, qualidade } = revista.assinaturas
+    const { rosto, qualidade, aparencia } = revista.assinaturas
     if (rosto === undefined || !rostoServe({ rosto, qualidade })) {
-      return undefined
+      return aparencia === undefined
+        ? undefined
+        : this.#reviuPelaRoupa(revista.trilha, aparencia)
     }
     const agora = this.deps.relogio.agora().getTime()
     const reconhecida = reconhecer(
@@ -286,6 +301,40 @@ export class AvisarPassagemNaCamera {
       this.#anunciados.set(reconhecida.nome, { em: agora, por: 'rosto' })
       this.deps.voz.dizer(
         `Senhor, pessoa ${reconhecida.nome} identificado na câmera.`,
+      )
+    }
+    return reconhecida
+  }
+
+  /**
+   * Sem rosto, de longe ou de costas: a roupa do dia, que um rosto ou o
+   * cadastro já confirmou hoje. Dá nome ao overlay; fala só se esse nome não
+   * foi dito no último minuto — quem já foi anunciado de perto não precisa ser
+   * anunciado de novo a cada passo.
+   */
+  #reviuPelaRoupa(
+    trilha: number,
+    aparencia: readonly number[],
+  ): Reconhecimento | undefined {
+    const agora = this.deps.relogio.agora().getTime()
+    const reconhecida = reconhecer(
+      { aparencia },
+      this.deps.rostos.listar(),
+      agora,
+    )
+    if (reconhecida === undefined) return undefined
+    if (this.#quem === undefined) {
+      this.#quem = reconhecida
+      this.#trilhaDaFoto = trilha
+    }
+    const anterior = this.#anunciados.get(reconhecida.nome)
+    if (
+      anterior === undefined ||
+      agora - anterior.em >= REANUNCIAR_PELA_ROUPA_MS
+    ) {
+      this.#anunciados.set(reconhecida.nome, { em: agora, por: 'aparencia' })
+      this.deps.voz.dizer(
+        `Senhor, pessoa ${reconhecida.nome} identificado na câmera, pela roupa.`,
       )
     }
     return reconhecida
@@ -357,7 +406,7 @@ export class AvisarPassagemNaCamera {
    * pergunta "você conhece?" volta ao WhatsApp, agora que a pessoa está na
    * porta. Conhecida: o nome, sem pergunta.
    */
-  async naPorta(porta: ChegadaNaPorta): Promise<void> {
+  async naPorta(porta: ChegadaNaPorta): Promise<Reconhecimento | undefined> {
     const quem = this.#quemChegou(porta)
     const hora = horaCurta(this.deps.relogio.agora())
     const nome = quem?.nome
@@ -391,7 +440,7 @@ export class AvisarPassagemNaCamera {
     )
     const ligado = (nomeDoCanal: string): boolean =>
       canais.get(nomeDoCanal) ?? true
-    await Promise.all([
+    const [tocadas, enviados] = await Promise.all([
       this.#tocar(frase, ligado),
       this.#enviar(
         [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
@@ -400,6 +449,12 @@ export class AvisarPassagemNaCamera {
         aviso,
       ),
     ])
+    this.deps.aoTocarCampainha?.({
+      quem: nome ?? 'alguém',
+      motivo,
+      camera,
+      canais: { ...tocadas, ...enviados },
+    })
 
     if (
       nome === undefined &&
@@ -413,6 +468,11 @@ export class AvisarPassagemNaCamera {
         this.deps.aoFalhar?.('pergunta', erro)
       }
     }
+    // Só o que veio desta passagem (com a semelhança): o nome do overlay ele
+    // já mostra.
+    return quem !== undefined && quem.semelhanca !== undefined
+      ? { nome: quem.nome, por: quem.por, semelhanca: quem.semelhanca }
+      : undefined
   }
 
   /**
@@ -427,7 +487,9 @@ export class AvisarPassagemNaCamera {
    */
   #quemChegou(
     porta: ChegadaNaPorta,
-  ): Pick<Reconhecimento, 'nome' | 'por'> | undefined {
+  ):
+    | (Pick<Reconhecimento, 'nome' | 'por'> & { semelhanca?: number })
+    | undefined {
     const mesma =
       this.#quantidade === 1 ||
       (porta.trilha !== undefined && porta.trilha === this.#trilhaDaFoto)
@@ -444,18 +506,18 @@ export class AvisarPassagemNaCamera {
   async #tocar(
     frase: string,
     ligado: (nome: string) => boolean,
-  ): Promise<void> {
+  ): Promise<Record<string, string>> {
     const campainhas = (this.deps.campainhas ?? []).filter((campainha) =>
       ligado(campainha.nome),
     )
     const resultados = await Promise.allSettled(
       campainhas.map((campainha) => campainha.tocar(frase)),
     )
-    resultados.forEach((resultado, indice) => {
-      if (resultado.status === 'rejected') {
-        this.deps.aoFalhar?.(campainhas[indice]?.nome ?? '?', resultado.reason)
-      }
-    })
+    return relatar(
+      campainhas.map((campainha) => campainha.nome),
+      resultados,
+      this.deps.aoFalhar,
+    )
   }
 
   /**
@@ -501,16 +563,38 @@ export class AvisarPassagemNaCamera {
   async #enviar(
     canais: readonly CanalDeAviso[],
     aviso: AvisoDaCamera,
-  ): Promise<void> {
+  ): Promise<Record<string, string>> {
     const resultados = await Promise.allSettled(
       canais.map((canal) => canal.enviar(aviso)),
     )
-    resultados.forEach((resultado, indice) => {
-      if (resultado.status === 'rejected') {
-        this.deps.aoFalhar?.(canais[indice]?.nome ?? '?', resultado.reason)
-      }
-    })
+    return relatar(
+      canais.map((canal) => canal.nome),
+      resultados,
+      this.deps.aoFalhar,
+    )
   }
+}
+
+/** `{ canal: 'ok' | erro }`, e cada falha também a `aoFalhar`. */
+function relatar(
+  nomes: readonly string[],
+  resultados: readonly PromiseSettledResult<unknown>[],
+  aoFalhar: ((canal: string, erro: unknown) => void) | undefined,
+): Record<string, string> {
+  const relatorio: Record<string, string> = {}
+  resultados.forEach((resultado, indice) => {
+    const nome = nomes[indice] ?? '?'
+    if (resultado.status === 'fulfilled') {
+      relatorio[nome] = 'ok'
+      return
+    }
+    aoFalhar?.(nome, resultado.reason)
+    relatorio[nome] =
+      resultado.reason instanceof Error
+        ? resultado.reason.message
+        : String(resultado.reason)
+  })
+  return relatorio
 }
 
 function porcento(valor: number): string {

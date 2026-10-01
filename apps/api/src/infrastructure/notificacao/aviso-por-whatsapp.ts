@@ -205,7 +205,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   /**
-   * O rosto ampliado refeito pelo CodeFormer, ~2s depois das fotos da chegada.
+   * O rosto ampliado refeito pelo GFPGAN, ~1s depois das fotos da chegada.
    *
    * A legenda diz o que é: a IA **desenha** o rosto a partir de um borrão, e
    * a foto bonita não é prova de quem é — a ampliada de antes é.

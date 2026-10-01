@@ -58,7 +58,8 @@ export interface ChegadaNaPortaDaCamera {
 /** O rosto visto de novo no meio da passagem — reconhecer outra vez. */
 export interface RostoNaCamera {
   readonly trilha: number
-  readonly assinatura: readonly number[]
+  /** Sem rosto de frente, só a roupa vem. */
+  readonly assinatura?: readonly number[]
   readonly aparencia?: readonly number[]
   readonly qualidade?: number
   readonly miniatura?: Uint8Array
@@ -77,7 +78,7 @@ export interface OuvintesDaCamera {
   aoDetectar(deteccao: DeteccaoNaCamera): void
   aoFotografar(foto: FotoNaCamera): void
   aoReverRosto?(rosto: RostoNaCamera): void
-  /** O rosto ampliado da última foto, refeito pelo CodeFormer — só para ver. */
+  /** O rosto ampliado da última foto, refeito pelo GFPGAN — só para ver. */
   aoMelhorarRosto?(jpeg: Uint8Array): void
   /** O cadastro da Biometria: uma amostra nova da pessoa diante da câmera. */
   aoColetar?(amostra: AmostraDaPonte): void
@@ -518,11 +519,13 @@ export class PonteDaCamera implements ControleDaCamera {
     if (
       evento.tipo === 'pessoa_rosto' &&
       typeof evento.trilha === 'number' &&
-      numeros(evento.assinatura)
+      (numeros(evento.assinatura) || numeros(evento.aparencia))
     ) {
       this.#ouvintes?.aoReverRosto?.({
         trilha: evento.trilha,
-        assinatura: evento.assinatura,
+        ...(numeros(evento.assinatura)
+          ? { assinatura: evento.assinatura }
+          : {}),
         ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
         ...biometria(evento),
       })

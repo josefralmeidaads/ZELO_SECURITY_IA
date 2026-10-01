@@ -251,30 +251,17 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
     }
     const lib = alexa as unknown as SequenciasDaLib
     const resultados = await Promise.allSettled(
-      this.#alvos.map(
-        (echo) =>
-          new Promise<void>((pronto, falhou) => {
-            const prazo = setTimeout(() => {
-              falhou(new Error(`${echo.accountName}: sem resposta da Amazon`))
-            }, PRAZO_POR_ECHO_MS)
-            const rotina = rotinaDaCampainha(
-              lib.buildSequenceNodeStructure(
-                echo.serialNumber,
-                [
-                  { command: 'sound', value: this.#opcoes.som },
-                  { command: 'speak', value: frase },
-                ],
-                'SerialNode',
-              ),
-            )
-            lib.sendSequenceCommand(echo.serialNumber, rotina, (erro) => {
-              clearTimeout(prazo)
-              if (erro)
-                falhou(new Error(`${echo.accountName}: ${erro.message}`))
-              else pronto()
-            })
-          }),
-      ),
+      this.#alvos.map(async (echo) => {
+        try {
+          await this.#tocarNo(lib, echo, frase)
+        } catch {
+          // Uma segunda vez, 1,5 s depois. A Amazon recusa calada rotinas em
+          // sequência (a campainha tocando duas vezes seguidas, 2026-10-01:
+          // o iPhone tocou e o Echo não).
+          await new Promise((esperar) => setTimeout(esperar, 1_500))
+          await this.#tocarNo(lib, echo, frase)
+        }
+      }),
     )
     // Um Echo desligado (a TV) não é falha da campainha: os outros tocaram.
     const falhas = resultados.flatMap((resultado) =>
@@ -283,6 +270,29 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
     if (falhas.length === resultados.length) {
       throw new Error(falhas.map((falha) => falha.message).join(' · '))
     }
+  }
+
+  #tocarNo(lib: SequenciasDaLib, echo: Serial, frase: string): Promise<void> {
+    return new Promise<void>((pronto, falhou) => {
+      const prazo = setTimeout(() => {
+        falhou(new Error(`${echo.accountName}: sem resposta da Amazon`))
+      }, PRAZO_POR_ECHO_MS)
+      const rotina = rotinaDaCampainha(
+        lib.buildSequenceNodeStructure(
+          echo.serialNumber,
+          [
+            { command: 'sound', value: this.#opcoes.som },
+            { command: 'speak', value: frase },
+          ],
+          'SerialNode',
+        ),
+      )
+      lib.sendSequenceCommand(echo.serialNumber, rotina, (erro) => {
+        clearTimeout(prazo)
+        if (erro) falhou(new Error(`${echo.accountName}: ${erro.message}`))
+        else pronto()
+      })
+    })
   }
 
   get #arquivo(): string {

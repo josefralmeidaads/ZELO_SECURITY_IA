@@ -243,6 +243,38 @@ test('reconhecido pelo rosto: a roupa vira a de hoje, e a biometria cresce', asy
   assert.deepEqual(lembrados[0][1].aparencia, ROUPA_DO_JOSE)
 })
 
+test('de longe e de costas: a roupa do dia dá o nome, e fala uma vez só', () => {
+  const { caso, falado } = montar([
+    {
+      nome: NOME,
+      rostos: amostras(ROSTO_DO_JOSE),
+      aparencias: [{ vetor: ROUPA_DO_JOSE, em: AGORA.getTime() - 60_000 }],
+    },
+  ])
+
+  const pelaRoupa = caso.reviu({
+    trilha: 5,
+    assinaturas: { aparencia: ROUPA_DO_JOSE },
+  })
+  assert.equal(pelaRoupa?.por, 'aparencia')
+  assert.deepEqual(falado, [
+    `Senhor, pessoa ${NOME} identificado na câmera, pela roupa.`,
+  ])
+
+  // Outra trilha, a mesma roupa, segundos depois: nome no overlay, sem voz.
+  assert.equal(
+    caso.reviu({ trilha: 6, assinaturas: { aparencia: ROUPA_DO_JOSE } })?.nome,
+    NOME,
+  )
+  assert.equal(falado.length, 1)
+
+  // Roupa de outra pessoa: nada.
+  assert.equal(
+    caso.reviu({ trilha: 7, assinaturas: { aparencia: [0, 0, 1] } }),
+    undefined,
+  )
+})
+
 test('a saída fala o tempo por extenso e escreve em número', async () => {
   const { caso, push, falado } = montar()
 

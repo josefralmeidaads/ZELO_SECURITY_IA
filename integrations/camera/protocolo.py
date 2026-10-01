@@ -512,48 +512,57 @@ class NaPorta:
 
 @dataclass(slots=True)
 class _Rastro:
-    veio_de_fora: bool
     ultima_vista: float
     dentro_desde: float | None = None
     vistas_dentro: int = 0
-    avisado: bool = False
+    # Armada: o próximo pé na zona toca. Desarma ao tocar; rearma depois de
+    # `rearme_s` com os pés fora da zona.
+    armada: bool = True
+    fora_desde: float | None = None
 
 
 class VigiaDaPorta:
-    """Decide quando tocar a campainha — **chegar à porta**, não passar na rua.
+    """Decide quando tocar a campainha: **pisou na zona, toca**.
 
-    A zona é o chão junto à grade da varanda. Quem conta é a trilha que foi
-    vista **fora** dela e depois **encostou** nela (`encosta`, algum pé):
+    Pedido do Jose em 2026-10-01, testando com o próprio pé: "tem que
+    funcionar em cima". A zona é o chão junto à grade da varanda, e qualquer
+    pessoa que **encoste** nela (`encosta`, algum pé, `confirmacao` quadros
+    seguidos) toca — quem chega da rua e quem sai de casa.
 
-    - **na hora** — `confirmacao` quadros seguidos com o pé na zona, e
-      `permanencia_s` zero. Pedido do Jose em 2026-10-01: esperar 3s parado
-      deixava a campainha tocar depois de a pessoa já estar no portão;
-    - ou, se ela passou rápido demais para confirmar, **sumiu dentro** dela
-      (`sumico_s` sem ser vista): passou pela grade e entrou na varanda.
+    A versão anterior tocava uma vez por trilha, só para quem tinha sido visto
+    fora da zona antes, e esperava 60 s entre toques: pisar, sair e pisar de
+    novo não tocava, e sair de casa também não.
 
-    Por que "vista fora antes": quem sai de casa nasce na grade, e a campainha
-    tocando para o próprio dono a cada saída seria ruído.
-
-    Uma trilha toca uma vez só, e entre dois toques há `intervalo_s`: o
-    rastreador troca o id de quem fica meio encoberto pela grade.
+    - **Pisou, sai, pisa de novo**: toca de novo — a trilha rearma depois de
+      `rearme_s` com os pés fora da zona.
+    - **Parado na zona**: um toque só, até sair.
+    - **Passou rápido demais para confirmar** e sumiu dentro dela (atravessou
+      a grade): toca também (`sumico_s`).
+    - **O rastreador trocou o id** de quem ficou meio encoberto pela grade:
+      a trilha que nasce já na zona até `troca_s` depois de outra ter sido
+      vista nela nasce desarmada — é a mesma pessoa, não uma segunda
+      campainha. E entre dois toques quaisquer, `intervalo_s`.
     """
 
     def __init__(
         self,
         zona: tuple[Ponto, ...],
-        permanencia_s: float = 0.0,
         sumico_s: float = 1.0,
-        intervalo_s: float = 60.0,
+        intervalo_s: float = 3.0,
+        rearme_s: float = 1.0,
+        troca_s: float = 2.0,
         confirmacao: int = 2,
     ) -> None:
         self.zona = zona
-        self._permanencia_s = permanencia_s
         self._sumico_s = sumico_s
         self._intervalo_s = intervalo_s
+        self._rearme_s = rearme_s
+        self._troca_s = troca_s
         self._confirmacao = confirmacao
         self._rastros: dict[int, _Rastro] = {}
-        self._visto_fora_em: float | None = None
         self._ultimo_toque: float | None = None
+        # A última vez que alguém foi visto com o pé na zona, e qual trilha.
+        self._na_zona: tuple[float, int] | None = None
 
     def observar(self, pessoas: list[Pessoa], agora: float) -> NaPorta | None:
         toque: NaPorta | None = None
@@ -563,56 +572,49 @@ class VigiaDaPorta:
             if pessoa.id is None:
                 continue
             presentes.add(pessoa.id)
-            na_zona = encosta(pessoa, self.zona)
+            pisa = encosta(pessoa, self.zona)
             rastro = self._rastros.get(pessoa.id)
             if rastro is None:
-                # Trilha nova já na grade: só conta como vinda de fora se outra
-                # acabou de ser vista fora — é o BoT-SORT trocando o id de quem
-                # ficou meio encoberto, não alguém saindo de casa.
-                herdou = (
-                    self._visto_fora_em is not None
-                    and agora - self._visto_fora_em <= 2.0
+                trocou_id = (
+                    pisa
+                    and self._na_zona is not None
+                    and self._na_zona[1] != pessoa.id
+                    and agora - self._na_zona[0] <= self._troca_s
                 )
-                rastro = _Rastro(veio_de_fora=not na_zona or herdou, ultima_vista=agora)
+                rastro = _Rastro(ultima_vista=agora, armada=not trocou_id)
                 self._rastros[pessoa.id] = rastro
             rastro.ultima_vista = agora
 
-            if not na_zona:
-                rastro.veio_de_fora = True
+            if not pisa:
                 rastro.dentro_desde = None
                 rastro.vistas_dentro = 0
-                self._visto_fora_em = agora
+                if rastro.fora_desde is None:
+                    rastro.fora_desde = agora
+                if not rastro.armada and agora - rastro.fora_desde >= self._rearme_s:
+                    rastro.armada = True
                 continue
 
+            rastro.fora_desde = None
+            self._na_zona = (agora, pessoa.id)
             rastro.vistas_dentro += 1
             if rastro.dentro_desde is None:
                 rastro.dentro_desde = agora
-            if (
-                self._pode_tocar(rastro)
-                and agora - rastro.dentro_desde >= self._permanencia_s
-            ):
+            if rastro.armada and rastro.vistas_dentro >= self._confirmacao:
                 toque = toque or self._tocar(pessoa.id, rastro, "parada", agora)
 
         for trilha, rastro in list(self._rastros.items()):
             if trilha in presentes or agora - rastro.ultima_vista < self._sumico_s:
                 continue
-            if rastro.dentro_desde is not None and self._pode_tocar(rastro):
+            if rastro.dentro_desde is not None and rastro.armada:
                 toque = toque or self._tocar(trilha, rastro, "entrou", agora)
             del self._rastros[trilha]
 
         return toque
 
-    def _pode_tocar(self, rastro: _Rastro) -> bool:
-        return (
-            rastro.veio_de_fora
-            and not rastro.avisado
-            and rastro.vistas_dentro >= self._confirmacao
-        )
-
     def _tocar(
         self, trilha: int, rastro: _Rastro, motivo: str, agora: float
     ) -> NaPorta | None:
-        rastro.avisado = True
+        rastro.armada = False
         if (
             self._ultimo_toque is not None
             and agora - self._ultimo_toque < self._intervalo_s

@@ -87,7 +87,9 @@ INTERVALO_DA_ANCORA_S = 0.5
 # Rever o rosto no meio da passagem (`_rever_rostos`): uma olhada por segundo,
 # ~20 ms de CPU, e no máximo três rostos mandados por trilha.
 INTERVALO_DE_REVISTA_S = 1.0
-REVISTAS_POR_TRILHA = 3
+REVISTAS_POR_TRILHA = 10
+# Sem rosto de frente, a roupa: até três olhadas por trilha sem nome nenhum.
+ROUPAS_POR_TRILHA = 3
 
 # O cadastro da tela Biometria (`coletar`): uma olhada a cada 0,35 s na pessoa
 # mais perto. Rosto só a partir de 0,5 de qualidade — o mesmo piso de aprender
@@ -319,6 +321,7 @@ class Transmissao:
         # mandados de cada uma (`_rever_rostos`). Trocados inteiros, como acima.
         self._com_rosto: set[int] = set()
         self._revistas: dict[int, int] = {}
+        self._roupas_revistas: dict[int, int] = {}
         self._ultima_revista = 0.0
         self._coleta: _Coleta | None = None
         # Fotos do navegador (`analisar_foto`): um detector só delas — o da
@@ -702,7 +705,14 @@ class Transmissao:
         assinatura vai à API, que reconhece, fala e devolve o nome.
 
         Até `REVISTAS_POR_TRILHA` rostos por trilha: um desconhecido não vira
-        uma consulta por segundo enquanto estiver em cena.
+        uma consulta por segundo enquanto estiver em cena. Eram 3, e medido em
+        2026-10-01: quando o rosto aparece, o reconhecimento acerta (14 de 14
+        entre José e Bruno); o que faltava era tentar até o rosto aparecer.
+
+        **Sem rosto e sem nome**, vai a roupa (`ROUPAS_POR_TRILHA` vezes): a
+        API compara com a roupa do dia, a que um rosto já confirmou hoje. É o
+        que dá nome a quem passa longe ou de costas depois de ter sido visto
+        de perto uma vez.
         """
         if self._rostos is None or not pessoas:
             return
@@ -725,9 +735,30 @@ class Transmissao:
             print(f"[camera] rever o rosto falhou: {erro}")
             return
         if analise.assinatura is None:
+            roupas = self._roupas_revistas.get(pessoa.id, 0)
+            if (
+                analise.aparencia is None
+                or pessoa.id in self._identidades
+                or roupas >= ROUPAS_POR_TRILHA
+            ):
+                return
+            self._roupas_revistas = {**self._roupas_revistas, pessoa.id: roupas + 1}
+            self._transmitir(
+                protocolo.evento(
+                    {
+                        "tipo": "pessoa_rosto",
+                        "trilha": pessoa.id,
+                        "assinatura": None,
+                        "aparencia": analise.aparencia,
+                    }
+                )
+            )
             return
         self._revistas = {**self._revistas, pessoa.id: self._revistas.get(pessoa.id, 0) + 1}
-        print(f"[camera] rosto visto de novo na trilha {pessoa.id}")
+        print(
+            f"[camera] rosto visto de novo na trilha {pessoa.id}"
+            f" (qualidade {analise.qualidade or 0:.2f})"
+        )
         self._transmitir(
             protocolo.evento(
                 {
@@ -1005,6 +1036,7 @@ class Transmissao:
                     self._nomeada_vista = None
                     self._com_rosto = set()
                     self._revistas = {}
+                    self._roupas_revistas = {}
                     print(f"[camera] a pessoa saiu depois de {mudanca.duracao_s:.0f}s")
                     self._transmitir(
                         protocolo.evento(
@@ -1151,15 +1183,21 @@ class Transmissao:
                 }
             )
         )
-        if analise is not None and analise.marcos is not None:
-            # ~2 s de CPU: fora da thread da detecção, que é a da campainha.
+        from .rosto import QUALIDADE_PARA_MELHORAR
+
+        if (
+            analise is not None
+            and analise.marcos is not None
+            and (analise.qualidade or 0) >= QUALIDADE_PARA_MELHORAR
+        ):
+            # ~1 s de CPU: fora da thread da detecção, que é a da campainha.
             marcos = analise.marcos
             threading.Thread(
                 target=self._melhorar_rosto, args=(bgr, marcos), name="camera-ia", daemon=True
             ).start()
 
     def _melhorar_rosto(self, bgr, marcos) -> None:  # noqa: ANN001
-        """O rosto da foto refeito pelo CodeFormer — só para ver (`rosto.melhorar`)."""
+        """O rosto da foto refeito pelo GFPGAN — só para ver (`rosto.melhorar`)."""
         from .rosto import melhorar
 
         inicio = time.monotonic()

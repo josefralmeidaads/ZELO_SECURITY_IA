@@ -27,7 +27,7 @@ export interface Passagem {
   readonly aparencia: readonly number[] | null
   /** A qualidade do rosto da foto (`qualidade_do_rosto`), se havia rosto. */
   readonly qualidade?: number | null
-  /** O CodeFormer refez o rosto ampliado (`rosto-ia.jpg`) — só para ver. */
+  /** O GFPGAN refez o rosto ampliado (`rosto-ia.jpg`) — só para ver. */
   readonly temRostoIA?: boolean
   /** Quem o reconhecimento achou que era, na hora. */
   readonly reconhecida: Reconhecimento | null
@@ -125,7 +125,7 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     return atualizada
   }
 
-  /** O rosto ampliado refeito pelo CodeFormer — chega ~2s depois da foto. */
+  /** O rosto ampliado refeito pelo GFPGAN — chega ~1s depois da foto. */
   melhorarRosto(id: string, jpeg: Uint8Array): void {
     const passagem = this.ler(id)
     if (passagem === undefined) return
