@@ -19,6 +19,8 @@ import {
 } from '../../domain/services/lugar-da-camera.js'
 import {
   reconhecer,
+  rostoServe,
+  serveParaAprender,
   type Assinaturas,
   type Reconhecimento,
 } from '../../domain/services/reconhecer-rosto.js'
@@ -36,6 +38,9 @@ export interface Fotografia {
   readonly assinaturas: Assinaturas
   /** A trilha do fotografado: é por ela que se sabe se é quem está na porta. */
   readonly trilha?: number
+  /** O rosto alinhado e o corpo, pequenos — as fotos da amostra se aprender. */
+  readonly miniatura?: Uint8Array
+  readonly corpo?: Uint8Array
 }
 
 /** Os lugares em que a campainha toca, ligáveis no painel de avisos. */
@@ -60,6 +65,8 @@ export interface ChegadaNaPorta {
 export interface Revista {
   readonly trilha: number
   readonly assinaturas: Assinaturas
+  readonly miniatura?: Uint8Array
+  readonly corpo?: Uint8Array
 }
 
 /**
@@ -166,6 +173,7 @@ export class AvisarPassagemNaCamera {
     )
     this.#quem = reconhecida
     this.#trilhaDaFoto = foto.trilha
+    this.#aprender(reconhecida, foto)
     if (reconhecida !== undefined) {
       this.#anunciados.set(reconhecida.nome, {
         em: this.deps.relogio.agora().getTime(),
@@ -252,14 +260,18 @@ export class AvisarPassagemNaCamera {
    * pela roupa, ou se o último anúncio passou de `REANUNCIAR_MS`.
    */
   reviu(revista: Revista): Reconhecimento | undefined {
-    if (revista.assinaturas.rosto === undefined) return undefined
+    const { rosto, qualidade } = revista.assinaturas
+    if (rosto === undefined || !rostoServe({ rosto, qualidade })) {
+      return undefined
+    }
     const agora = this.deps.relogio.agora().getTime()
     const reconhecida = reconhecer(
-      { rosto: revista.assinaturas.rosto },
+      { rosto, qualidade },
       this.deps.rostos.listar(),
       agora,
     )
     if (reconhecida?.por !== 'rosto') return undefined
+    this.#aprender(reconhecida, revista)
 
     if (this.#quem === undefined || this.#quem.por === 'aparencia') {
       this.#quem = reconhecida
@@ -277,6 +289,41 @@ export class AvisarPassagemNaCamera {
       )
     }
     return reconhecida
+  }
+
+  /**
+   * O que o reconhecimento ensina à biometria, sem o dono.
+   *
+   * - **Pelo rosto, com folga larga** (`serveParaAprender`): o rosto vira
+   *   amostra nova — é como a biometria cresce com o uso.
+   * - **Pelo rosto, qualquer um que passou nas travas**: a roupa desta foto
+   *   fica como a roupa de hoje dessa pessoa. É o que reconhece **de costas**
+   *   quando ela for embora: a roupa foi confirmada por um rosto.
+   * - **Pela roupa**: nada. A roupa ensinando quem é quem faria de um engano
+   *   uma regra.
+   */
+  #aprender(
+    reconhecida: Reconhecimento | undefined,
+    foto: {
+      readonly assinaturas: Assinaturas
+      readonly miniatura?: Uint8Array
+      readonly corpo?: Uint8Array
+    },
+  ): void {
+    if (reconhecida?.por !== 'rosto') return
+    const { rosto, qualidade, aparencia } = foto.assinaturas
+    const rostoNovo = serveParaAprender(reconhecida, qualidade)
+    if (!rostoNovo && aparencia === undefined) return
+    this.deps.rostos.lembrar(
+      reconhecida.nome,
+      {
+        origem: 'aprendida',
+        ...(rostoNovo ? { rosto, qualidade, miniatura: foto.miniatura } : {}),
+        aparencia,
+        corpo: foto.corpo,
+      },
+      this.deps.relogio.agora().getTime(),
+    )
   }
 
   async saiu(duracaoS: number): Promise<void> {
@@ -424,20 +471,31 @@ export class AvisarPassagemNaCamera {
     }
 
     const assinaturas = this.deps.passagens.assinaturasDe(passagemId)
-    const rosto = assinaturas?.rosto
+    // Rosto pequeno, de lado ou borrado não entra na biometria nem com o nome
+    // do dono: seria uma amostra que bate com qualquer um. A roupa entra.
+    const rosto =
+      assinaturas !== undefined && rostoServe(assinaturas)
+        ? assinaturas.rosto
+        : undefined
     const aparencia = assinaturas?.aparencia
     if (rosto === undefined && aparencia === undefined) {
       return `Anotei ${nome} nesta passagem, senhor, mas a foto não serve para reconhecer da próxima vez.`
     }
     this.deps.rostos.lembrar(
       nome,
-      { rosto, aparencia },
+      {
+        rosto,
+        aparencia,
+        qualidade: assinaturas?.qualidade,
+        origem: 'passagem',
+        ...this.deps.passagens.miniaturasDe(passagemId),
+      },
       this.deps.relogio.agora().getTime(),
     )
     if (rosto !== undefined) {
       return `Anotado, senhor: ${nome}. Quando passar de frente pela câmera, eu digo o nome.`
     }
-    return `Anotado, senhor: ${nome}. Nesta foto o rosto não aparece, então reconheço pela roupa pelas próximas 4 horas. Quando passar de frente, confirmo com o senhor e aprendo o rosto.`
+    return `Anotado, senhor: ${nome}. Nesta foto o rosto não serve — de costas, de lado ou pequeno demais —, então reconheço pela roupa até o fim do dia. Para reconhecer pelo rosto, cadastre ${nome} na tela Biometria.`
   }
 
   async #enviar(

@@ -700,6 +700,26 @@ export const EstadoDaAlexaSchema = z.enum([
   'falhou',
 ])
 
+/** De onde veio uma amostra da biometria. */
+export const OrigemDaAmostraSchema = z.enum([
+  'camera',
+  'navegador',
+  'passagem',
+  'aprendida',
+])
+
+/** Uma amostra guardada: o que a tela Biometria mostra e deixa apagar. */
+export const AmostraDaBiometriaSchema = z.object({
+  id: z.string(),
+  origem: OrigemDaAmostraSchema,
+  /** De 0 a 1; `null` nas de antes da biometria. Só rosto tem. */
+  qualidade: z.number().nullable(),
+  /** ISO; `null` nas de antes da biometria. */
+  em: z.string().nullable(),
+  /** Há foto em `/camera/biometria/<id>`. */
+  temFoto: z.boolean(),
+})
+
 /**
  * Tudo o que a camada de notificações mostra. Empurrado inteiro a cada
  * mudança — é pouco, e mandar o todo evita dois lados discordando do estado.
@@ -733,8 +753,17 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     campainha: CanaisDaCampainhaSchema,
     /** Câmera e YOLO rodando mesmo com o painel fechado. */
     vigilancia: z.boolean(),
-    /** Quem o dono já nomeou, e com quantas fotos do rosto cada um. */
-    conhecidos: z.array(z.object({ nome: z.string(), fotos: z.number() })),
+    /** A biometria: quem o dono já nomeou, e cada amostra guardada. */
+    conhecidos: z.array(
+      z.object({
+        nome: z.string(),
+        /** Quantos rostos — o número que a camada de avisos mostra. */
+        fotos: z.number(),
+        rostos: z.array(AmostraDaBiometriaSchema),
+        /** As roupas do dia — o que reconhece de costas. */
+        roupas: z.array(AmostraDaBiometriaSchema),
+      }),
+    ),
   }),
   /** Uma passagem pela câmera — o que a tela da foto mostra. */
   z.object({
@@ -745,6 +774,8 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     /** A foto sai depois da detecção, quando a pessoa entra inteira no quadro. */
     temFoto: z.boolean(),
     temRecorte: z.boolean(),
+    /** O rosto ampliado refeito pelo CodeFormer — inventa detalhe, só para ver. */
+    temRostoIA: z.boolean().optional(),
     /** O recorte é um rosto de frente (reconhece para sempre). */
     rostoVisivel: z.boolean(),
     /** Dá para nomear e reconhecer depois — pelo rosto ou pela roupa. */
@@ -807,6 +838,8 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   }),
   /** Esquecer alguém de verdade: nome e todas as fotos do rosto. */
   z.object({ tipo: z.literal('rosto.esquecer'), nome: z.string() }),
+  /** Uma amostra só — a foto errada que entrou na biometria de alguém. */
+  z.object({ tipo: z.literal('rosto.esquecerAmostra'), id: z.string() }),
 ])
 
 export type EventoDeNotificacao = z.infer<typeof EventoDeNotificacaoSchema>

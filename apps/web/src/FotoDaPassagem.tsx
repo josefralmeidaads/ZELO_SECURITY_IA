@@ -83,7 +83,9 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
           Pessoa detectada — a foto sai quando ela entrar inteira no quadro…
         </p>
       ) : (
-        <div className="md:grid-cols-[2fr_1fr] grid gap-3">
+        <div
+          className={`grid gap-3 ${passagem?.temRostoIA === true ? 'md:grid-cols-[2fr_1fr_1fr]' : 'md:grid-cols-[2fr_1fr]'}`}
+        >
           <figure className="flex flex-col gap-1">
             <img
               src={foto('')}
@@ -103,6 +105,19 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
                 {passagem?.rostoVisivel === true
                   ? 'rosto ampliado'
                   : 'pessoa ampliada — o rosto não estava de frente'}
+              </figcaption>
+            </figure>
+          )}
+          {passagem?.temRostoIA === true && (
+            <figure className="flex flex-col gap-1">
+              <img
+                src={foto('/rosto-ia')}
+                alt="O rosto ampliado refeito por IA"
+                className="w-full border border-state-warn"
+              />
+              <figcaption className="rotulo-hud text-state-warn">
+                melhorada por IA — os detalhes do rosto são desenhados pelo
+                modelo; confira na foto ampliada antes de dar o nome
               </figcaption>
             </figure>
           )}

@@ -48,7 +48,10 @@ export function montarCameraEAvisos(
   // de gente, e a sessão do WhatsApp é credencial.
   const dados = dirname(resolve(ambiente.BANCO_CAMINHO))
   const passagens = new ArquivoDePassagens(join(dados, 'camera'))
-  const rostos = new RostosConhecidos(preferencias)
+  const rostos = new RostosConhecidos(
+    preferencias,
+    join(dados, 'camera', 'biometria'),
+  )
   // Primeiro de tudo: a fonte tem de estar escolhida antes de a vigilância
   // abrir o primeiro socket com a ponte.
   const cameras = new CamerasSalvas(preferencias)
@@ -213,17 +216,26 @@ export function montarCameraEAvisos(
         const assinaturas = {
           rosto: foto.assinatura,
           aparencia: foto.aparencia,
+          qualidade: foto.qualidade,
+        }
+        const miniaturas = {
+          ...(foto.miniatura === undefined
+            ? {}
+            : { miniatura: foto.miniatura }),
+          ...(foto.corpo === undefined ? {} : { corpo: foto.corpo }),
         }
         passagens.fotografar(id, {
           ...(foto.original === undefined ? {} : { original: foto.original }),
           ...(foto.recorte === undefined ? {} : { recorte: foto.recorte }),
           assinaturas,
+          ...miniaturas,
         })
         servidor.log.info(
           {
             camera: nome(),
             passagem: id,
             rosto: foto.assinatura !== undefined,
+            qualidade: foto.qualidade,
           },
           'câmera: foto tirada',
         )
@@ -233,6 +245,7 @@ export function montarCameraEAvisos(
             ...(foto.original === undefined ? {} : { original: foto.original }),
             ...(foto.recorte === undefined ? {} : { rosto: foto.recorte }),
             assinaturas,
+            ...miniaturas,
             ...(foto.trilha === undefined ? {} : { trilha: foto.trilha }),
           })
           .then((reconhecida) => {
@@ -251,13 +264,22 @@ export function montarCameraEAvisos(
       aoReverRosto: (rosto) => {
         const reconhecida = avisar.reviu({
           trilha: rosto.trilha,
-          assinaturas: { rosto: rosto.assinatura, aparencia: rosto.aparencia },
+          assinaturas: {
+            rosto: rosto.assinatura,
+            aparencia: rosto.aparencia,
+            qualidade: rosto.qualidade,
+          },
+          ...(rosto.miniatura === undefined
+            ? {}
+            : { miniatura: rosto.miniatura }),
+          ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
         })
         servidor.log.info(
           {
             camera: nome(),
             passagem: atual,
             trilha: rosto.trilha,
+            qualidade: rosto.qualidade,
             reconhecida: reconhecida?.nome,
           },
           'câmera: rosto visto de novo',
@@ -269,6 +291,16 @@ export function montarCameraEAvisos(
             reconhecida.semelhanca,
             'rosto',
           )
+        }
+      },
+      aoMelhorarRosto: (jpeg) => {
+        const id = atual
+        if (id === undefined) return
+        passagens.melhorarRosto(id, jpeg)
+        if (canais().whatsapp) {
+          whatsapp.enviarRostoMelhorado(id, jpeg).catch((erro: unknown) => {
+            servidor.log.warn({ erro }, 'câmera: rosto melhorado não foi')
+          })
         }
       },
       aoChegarNaPorta: (chegada) => {
@@ -299,7 +331,7 @@ export function montarCameraEAvisos(
     })
   })
 
-  registrarRotaDaCamera(servidor, aoVivo, passagens)
+  registrarRotaDaCamera(servidor, aoVivo, passagens, rostos)
   registrarRotasPublicas(servidor, { passagens, link, nomear })
   registrarRotasDeNotificacoes(servidor, {
     push,

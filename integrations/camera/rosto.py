@@ -20,6 +20,7 @@ desconhecido continua sendo só presença.
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,11 +54,45 @@ DESVIO = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 @dataclass(frozen=True, slots=True)
 class Rosto:
-    """O recorte ampliado, a assinatura do rosto (se de frente) e a do corpo."""
+    """O recorte ampliado, a assinatura do rosto (se de frente) e a do corpo.
+
+    `qualidade` (0 a 1) diz quanto o rosto serve para afirmar um nome — a API
+    decide com ela (`reconhecer-rosto.ts`). `miniatura` é o rosto alinhado,
+    112x112, e `corpo` a pessoa inteira pequena: as fotos que a tela Biometria
+    mostra de cada amostra guardada. `marcos` são os cinco pontos do rosto no
+    quadro inteiro, para o CodeFormer (`melhorar`).
+    """
 
     jpeg: bytes
     assinatura: list[float] | None
     aparencia: list[float] | None = None
+    qualidade: float | None = None
+    miniatura: bytes | None = None
+    corpo: bytes | None = None
+    marcos: tuple[tuple[float, float], ...] | None = None
+
+
+def qualidade_do_rosto(
+    largura_px: float, altura_do_quadro: int, confianca: float, desvio: float, nitidez: float
+) -> float:
+    """De 0 a 1: a **pior** de quatro medidas — basta uma ruim para o rosto não servir.
+
+    Calibrada nas passagens reais de 2026-10-01 (Entrada, 1080p, câmera no
+    alto): os rostos tinham de 24 a 47 px de largura. O "Apelido (Preta) 41%"
+    que batizou a pessoa errada era um perfil (desvio 0,67) de 31 px; os
+    acertos do José, rostos de frente de 40–44 px.
+
+    - **tamanho**: 28 px (em 1080p) não serve, 48 px serve por inteiro;
+    - **pose**: o nariz longe do meio dos olhos é rosto de lado;
+    - **detecção**: o YuNet abaixo de 0,7 está quase chutando;
+    - **nitidez**: variância do laplaciano no rosto alinhado — borrão de
+      movimento e compressão derrubam.
+    """
+    tamanho = (largura_px * 1080 / max(altura_do_quadro, 1) - 28) / 20
+    pose = 1 - desvio / 0.4
+    deteccao = (confianca - 0.7) / 0.2
+    firmeza = (nitidez - 30) / 90
+    return round(float(min(1.0, max(0.0, min(tamanho, pose, deteccao, firmeza)))), 3)
 
 
 class Rostos:
@@ -127,11 +162,27 @@ class Rostos:
                 _ampliar(bgr, x1 - margem_x, y1 - margem_y, x2 + margem_x, y2 + margem_y),
                 None,
                 aparencia,
+                corpo=self._corpo(bgr, pessoa),
             )
 
         alinhado = self._reconhecedor.alignCrop(regiao, rosto)
         assinatura = self._reconhecedor.feature(alinhado).flatten().astype(np.float32)
         assinatura /= max(float(np.linalg.norm(assinatura)), 1e-6)
+
+        olho_d, olho_e, nariz = rosto[4:6], rosto[6:8], rosto[8:10]
+        entre_olhos = float(np.linalg.norm(olho_e - olho_d))
+        desvio = abs(float(nariz[0]) - float(olho_d[0] + olho_e[0]) / 2) / max(entre_olhos, 1.0)
+        cinza = cv2.cvtColor(alinhado, cv2.COLOR_BGR2GRAY)
+        qualidade = qualidade_do_rosto(
+            float(rosto[2]),
+            altura,
+            float(rosto[-1]),
+            desvio,
+            float(cv2.Laplacian(cinza, cv2.CV_64F).var()),
+        )
+        marcos = tuple(
+            (float(x1 + rosto[4 + 2 * i]), float(y1 + rosto[5 + 2 * i])) for i in range(5)
+        )
 
         fx, fy, fw, fh = (float(v) for v in rosto[:4])
         # 60% de margem: o rosto com cabelo e queixo, não um olho gigante.
@@ -146,6 +197,24 @@ class Rostos:
             ),
             [round(float(v), 5) for v in assinatura],
             aparencia,
+            qualidade,
+            _jpeg(alinhado),
+            self._corpo(bgr, pessoa),
+            marcos,
+        )
+
+    def _corpo(self, bgr: np.ndarray, pessoa: Pessoa) -> bytes | None:
+        """A pessoa inteira, 96 de largura: a miniatura de uma amostra de roupa."""
+        altura, largura = bgr.shape[:2]
+        x1, y1 = max(0, int(pessoa.x * largura)), max(0, int(pessoa.y * altura))
+        x2 = min(largura, int((pessoa.x + pessoa.w) * largura))
+        y2 = min(altura, int((pessoa.y + pessoa.h) * altura))
+        if x2 - x1 < 8 or y2 - y1 < 16:
+            return None
+        recorte = bgr[y1:y2, x1:x2]
+        escala = 96 / recorte.shape[1]
+        return _jpeg(
+            cv2.resize(recorte, (96, max(1, int(recorte.shape[0] * escala))), interpolation=cv2.INTER_AREA)
         )
 
     def _achar(self, regiao: np.ndarray) -> np.ndarray | None:
@@ -157,6 +226,13 @@ class Rostos:
         if rostos is None or len(rostos) == 0:
             return None
         return max(rostos, key=lambda r: float(r[-1]))
+
+
+def _jpeg(imagem: np.ndarray, qualidade: int = 88) -> bytes:
+    ok, jpeg = cv2.imencode(".jpg", imagem, [cv2.IMWRITE_JPEG_QUALITY, qualidade])
+    if not ok:
+        raise RuntimeError("cv2.imencode falhou")
+    return jpeg.tobytes()
 
 
 def _ampliar(bgr: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> bytes:
@@ -179,3 +255,73 @@ def _ampliar(bgr: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> bytes:
 def semelhanca(a: list[float], b: list[float]) -> float:
     """Cosseno entre duas assinaturas já normalizadas."""
     return float(np.dot(np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32)))
+
+
+# --- o rosto melhorado por IA, só para ver -----------------------------------
+
+MELHORADOR = os.environ.get("CAMERA_ROSTO_MELHORADOR", str(PASTA / "codeformer.onnx"))
+
+# Os cinco pontos do rosto no molde FFHQ de 512 (olho direito, olho esquerdo,
+# nariz, canto direito e esquerdo da boca) — o enquadramento em que o
+# CodeFormer foi treinado.
+MOLDE_FFHQ_512 = (
+    np.array(
+        [
+            [0.37691676, 0.46864664],
+            [0.62285697, 0.46912813],
+            [0.50123859, 0.61331904],
+            [0.39308822, 0.72541100],
+            [0.61150205, 0.72490465],
+        ],
+        dtype=np.float32,
+    )
+    * 512
+)
+
+# 0 inventa mais, 1 é mais fiel ao borrão. 0,7: nitidez sem trocar a pessoa.
+FIDELIDADE = 0.7
+
+_melhorador: cv2.dnn.Net | None = None
+_melhorador_falhou = False
+_trava_do_melhorador = threading.Lock()
+
+
+def melhorar(bgr: np.ndarray, marcos: tuple[tuple[float, float], ...]) -> bytes | None:
+    """O rosto refeito pelo CodeFormer, 512x512 — **só para o dono ver**.
+
+    Pedido do Jose em 2026-10-01. O CodeFormer não amplia o rosto: ele o
+    **redesenha**, inventando olhos, boca e pele plausíveis a partir de um
+    rosto de 40 px. Por isso esta foto nunca vira assinatura nem biometria —
+    reconhecer pelo que a IA desenhou faria dois rostos borrados diferentes
+    saírem parecidos, o contrário do que se quer. O painel e o WhatsApp a
+    mostram marcada "melhorada por IA".
+
+    ~2 s na CPU (o OpenCV roda o ONNX sem GPU; a placa já está cheia): quem
+    chama roda numa thread à parte. Sem o modelo, `None`.
+    """
+    global _melhorador, _melhorador_falhou
+    with _trava_do_melhorador:
+        if _melhorador is None and not _melhorador_falhou:
+            try:
+                _melhorador = cv2.dnn.readNet(MELHORADOR)
+            except Exception as erro:  # noqa: BLE001 — sem ele, sem foto melhorada
+                print(f"[camera] CodeFormer indisponível ({erro})")
+                _melhorador_falhou = True
+        if _melhorador is None:
+            return None
+
+        matriz, _ = cv2.estimateAffinePartial2D(
+            np.array(marcos, dtype=np.float32), MOLDE_FFHQ_512, method=cv2.LMEDS
+        )
+        if matriz is None:
+            return None
+        rosto = cv2.warpAffine(
+            bgr, matriz, (512, 512), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC
+        )
+        entrada = rosto[:, :, ::-1].astype(np.float32) / 255.0
+        entrada = ((entrada - 0.5) / 0.5).transpose(2, 0, 1)[np.newaxis]
+        _melhorador.setInput(np.ascontiguousarray(entrada), "input")
+        _melhorador.setInput(np.array([FIDELIDADE], dtype=np.float64), "weight")
+        saida = _melhorador.forward("output")[0]
+    imagem = ((np.clip(saida.transpose(1, 2, 0), -1, 1) + 1) / 2 * 255).astype(np.uint8)
+    return _jpeg(np.ascontiguousarray(imagem[:, :, ::-1]), 92)

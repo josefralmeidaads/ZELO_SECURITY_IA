@@ -205,6 +205,23 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   /**
+   * O rosto ampliado refeito pelo CodeFormer, ~2s depois das fotos da chegada.
+   *
+   * A legenda diz o que é: a IA **desenha** o rosto a partir de um borrão, e
+   * a foto bonita não é prova de quem é — a ampliada de antes é.
+   */
+  async enviarRostoMelhorado(
+    passagemId: string,
+    jpeg: Uint8Array,
+  ): Promise<void> {
+    await this.#mandar(
+      'Rosto melhorado por IA — os detalhes são desenhados pelo modelo. Para dizer quem é, confira a foto ampliada acima.',
+      jpeg,
+      `rosto-ia-${passagemId}.jpg`,
+    )
+  }
+
+  /**
    * O chatbot do Zelo, depois dos avisos da chegada.
    *
    * Desconhecida: "Você conhece essa pessoa? SIM ou NÃO". SIM → "Qual é o

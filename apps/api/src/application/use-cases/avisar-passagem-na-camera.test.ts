@@ -6,10 +6,22 @@ import type {
   CanalDeAviso,
 } from '../../domain/ports/canal-de-aviso.js'
 import type {
+  AmostraDeRosto,
   Assinaturas,
   PessoaConhecida,
 } from '../../domain/services/reconhecer-rosto.js'
 import { AvisarPassagemNaCamera } from './avisar-passagem-na-camera.js'
+
+/** Vetores de rosto como amostras da biometria (cadastro, qualidade boa). */
+function amostras(...vetores: number[][]): AmostraDeRosto[] {
+  return vetores.map((vetor, i) => ({
+    id: `teste${String(i)}-0000000${String(i)}`,
+    vetor,
+    em: 0,
+    origem: 'camera',
+    qualidade: 0.9,
+  }))
+}
 
 // 17:32 em São Paulo.
 const AGORA = new Date('2026-09-30T20:32:00Z')
@@ -57,10 +69,12 @@ function montar(
       listar: () => conhecidas,
       lembrar: (nome, assinaturas) => lembrados.push([nome, assinaturas]),
       esquecer: () => undefined,
+      esquecerAmostra: () => undefined,
     },
     passagens: {
       assinaturasDe: () => assinaturasDaPassagem,
       marcar: () => undefined,
+      miniaturasDe: () => ({}),
     },
     perguntar: (id, _hora, sugestao) => {
       perguntas.push([id, sugestao])
@@ -114,7 +128,7 @@ test('desconhecida: fotos no WhatsApp e a pergunta depois', async () => {
 
 test('conhecida pelo rosto: as frases do Jose, push com o nome, sem pergunta', async () => {
   const { caso, push, falado, perguntas } = montar([
-    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
   ])
 
   await caso.detectou({ passagemId: 'p3', confianca: 0.9, quantidade: 1 })
@@ -138,7 +152,7 @@ test('conhecida pelo rosto: as frases do Jose, push com o nome, sem pergunta', a
 test('pela roupa diz de onde veio; rosto visível que não bate vira desconhecida', async () => {
   const jose = {
     nome: 'José',
-    assinaturas: [],
+    rostos: amostras(),
     aparencias: [{ vetor: ROUPA_DO_JOSE, em: AGORA.getTime() - 60_000 }],
   }
 
@@ -176,14 +190,57 @@ test('nomear guarda rosto e roupa; sem rosto avisa o que dá para prometer', () 
   assert.equal(comRosto.lembrados[0]?.[0], 'José')
 
   const soRoupa = montar([], { aparencia: ROUPA_DO_JOSE })
-  assert.match(
-    soRoupa.caso.nomear('p', 'José'),
-    /pela roupa pelas próximas 4 horas/,
-  )
+  assert.match(soRoupa.caso.nomear('p', 'José'), /pela roupa até o fim do dia/)
+
+  // Rosto de perfil, pequeno: nem com o nome do dono vira biometria de rosto.
+  const perfil = montar([], {
+    rosto: ROSTO_DO_JOSE,
+    aparencia: ROUPA_DO_JOSE,
+    qualidade: 0.1,
+  })
+  assert.match(perfil.caso.nomear('p', 'José'), /o rosto não serve/)
+  assert.equal(perfil.lembrados[0]?.[1].rosto, undefined)
+  assert.deepEqual(perfil.lembrados[0]?.[1].aparencia, ROUPA_DO_JOSE)
 
   const anonima = montar([], { aparencia: ROUPA_DO_JOSE })
   assert.match(anonima.caso.nomear('p', null), /desconhecida/)
   assert.deepEqual(anonima.lembrados, [])
+})
+
+test('reconhecido pelo rosto: a roupa vira a de hoje, e a biometria cresce', async () => {
+  const { caso, lembrados } = montar([
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
+  ])
+
+  await caso.detectou({ passagemId: 'p30', confianca: 0.9, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: 'p30',
+    assinaturas: {
+      rosto: ROSTO_DO_JOSE,
+      aparencia: ROUPA_DO_JOSE,
+      qualidade: 0.8,
+    },
+    trilha: 1,
+  })
+
+  // Rosto firme e nítido: entra como amostra aprendida, com a roupa.
+  assert.equal(lembrados[0]?.[0], NOME)
+  assert.deepEqual(lembrados[0][1].rosto, ROSTO_DO_JOSE)
+  assert.deepEqual(lembrados[0][1].aparencia, ROUPA_DO_JOSE)
+
+  // Rosto que passa, mas sem nitidez para aprender: só a roupa do dia.
+  lembrados.length = 0
+  await caso.fotografou({
+    passagemId: 'p30',
+    assinaturas: {
+      rosto: ROSTO_DO_JOSE,
+      aparencia: ROUPA_DO_JOSE,
+      qualidade: 0.35,
+    },
+    trilha: 1,
+  })
+  assert.equal(lembrados[0][1].rosto, undefined)
+  assert.deepEqual(lembrados[0][1].aparencia, ROUPA_DO_JOSE)
 })
 
 test('a saída fala o tempo por extenso e escreve em número', async () => {
@@ -217,8 +274,13 @@ test('um canal fora do ar não impede os outros', async () => {
       listar: () => [],
       lembrar: () => undefined,
       esquecer: () => undefined,
+      esquecerAmostra: () => undefined,
     },
-    passagens: { assinaturasDe: () => undefined, marcar: () => undefined },
+    passagens: {
+      assinaturasDe: () => undefined,
+      marcar: () => undefined,
+      miniaturasDe: () => ({}),
+    },
     aoFalhar: (canal) => falhas.push(canal),
   })
 
@@ -256,7 +318,7 @@ test('porta, desconhecida: campainha em todos, foto e a pergunta', async () => {
 
 test('porta, conhecida: chama pelo nome e não pergunta', async () => {
   const { caso, push, perguntas, tocadas } = montar([
-    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
   ])
 
   await caso.detectou({ passagemId: 'p10', confianca: 0.95, quantidade: 1 })
@@ -279,7 +341,7 @@ test('porta, conhecida: chama pelo nome e não pergunta', async () => {
 
 test('porta antes da foto: toca na hora, sem esperar o nome', async () => {
   const { caso, tocadas } = montar([
-    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
   ])
 
   await caso.detectou({ passagemId: 'p11', confianca: 0.95, quantidade: 1 })
@@ -301,7 +363,7 @@ test('rosto visto de novo: fala o nome, pelo rosto, sem repetir à toa', async (
   const { caso, falado } = montar([
     {
       nome: NOME,
-      assinaturas: [ROSTO_DO_JOSE],
+      rostos: amostras(ROSTO_DO_JOSE),
       aparencias: [{ vetor: ROUPA_DO_JOSE, em: AGORA.getTime() - 60_000 }],
     },
   ])
@@ -337,7 +399,7 @@ test('rosto visto de novo: fala o nome, pelo rosto, sem repetir à toa', async (
 
 test('porta com duas pessoas: o nome da foto só vale para a trilha dela', async () => {
   const { caso, tocadas } = montar([
-    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
   ])
 
   await caso.detectou({ passagemId: 'p12', confianca: 0.95, quantidade: 2 })
@@ -381,8 +443,13 @@ test('uma campainha fora do ar não cala a outra nem o push', async () => {
       listar: () => [],
       lembrar: () => undefined,
       esquecer: () => undefined,
+      esquecerAmostra: () => undefined,
     },
-    passagens: { assinaturasDe: () => undefined, marcar: () => undefined },
+    passagens: {
+      assinaturasDe: () => undefined,
+      marcar: () => undefined,
+      miniaturasDe: () => ({}),
+    },
     aoFalhar: (canal) => falhas.push(canal),
   })
 
@@ -424,8 +491,13 @@ test('Quintal: o nome da câmera na frase, e canal desligado não toca', async (
       listar: () => [],
       lembrar: () => undefined,
       esquecer: () => undefined,
+      esquecerAmostra: () => undefined,
     },
-    passagens: { assinaturasDe: () => undefined, marcar: () => undefined },
+    passagens: {
+      assinaturasDe: () => undefined,
+      marcar: () => undefined,
+      miniaturasDe: () => ({}),
+    },
   })
 
   await caso.naPorta({ motivo: 'entrou' })

@@ -10,9 +10,9 @@ import {
 import type {
   CanalDeAviso,
   FotosDaPassagem,
-  RepositorioDeRostos,
 } from '../../../domain/ports/canal-de-aviso.js'
 import type { ArquivoDePassagens } from '../../../infrastructure/camera/arquivo-de-passagens.js'
+import type { RostosConhecidos } from '../../../infrastructure/camera/rostos-conhecidos.js'
 import type { AvisoPorPush } from '../../../infrastructure/notificacao/aviso-por-push.js'
 import type { AvisoPorWhatsApp } from '../../../infrastructure/notificacao/aviso-por-whatsapp.js'
 import type { CampainhaDaAlexa } from '../../../infrastructure/notificacao/campainha-da-alexa.js'
@@ -35,7 +35,7 @@ export interface DependenciasDeNotificacoes {
   readonly camera: { vigiar(ligada: boolean): void; readonly vigiando: boolean }
   readonly preferencias: Preferencias
   readonly passagens: ArquivoDePassagens
-  readonly rostos: RepositorioDeRostos
+  readonly rostos: RostosConhecidos
   /** O mesmo `nomear` que a resposta do WhatsApp usa. */
   readonly nomear: (id: string, nome: string | null) => string
   /** Onde a campainha toca — lido das preferências a cada toque. */
@@ -69,6 +69,7 @@ export function registrarRotasDeNotificacoes(
   }: DependenciasDeNotificacoes,
 ): void {
   const sockets = new Set<SocketDeNotificacoes>()
+  const temFoto = (id: string | undefined): boolean => rostos.temFoto(id)
 
   function estado(): EventoDeNotificacao {
     return {
@@ -87,7 +88,21 @@ export function registrarRotasDeNotificacoes(
       vigilancia: camera.vigiando,
       conhecidos: rostos.listar().map((pessoa) => ({
         nome: pessoa.nome,
-        fotos: pessoa.assinaturas.length,
+        fotos: pessoa.rostos.length,
+        rostos: pessoa.rostos.map((amostra) => ({
+          id: amostra.id,
+          origem: amostra.origem,
+          qualidade: amostra.qualidade,
+          em: amostra.em > 0 ? new Date(amostra.em).toISOString() : null,
+          temFoto: temFoto(amostra.id),
+        })),
+        roupas: (pessoa.aparencias ?? []).map((vista) => ({
+          id: vista.id ?? '',
+          origem: vista.origem ?? 'passagem',
+          qualidade: null,
+          em: new Date(vista.em).toISOString(),
+          temFoto: temFoto(vista.id),
+        })),
       })),
     }
   }
@@ -102,6 +117,7 @@ export function registrarRotasDeNotificacoes(
       confianca: lida.confianca,
       temFoto: lida.temFoto,
       temRecorte: lida.temRecorte,
+      temRostoIA: lida.temRostoIA === true,
       rostoVisivel: lida.assinatura !== null,
       reconhecivel: lida.assinatura !== null || lida.aparencia !== null,
       reconhecida: lida.reconhecida,
@@ -178,6 +194,9 @@ export function registrarRotasDeNotificacoes(
       }
       case 'rosto.esquecer':
         rostos.esquecer(pedido.nome)
+        break
+      case 'rosto.esquecerAmostra':
+        rostos.esquecerAmostra(pedido.id)
         break
       case 'push.vincular':
         push.vincular(pedido.assinatura, pedido.origem, pedido.nome)

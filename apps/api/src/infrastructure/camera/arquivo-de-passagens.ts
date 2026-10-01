@@ -25,13 +25,17 @@ export interface Passagem {
   readonly temRecorte: boolean
   readonly assinatura: readonly number[] | null
   readonly aparencia: readonly number[] | null
+  /** A qualidade do rosto da foto (`qualidade_do_rosto`), se havia rosto. */
+  readonly qualidade?: number | null
+  /** O CodeFormer refez o rosto ampliado (`rosto-ia.jpg`) — só para ver. */
+  readonly temRostoIA?: boolean
   /** Quem o reconhecimento achou que era, na hora. */
   readonly reconhecida: Reconhecimento | null
   /** O que o dono respondeu: um nome, `null` para desconhecida, ausente se não respondeu. */
   readonly nome?: string | null
 }
 
-export type QualFoto = 'original' | 'rosto'
+export type QualFoto = 'original' | 'rosto' | 'rosto-ia'
 
 /** Ids gerados aqui: tempo em base 36 e acaso. Nada de caminho vindo de fora. */
 const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
@@ -90,6 +94,8 @@ export class ArquivoDePassagens implements RegistroDePassagens {
       original?: Uint8Array
       recorte?: Uint8Array
       assinaturas: Assinaturas
+      miniatura?: Uint8Array
+      corpo?: Uint8Array
     },
   ): Passagem | undefined {
     const passagem = this.ler(id)
@@ -101,15 +107,30 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     if (dados.recorte !== undefined) {
       writeFileSync(join(pasta, 'rosto.jpg'), dados.recorte)
     }
+    if (dados.miniatura !== undefined) {
+      writeFileSync(join(pasta, 'miniatura.jpg'), dados.miniatura)
+    }
+    if (dados.corpo !== undefined) {
+      writeFileSync(join(pasta, 'corpo.jpg'), dados.corpo)
+    }
     const atualizada: Passagem = {
       ...passagem,
       temFoto: dados.original !== undefined,
       temRecorte: dados.recorte !== undefined,
       assinatura: dados.assinaturas.rosto ?? null,
       aparencia: dados.assinaturas.aparencia ?? null,
+      qualidade: dados.assinaturas.qualidade ?? null,
     }
     this.#gravar(atualizada)
     return atualizada
+  }
+
+  /** O rosto ampliado refeito pelo CodeFormer — chega ~2s depois da foto. */
+  melhorarRosto(id: string, jpeg: Uint8Array): void {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return
+    writeFileSync(join(this.pasta, id, 'rosto-ia.jpg'), jpeg)
+    this.#gravar({ ...passagem, temRostoIA: true })
   }
 
   ler(id: string): Passagem | undefined {
@@ -127,6 +148,7 @@ export class ArquivoDePassagens implements RegistroDePassagens {
       ...lida,
       temFoto: existsSync(join(pasta, 'original.jpg')),
       temRecorte: existsSync(join(pasta, 'rosto.jpg')),
+      temRostoIA: existsSync(join(pasta, 'rosto-ia.jpg')),
       assinatura: lida.assinatura ?? null,
       aparencia: lida.aparencia ?? null,
       reconhecida: lida.reconhecida ?? null,
@@ -164,6 +186,21 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     return {
       rosto: passagem.assinatura ?? undefined,
       aparencia: passagem.aparencia ?? undefined,
+      qualidade: passagem.qualidade ?? undefined,
+    }
+  }
+
+  miniaturasDe(id: string): { miniatura?: Uint8Array; corpo?: Uint8Array } {
+    if (!ID_VALIDO.test(id)) return {}
+    const ler = (nome: string): Uint8Array | undefined => {
+      const arquivo = join(this.pasta, id, nome)
+      return existsSync(arquivo) ? readFileSync(arquivo) : undefined
+    }
+    const miniatura = ler('miniatura.jpg')
+    const corpo = ler('corpo.jpg')
+    return {
+      ...(miniatura === undefined ? {} : { miniatura }),
+      ...(corpo === undefined ? {} : { corpo }),
     }
   }
 

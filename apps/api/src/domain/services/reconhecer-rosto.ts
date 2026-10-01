@@ -1,34 +1,60 @@
 /**
- * Quem é a pessoa da foto, entre as que o dono já nomeou.
+ * Quem é a pessoa da foto, entre as que estão na biometria.
  *
  * Duas assinaturas, com pesos de confiança bem diferentes:
  *
- * - **Rosto** (SFace, 128 números): identidade. O limiar publicado do modelo
- *   é 0,363 no LFW; aqui fica um pouco acima, porque errar para "é o José"
- *   quando não é custa mais caro num portão do que dizer "pessoa". Vale para
- *   sempre.
+ * - **Rosto** (SFace, 128 números): identidade, de frente. Vale para sempre.
  * - **Aparência** (re-identificação de pessoa, 768 números do corpo inteiro):
- *   roupa, forma, o que carrega. Existe porque a câmera da Entrada fica no alto
- *   e quase nunca vê rosto de frente — na primeira tarde de uso, nenhuma
- *   passagem trouxe rosto. Mas roupa muda de um dia para o outro, e medido nas
- *   passagens reais: dois motociclistas **diferentes** deram 0,66 (a moto domina
- *   o recorte), contra 0,77–0,85 do mesmo corpo. Por isso limiar alto, validade
- *   de poucas horas, e quem fala diz "parece ser", não "é".
+ *   roupa, forma, o que carrega — é o que reconhece **de costas**. Mas roupa
+ *   muda de um dia para o outro, e medido nas passagens reais: dois
+ *   motociclistas **diferentes** deram 0,66, contra 0,77–0,85 do mesmo corpo.
+ *   Por isso limiar alto, validade de um dia, e quem fala diz "pela roupa".
  *
- * Cada pessoa guarda várias assinaturas (uma por vez que foi nomeada), e vale
- * a mais parecida.
+ * **A regra de 2026-10-01, depois de nomes errados.** Medido nos rostos
+ * guardados: o mesmo Bruno dava 0,30 de semelhança mediana entre as fotos
+ * dele, e José contra Bruno chegava a 0,40 — o limiar de então. Com rosto de
+ * 24–47 px visto do alto, "o mesmo" e "outro" se sobrepõem, e nenhum limiar
+ * sozinho separa. Três travas:
+ *
+ * 1. **Qualidade** (`qualidade_do_rosto` na ponte): rosto pequeno, de lado ou
+ *    borrado não afirma nome nenhum — nem para dizer que é desconhecido;
+ * 2. **Limiar** mais alto;
+ * 3. **Margem**: o primeiro colocado tem de ficar longe do segundo. "Parece
+ *    o José, mas quase tanto quanto o Bruno" é "pessoa", não "José".
  */
 
-export interface AparenciaDatada {
+/** De onde veio uma amostra da biometria. */
+export type OrigemDaAmostra =
+  /** Cadastro na tela Biometria, por uma câmera da casa. */
+  | 'camera'
+  /** Cadastro na tela Biometria, pela câmera do navegador. */
+  | 'navegador'
+  /** O dono deu o nome numa passagem (WhatsApp ou tela da foto). */
+  | 'passagem'
+  /** O Zelo aprendeu sozinho, num reconhecimento com folga (`serveParaAprender`). */
+  | 'aprendida'
+
+export interface AmostraDeRosto {
+  readonly id: string
   readonly vetor: readonly number[]
-  /** Quando foi vista — em ms desde a época. A roupa só vale por algumas horas. */
+  /** Em ms desde a época; 0 nas amostras de antes da biometria. */
   readonly em: number
+  readonly origem: OrigemDaAmostra
+  /** De 0 a 1; `null` nas amostras de antes da biometria. */
+  readonly qualidade: number | null
+}
+
+export interface AparenciaDatada {
+  readonly id?: string
+  readonly vetor: readonly number[]
+  /** Quando foi vista — em ms desde a época. A roupa só vale por um dia. */
+  readonly em: number
+  readonly origem?: OrigemDaAmostra
 }
 
 export interface PessoaConhecida {
   readonly nome: string
-  /** Assinaturas de rosto. */
-  readonly assinaturas: readonly (readonly number[])[]
+  readonly rostos: readonly AmostraDeRosto[]
   readonly aparencias?: readonly AparenciaDatada[]
 }
 
@@ -38,16 +64,33 @@ export interface Reconhecimento {
   readonly semelhanca: number
   /** `rosto` afirma; `aparencia` sugere. */
   readonly por: 'rosto' | 'aparencia'
+  /** Quanto o primeiro ficou à frente do segundo colocado (1 se só há um). */
+  readonly margem?: number
 }
 
 export interface Assinaturas {
   readonly rosto?: readonly number[] | undefined
   readonly aparencia?: readonly number[] | undefined
+  /** A qualidade do rosto (`qualidade_do_rosto`). Ausente: rosto de antes dela. */
+  readonly qualidade?: number | undefined
 }
 
-export const LIMIAR_DE_SEMELHANCA = 0.4
-export const LIMIAR_DE_APARENCIA = 0.78
-export const VALIDADE_DA_APARENCIA_MS = 4 * 60 * 60 * 1000
+/** Abaixo disso o rosto não afirma nada — o perfil de 31 px do "Apelido (Preta)" deu 0. */
+export const QUALIDADE_PARA_AFIRMAR = 0.3
+export const LIMIAR_DE_SEMELHANCA = 0.45
+export const MARGEM_DO_ROSTO = 0.08
+export const LIMIAR_DE_APARENCIA = 0.8
+export const MARGEM_DA_APARENCIA = 0.05
+/** A roupa vale pelo dia: de manhã à noite, não de um dia para o outro. */
+export const VALIDADE_DA_APARENCIA_MS = 14 * 60 * 60 * 1000
+
+/**
+ * Aprender sozinho só com folga larga: um rosto aprendido errado vira, dali
+ * em diante, um nome errado garantido. Mais rígido que reconhecer.
+ */
+export const QUALIDADE_PARA_APRENDER = 0.5
+export const SEMELHANCA_PARA_APRENDER = 0.55
+export const MARGEM_PARA_APRENDER = 0.15
 
 export function semelhanca(a: readonly number[], b: readonly number[]): number {
   let soma = 0
@@ -57,47 +100,89 @@ export function semelhanca(a: readonly number[], b: readonly number[]): number {
   return soma
 }
 
+/** O rosto serve para afirmar? Sem qualidade medida (rosto antigo), serve. */
+export function rostoServe({ rosto, qualidade }: Assinaturas): boolean {
+  return (
+    rosto !== undefined &&
+    (qualidade === undefined || qualidade >= QUALIDADE_PARA_AFIRMAR)
+  )
+}
+
 /**
- * O rosto, se houver, decide. A aparência só entra quando não há rosto que
- * responda — nunca contra um rosto: se o rosto está visível e não bate com
- * ninguém, a roupa parecida não o transforma em conhecido.
+ * O rosto, se servir, decide. Se não servir (pequeno, de lado, borrado), não
+ * decide nada — nem contra — e a roupa pode falar. A aparência nunca vence um
+ * rosto bom: rosto nítido que não bate com ninguém continua desconhecido,
+ * mesmo de roupa parecida.
  */
 export function reconhecer(
-  { rosto, aparencia }: Assinaturas,
+  assinaturas: Assinaturas,
   conhecidas: readonly PessoaConhecida[],
   agora: number,
 ): Reconhecimento | undefined {
-  if (rosto !== undefined) {
-    return melhor(conhecidas, LIMIAR_DE_SEMELHANCA, 'rosto', (pessoa) =>
-      pessoa.assinaturas.map((outra) => semelhanca(rosto, outra)),
+  const { rosto, aparencia } = assinaturas
+  if (rosto !== undefined && rostoServe(assinaturas)) {
+    return melhor(
+      conhecidas,
+      LIMIAR_DE_SEMELHANCA,
+      MARGEM_DO_ROSTO,
+      'rosto',
+      (pessoa) => pessoa.rostos.map((outra) => semelhanca(rosto, outra.vetor)),
     )
   }
   if (aparencia === undefined) return undefined
-  return melhor(conhecidas, LIMIAR_DE_APARENCIA, 'aparencia', (pessoa) =>
-    (pessoa.aparencias ?? [])
-      .filter((vista) => agora - vista.em <= VALIDADE_DA_APARENCIA_MS)
-      .map((vista) => semelhanca(aparencia, vista.vetor)),
+  return melhor(
+    conhecidas,
+    LIMIAR_DE_APARENCIA,
+    MARGEM_DA_APARENCIA,
+    'aparencia',
+    (pessoa) =>
+      (pessoa.aparencias ?? [])
+        .filter((vista) => agora - vista.em <= VALIDADE_DA_APARENCIA_MS)
+        .map((vista) => semelhanca(aparencia, vista.vetor)),
+  )
+}
+
+/**
+ * O reconhecimento é firme o bastante para virar biometria sozinho?
+ *
+ * Só pelo rosto, e com folga em tudo. Pela roupa, nunca: seria a roupa
+ * ensinando quem é quem, e um engano viraria regra.
+ */
+export function serveParaAprender(
+  reconhecida: Reconhecimento | undefined,
+  qualidade: number | undefined,
+): boolean {
+  return (
+    reconhecida?.por === 'rosto' &&
+    reconhecida.semelhanca >= SEMELHANCA_PARA_APRENDER &&
+    (reconhecida.margem ?? 0) >= MARGEM_PARA_APRENDER &&
+    (qualidade ?? 0) >= QUALIDADE_PARA_APRENDER
   )
 }
 
 function melhor(
   conhecidas: readonly PessoaConhecida[],
   limiar: number,
+  margem: number,
   por: Reconhecimento['por'],
   medir: (pessoa: PessoaConhecida) => number[],
 ): Reconhecimento | undefined {
-  let achado: Reconhecimento | undefined
-  for (const pessoa of conhecidas) {
-    for (const valor of medir(pessoa)) {
-      if (
-        valor >= limiar &&
-        (achado === undefined || valor > achado.semelhanca)
-      ) {
-        achado = { nome: pessoa.nome, semelhanca: valor, por }
-      }
-    }
+  const notas = conhecidas
+    .map((pessoa) => ({
+      nome: pessoa.nome,
+      valor: Math.max(-1, ...medir(pessoa)),
+    }))
+    .sort((a, b) => b.valor - a.valor)
+  const primeiro = notas[0]
+  if (primeiro === undefined || primeiro.valor < limiar) return undefined
+  const folga = primeiro.valor - (notas[1]?.valor ?? -1)
+  if (folga < margem) return undefined
+  return {
+    nome: primeiro.nome,
+    semelhanca: primeiro.valor,
+    por,
+    margem: Math.min(1, folga),
   }
-  return achado
 }
 
 /**

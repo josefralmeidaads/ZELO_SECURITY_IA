@@ -604,6 +604,7 @@ class Transmissao:
                     "trilha": pessoa.id,
                     "assinatura": analise.assinatura,
                     "aparencia": analise.aparencia,
+                    **_biometria(analise),
                 }
             )
         )
@@ -985,6 +986,7 @@ class Transmissao:
         rosto = None
         assinatura = None
         aparencia = None
+        analise = None
         if self._rostos is not None:
             try:
                 analise = self._rostos.analisar(bgr, mais_certa)
@@ -996,7 +998,8 @@ class Transmissao:
 
         print(
             f"[camera] foto tirada ({'inteira' if pessoa_inteira(mais_certa) else 'melhor quadro'}"
-            f"{', rosto visível' if assinatura is not None else ', sem rosto de frente'})"
+            f"{', rosto visível' if assinatura is not None else ', sem rosto de frente'}"
+            f"{f', qualidade {analise.qualidade:.2f}' if analise and analise.qualidade is not None else ''})"
         )
         self._transmitir(
             protocolo.evento(
@@ -1006,10 +1009,36 @@ class Transmissao:
                     "rosto": rosto,
                     "assinatura": assinatura,
                     "aparencia": aparencia,
+                    **_biometria(analise),
                     # A trilha do fotografado: é nela que a API pendura o nome,
                     # se reconhecer.
                     "trilha": mais_certa.id,
                 }
+            )
+        )
+        if analise is not None and analise.marcos is not None:
+            # ~2 s de CPU: fora da thread da detecção, que é a da campainha.
+            marcos = analise.marcos
+            threading.Thread(
+                target=self._melhorar_rosto, args=(bgr, marcos), name="camera-ia", daemon=True
+            ).start()
+
+    def _melhorar_rosto(self, bgr, marcos) -> None:  # noqa: ANN001
+        """O rosto da foto refeito pelo CodeFormer — só para ver (`rosto.melhorar`)."""
+        from .rosto import melhorar
+
+        inicio = time.monotonic()
+        try:
+            jpeg = melhorar(bgr, marcos)
+        except Exception as erro:  # noqa: BLE001 — a foto normal já saiu
+            print(f"[camera] o rosto melhorado falhou: {erro}")
+            return
+        if jpeg is None:
+            return
+        print(f"[camera] rosto melhorado por IA em {time.monotonic() - inicio:.1f}s")
+        self._transmitir(
+            protocolo.evento(
+                {"tipo": "pessoa_rosto_ia", "jpeg": base64.b64encode(jpeg).decode("ascii")}
             )
         )
 
@@ -1049,6 +1078,19 @@ class Transmissao:
                 )
             )
         return pessoas
+
+
+def _biometria(analise) -> dict[str, object]:  # noqa: ANN001 — rosto.Rosto | None
+    """Qualidade e miniaturas da análise, para a API decidir e a Biometria mostrar."""
+    if analise is None:
+        return {}
+    return {
+        "qualidade": analise.qualidade,
+        "miniatura": (
+            base64.b64encode(analise.miniatura).decode("ascii") if analise.miniatura else None
+        ),
+        "corpo": base64.b64encode(analise.corpo).decode("ascii") if analise.corpo else None,
+    }
 
 
 AZUL_BGR = (235, 99, 37)  # #2563eb, o mesmo azul do overlay do painel

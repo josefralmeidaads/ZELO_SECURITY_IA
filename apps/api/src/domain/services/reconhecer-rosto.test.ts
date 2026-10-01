@@ -4,9 +4,22 @@ import { test } from 'node:test'
 import {
   nomeRespondido,
   reconhecer,
+  serveParaAprender,
   simOuNao,
   VALIDADE_DA_APARENCIA_MS,
+  type AmostraDeRosto,
 } from './reconhecer-rosto.js'
+
+/** Vetores de rosto como amostras da biometria (cadastro, qualidade boa). */
+function amostras(...vetores: number[][]): AmostraDeRosto[] {
+  return vetores.map((vetor, i) => ({
+    id: `teste${String(i)}-0000000${String(i)}`,
+    vetor,
+    em: 0,
+    origem: 'camera',
+    qualidade: 0.9,
+  }))
+}
 
 function unitario(...valores: number[]): number[] {
   const norma = Math.hypot(...valores)
@@ -18,10 +31,10 @@ const ROUPA_DO_JOSE = unitario(1, 0, 0)
 
 const JOSE = {
   nome: 'José',
-  assinaturas: [unitario(1, 0, 0), unitario(0.9, 0.1, 0)],
+  rostos: amostras(unitario(1, 0, 0), unitario(0.9, 0.1, 0)),
   aparencias: [{ vetor: ROUPA_DO_JOSE, em: AGORA - 60_000 }],
 }
-const MARIA = { nome: 'Maria', assinaturas: [unitario(0, 1, 0)] }
+const MARIA = { nome: 'Maria', rostos: amostras(unitario(0, 1, 0)) }
 
 test('pelo rosto: vale a assinatura mais parecida de cada pessoa', () => {
   const resultado = reconhecer(
@@ -65,6 +78,38 @@ test('rosto visível que não bate não vira conhecido pela roupa', () => {
 test('dois motociclistas diferentes (0,66, medido) não são a mesma pessoa', () => {
   const outro = [0.66, Math.sqrt(1 - 0.66 ** 2), 0]
   assert.equal(reconhecer({ aparencia: outro }, [JOSE], AGORA), undefined)
+})
+
+test('rosto ruim não afirma nome: o perfil de 31 px do "Apelido (Preta)"', () => {
+  const perfil = { rosto: unitario(0.95, 0.05, 0), qualidade: 0 }
+  assert.equal(reconhecer(perfil, [JOSE, MARIA], AGORA), undefined)
+  // …mas não cala a roupa: de costas ou de lado, ela ainda fala.
+  const comRoupa = reconhecer(
+    { ...perfil, aparencia: ROUPA_DO_JOSE },
+    [JOSE, MARIA],
+    AGORA,
+  )
+  assert.equal(comRoupa?.por, 'aparencia')
+  assert.equal(comRoupa.nome, 'José')
+})
+
+test('margem: parecido com dois quase igual é "pessoa", não um nome', () => {
+  // 0,58 para um e 0,63 para o outro — como José e Bruno, no rosto pequeno.
+  const a = { nome: 'A', rostos: amostras(unitario(1, 0, 0)) }
+  const b = { nome: 'B', rostos: amostras(unitario(0.75, 0.66, 0)) }
+  const entre = unitario(0.58, 0.3, 0.76)
+  assert.equal(reconhecer({ rosto: entre }, [a, b], AGORA), undefined)
+  // Sozinho, o mesmo rosto passa: não há segundo colocado perto.
+  assert.equal(reconhecer({ rosto: entre }, [a], AGORA)?.nome, 'A')
+})
+
+test('aprender sozinho só pelo rosto e com folga larga', () => {
+  const firme = reconhecer({ rosto: unitario(1, 0, 0) }, [JOSE, MARIA], AGORA)
+  assert.ok(serveParaAprender(firme, 0.8))
+  assert.equal(serveParaAprender(firme, 0.3), false)
+  const pelaRoupa = reconhecer({ aparencia: ROUPA_DO_JOSE }, [JOSE], AGORA)
+  assert.equal(serveParaAprender(pelaRoupa, 0.9), false)
+  assert.equal(serveParaAprender(undefined, 0.9), false)
 })
 
 test('a resposta do WhatsApp vira nome, anônimo, ou nada', () => {

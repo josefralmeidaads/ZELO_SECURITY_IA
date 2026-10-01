@@ -39,6 +39,11 @@ export interface FotoNaCamera {
   readonly aparencia?: readonly number[]
   /** A trilha do rastreador em que o fotografado está — onde o nome pendura. */
   readonly trilha?: number
+  /** A qualidade do rosto (0 a 1), se havia rosto. */
+  readonly qualidade?: number
+  /** O rosto alinhado e o corpo, pequenos — as fotos de uma amostra. */
+  readonly miniatura?: Uint8Array
+  readonly corpo?: Uint8Array
 }
 
 /** Alguém chegou à grade da varanda vindo da rua — a campainha. */
@@ -55,12 +60,17 @@ export interface RostoNaCamera {
   readonly trilha: number
   readonly assinatura: readonly number[]
   readonly aparencia?: readonly number[]
+  readonly qualidade?: number
+  readonly miniatura?: Uint8Array
+  readonly corpo?: Uint8Array
 }
 
 export interface OuvintesDaCamera {
   aoDetectar(deteccao: DeteccaoNaCamera): void
   aoFotografar(foto: FotoNaCamera): void
   aoReverRosto?(rosto: RostoNaCamera): void
+  /** O rosto ampliado da última foto, refeito pelo CodeFormer — só para ver. */
+  aoMelhorarRosto?(jpeg: Uint8Array): void
   aoChegarNaPorta?(chegada: ChegadaNaPortaDaCamera): void
   aoSair(duracaoS: number): void
   /** O modo de seguir desligou sozinho (a pessoa sumiu). */
@@ -424,6 +434,10 @@ export class PonteDaCamera implements ControleDaCamera {
       aparencia?: unknown
       duracaoS?: unknown
       trilha?: unknown
+      qualidade?: unknown
+      miniatura?: unknown
+      corpo?: unknown
+      jpeg?: unknown
       ligado?: unknown
       motivo?: unknown
       nome?: unknown
@@ -463,6 +477,7 @@ export class PonteDaCamera implements ControleDaCamera {
           : {}),
         ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
         ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
+        ...biometria(evento),
       })
       // Não repassado: são ~250KB de foto que o painel não usa — ele já está
       // vendo a câmera.
@@ -478,7 +493,13 @@ export class PonteDaCamera implements ControleDaCamera {
         trilha: evento.trilha,
         assinatura: evento.assinatura,
         ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
+        ...biometria(evento),
       })
+      return
+    }
+
+    if (evento.tipo === 'pessoa_rosto_ia' && typeof evento.jpeg === 'string') {
+      this.#ouvintes?.aoMelhorarRosto?.(Buffer.from(evento.jpeg, 'base64'))
       return
     }
 
@@ -536,4 +557,23 @@ export class PonteDaCamera implements ControleDaCamera {
 
 function numeros(valor: unknown): valor is number[] {
   return Array.isArray(valor) && valor.every((item) => typeof item === 'number')
+}
+
+/** Qualidade e miniaturas de um evento da ponte, só as que vieram. */
+function biometria(evento: {
+  qualidade?: unknown
+  miniatura?: unknown
+  corpo?: unknown
+}): { qualidade?: number; miniatura?: Uint8Array; corpo?: Uint8Array } {
+  return {
+    ...(typeof evento.qualidade === 'number'
+      ? { qualidade: evento.qualidade }
+      : {}),
+    ...(typeof evento.miniatura === 'string'
+      ? { miniatura: Buffer.from(evento.miniatura, 'base64') }
+      : {}),
+    ...(typeof evento.corpo === 'string'
+      ? { corpo: Buffer.from(evento.corpo, 'base64') }
+      : {}),
+  }
 }

@@ -5,6 +5,7 @@ import type {
   QualFoto,
 } from '../../../infrastructure/camera/arquivo-de-passagens.js'
 import type { CamerasAoVivo } from '../../../infrastructure/camera/cameras-ao-vivo.js'
+import type { RostosConhecidos } from '../../../infrastructure/camera/rostos-conhecidos.js'
 import {
   DIRECOES,
   type Direcao,
@@ -41,6 +42,7 @@ export function registrarRotaDaCamera(
   servidor: FastifyInstance,
   cameras: CamerasAoVivo,
   passagens: ArquivoDePassagens,
+  rostos: RostosConhecidos,
 ): void {
   // `?id=` escolhe a câmera; sem ele, a principal.
   servidor.get(
@@ -127,13 +129,31 @@ export function registrarRotaDaCamera(
   servidor.get<{ Params: { id: string; qual?: string } }>(
     '/camera/fotos/:id/:qual?',
     (requisicao, resposta) => {
+      const pedida = requisicao.params.qual
       const qual: QualFoto =
-        requisicao.params.qual === 'rosto' ? 'rosto' : 'original'
+        pedida === 'rosto' || pedida === 'rosto-ia' ? pedida : 'original'
       const jpeg = passagens.foto(requisicao.params.id, qual)
       if (jpeg === undefined) {
         return resposta
           .status(404)
           .send({ codigo: 'foto_expirada', mensagem: 'Foto não encontrada.' })
+      }
+      return resposta
+        .header('content-type', 'image/jpeg')
+        .header('cache-control', 'private, max-age=86400')
+        .send(jpeg)
+    },
+  )
+
+  /** A foto de uma amostra da biometria — o `src` da tela Biometria. */
+  servidor.get<{ Params: { id: string } }>(
+    '/camera/biometria/:id',
+    (requisicao, resposta) => {
+      const jpeg = rostos.foto(requisicao.params.id)
+      if (jpeg === undefined) {
+        return resposta
+          .status(404)
+          .send({ codigo: 'sem_foto', mensagem: 'Amostra sem foto.' })
       }
       return resposta
         .header('content-type', 'image/jpeg')

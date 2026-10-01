@@ -1,5 +1,6 @@
 import type {
   Assinaturas,
+  OrigemDaAmostra,
   PessoaConhecida,
 } from '../services/reconhecer-rosto.js'
 
@@ -55,20 +56,39 @@ export interface AnunciadorDeVoz {
   dizer(texto: string): void
 }
 
+/** Uma amostra a guardar: rosto, roupa, ou os dois — e as fotos de cada um. */
+export interface NovaAmostra {
+  readonly rosto?: readonly number[] | undefined
+  readonly qualidade?: number | undefined
+  readonly aparencia?: readonly number[] | undefined
+  readonly origem: OrigemDaAmostra
+  /** O rosto alinhado, 112x112 — o que a tela Biometria mostra. */
+  readonly miniatura?: Uint8Array | undefined
+  /** A pessoa inteira, pequena — a foto da amostra de roupa. */
+  readonly corpo?: Uint8Array | undefined
+}
+
 /**
- * As pessoas que o dono nomeou, com as assinaturas de cada uma.
+ * A biometria: as pessoas que o dono nomeou, com as amostras de cada uma.
  *
- * Biometria só entra aqui por ato do dono — responder um nome. Esquecer
- * remove de verdade, como a memória pessoal (apps/api/CLAUDE.md).
+ * **Ninguém entra aqui sem o dono.** Pessoa nova só nasce de um nome dado por
+ * ele — na passagem ou no cadastro da tela Biometria. O Zelo só **reforça**
+ * quem já está (`origem: 'aprendida'`, com a folga de `serveParaAprender`), e
+ * o dono vê e apaga cada amostra na tela. Esquecer remove de verdade, fotos
+ * inclusive, como a memória pessoal (apps/api/CLAUDE.md).
  */
 export interface RepositorioDeRostos {
   listar(): PessoaConhecida[]
-  lembrar(nome: string, assinaturas: Assinaturas, em: number): void
+  lembrar(nome: string, amostra: NovaAmostra, em: number): void
   esquecer(nome: string): void
+  /** Uma amostra só — a foto errada que entrou na biometria de alguém. */
+  esquecerAmostra(id: string): void
 }
 
 /** O que se sabe de cada passagem, para nomeá-la depois. */
 export interface RegistroDePassagens {
   assinaturasDe(id: string): Assinaturas | undefined
+  /** As fotos pequenas da passagem, que viram as da amostra se o dono nomear. */
+  miniaturasDe(id: string): { miniatura?: Uint8Array; corpo?: Uint8Array }
   marcar(id: string, nome: string | null): void
 }
