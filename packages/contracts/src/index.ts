@@ -790,6 +790,27 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     /** A resposta do dono: nome, `null` para anônima, ausente se não respondeu. */
     nome: z.string().nullable().optional(),
   }),
+  /** O cadastro da tela Biometria, enquanto acontece. */
+  z.object({
+    tipo: z.literal('biometria'),
+    estado: z.enum(['parado', 'coletando', 'pronto']),
+    nome: z.string().optional(),
+    origem: z.enum(['camera', 'navegador']).optional(),
+    /** ISO: quando a coleta pela câmera termina. */
+    termina: z.string().optional(),
+    amostras: z.array(
+      z.object({
+        indice: z.number(),
+        tipo: z.enum(['rosto', 'roupa']),
+        qualidade: z.number().nullable(),
+        /** `data:image/jpeg;base64,…` — pequena (rosto 112 px, corpo 96 de largura). */
+        foto: z.string().nullable(),
+      }),
+    ),
+    mensagem: z.string().optional(),
+    /** As câmeras da casa, para escolher de qual cadastrar. */
+    cameras: z.array(z.object({ id: z.string(), nome: z.string() })),
+  }),
   /** A resposta de um "testar": o que chegou e o que falhou, por canal. */
   z.object({
     tipo: z.literal('resultado'),
@@ -840,6 +861,22 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('rosto.esquecer'), nome: z.string() }),
   /** Uma amostra só — a foto errada que entrou na biometria de alguém. */
   z.object({ tipo: z.literal('rosto.esquecerAmostra'), id: z.string() }),
+  /** Cadastro da Biometria: por uma câmera da casa, ou pela do navegador. */
+  z.object({
+    tipo: z.literal('biometria.comecar'),
+    nome: z.string().trim().min(1).max(40),
+    fonte: z.enum(['camera', 'navegador']),
+    /** O id da câmera, com `fonte: 'camera'`. Ausente: a principal. */
+    camera: z.string().optional(),
+  }),
+  /** Uma foto da câmera do navegador, JPEG em base64 (sem o `data:`). */
+  z.object({
+    tipo: z.literal('biometria.foto'),
+    jpeg: z.string().min(100).max(3_000_000),
+  }),
+  z.object({ tipo: z.literal('biometria.descartar'), indice: z.number() }),
+  z.object({ tipo: z.literal('biometria.salvar') }),
+  z.object({ tipo: z.literal('biometria.cancelar') }),
 ])
 
 export type EventoDeNotificacao = z.infer<typeof EventoDeNotificacaoSchema>

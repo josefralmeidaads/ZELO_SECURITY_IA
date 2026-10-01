@@ -65,12 +65,25 @@ export interface RostoNaCamera {
   readonly corpo?: Uint8Array
 }
 
+/** Uma amostra do cadastro da Biometria, vinda da ponte. */
+export interface AmostraDaPonte {
+  readonly tipo: 'rosto' | 'roupa'
+  readonly vetor: number[]
+  readonly qualidade?: number
+  readonly foto?: Uint8Array
+}
+
 export interface OuvintesDaCamera {
   aoDetectar(deteccao: DeteccaoNaCamera): void
   aoFotografar(foto: FotoNaCamera): void
   aoReverRosto?(rosto: RostoNaCamera): void
   /** O rosto ampliado da última foto, refeito pelo CodeFormer — só para ver. */
   aoMelhorarRosto?(jpeg: Uint8Array): void
+  /** O cadastro da Biometria: uma amostra nova da pessoa diante da câmera. */
+  aoColetar?(amostra: AmostraDaPonte): void
+  aoTerminarAColeta?(): void
+  /** A foto do navegador analisada: a amostra, ou por que não serviu. */
+  aoAnalisar?(id: string, resultado: AmostraDaPonte | string): void
   aoChegarNaPorta?(chegada: ChegadaNaPortaDaCamera): void
   aoSair(duracaoS: number): void
   /** O modo de seguir desligou sozinho (a pessoa sumiu). */
@@ -321,6 +334,22 @@ export class PonteDaCamera implements ControleDaCamera {
     this.#mandar({ tipo: 'identidade', trilha, nome, semelhanca, por })
   }
 
+  /** O cadastro da Biometria: a ponte junta a pessoa à frente por `segundos`. */
+  coletar(segundos: number): void {
+    this.#segurar((segundos + 10) * 1000)
+    this.#mandar({ tipo: 'coletar', segundos })
+  }
+
+  /** Uma foto do navegador: a ponte acha o rosto e devolve a amostra. */
+  analisar(id: string, jpeg: Uint8Array): void {
+    this.#segurar(20_000)
+    this.#mandar({
+      tipo: 'analisar',
+      id,
+      jpeg: Buffer.from(jpeg).toString('base64'),
+    })
+  }
+
   /** Mantém a sessão de pé por `ms`, mesmo sem ninguém assistindo. */
   #segurar(ms: number): void {
     this.#soltarPedido ??= this.assistir(PEDIDO_POR_VOZ)
@@ -438,6 +467,8 @@ export class PonteDaCamera implements ControleDaCamera {
       miniatura?: unknown
       corpo?: unknown
       jpeg?: unknown
+      id?: unknown
+      roupa?: unknown
       ligado?: unknown
       motivo?: unknown
       nome?: unknown
@@ -495,6 +526,31 @@ export class PonteDaCamera implements ControleDaCamera {
         ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
         ...biometria(evento),
       })
+      return
+    }
+
+    if (evento.tipo === 'coleta_amostra') {
+      for (const tipo of ['rosto', 'roupa'] as const) {
+        const amostra = amostraDaPonte(tipo, evento[tipo])
+        if (amostra !== undefined) this.#ouvintes?.aoColetar?.(amostra)
+      }
+      return
+    }
+
+    if (evento.tipo === 'coleta_fim') {
+      this.#ouvintes?.aoTerminarAColeta?.()
+      return
+    }
+
+    if (evento.tipo === 'analise' && typeof evento.id === 'string') {
+      const amostra = amostraDaPonte('rosto', evento.rosto)
+      this.#ouvintes?.aoAnalisar?.(
+        evento.id,
+        amostra ??
+          (typeof evento.motivo === 'string'
+            ? evento.motivo
+            : 'a foto não serviu'),
+      )
       return
     }
 
@@ -575,5 +631,24 @@ function biometria(evento: {
     ...(typeof evento.corpo === 'string'
       ? { corpo: Buffer.from(evento.corpo, 'base64') }
       : {}),
+  }
+}
+
+function amostraDaPonte(
+  tipo: AmostraDaPonte['tipo'],
+  bruta: unknown,
+): AmostraDaPonte | undefined {
+  if (typeof bruta !== 'object' || bruta === null) return undefined
+  const { vetor, qualidade, foto } = bruta as {
+    vetor?: unknown
+    qualidade?: unknown
+    foto?: unknown
+  }
+  if (!numeros(vetor)) return undefined
+  return {
+    tipo,
+    vetor,
+    ...(typeof qualidade === 'number' ? { qualidade } : {}),
+    ...(typeof foto === 'string' ? { foto: Buffer.from(foto, 'base64') } : {}),
   }
 }

@@ -17,6 +17,7 @@ mesmo erro que D23 evitou com o XTTS.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -300,6 +301,20 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                     transmissao.definir_zona(pedido["zona"])
                 elif pedido.get("tipo") == "seguir":
                     transmissao.seguir(pedido.get("ligar") is True)
+                elif pedido.get("tipo") == "coletar" and isinstance(
+                    pedido.get("segundos"), int | float
+                ):
+                    transmissao.coletar(float(pedido["segundos"]))
+                elif (
+                    pedido.get("tipo") == "analisar"
+                    and isinstance(pedido.get("id"), str)
+                    and isinstance(pedido.get("jpeg"), str)
+                ):
+                    try:
+                        jpeg = base64.b64decode(pedido["jpeg"], validate=True)
+                    except ValueError:
+                        continue
+                    transmissao.analisar_foto(pedido["id"][:40], jpeg)
                 elif (
                     pedido.get("tipo") == "identidade"
                     and isinstance(pedido.get("trilha"), int)

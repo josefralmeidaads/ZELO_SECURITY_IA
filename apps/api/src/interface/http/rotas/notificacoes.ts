@@ -11,6 +11,11 @@ import type {
   CanalDeAviso,
   FotosDaPassagem,
 } from '../../../domain/ports/canal-de-aviso.js'
+import {
+  SEGUNDOS_DA_COLETA,
+  type CadastrarBiometria,
+  type RetratoDoCadastro,
+} from '../../../application/use-cases/cadastrar-biometria.js'
 import type { ArquivoDePassagens } from '../../../infrastructure/camera/arquivo-de-passagens.js'
 import type { RostosConhecidos } from '../../../infrastructure/camera/rostos-conhecidos.js'
 import type { AvisoPorPush } from '../../../infrastructure/notificacao/aviso-por-push.js'
@@ -42,6 +47,15 @@ export interface DependenciasDeNotificacoes {
   readonly canais: () => CanaisDaCampainha
   /** Toca a campainha como se alguém tivesse chegado à porta agora. */
   readonly testarCampainha: () => Promise<void>
+  /** O cadastro da tela Biometria. */
+  readonly biometria?: {
+    readonly cadastro: CadastrarBiometria
+    ouvir(ouvinte: (retrato: RetratoDoCadastro) => void): void
+    cameras(): { id: string; nome: string }[]
+    /** Devolve o erro, ou `undefined` se a coleta começou. */
+    coletar(camera: string | undefined, segundos: number): string | undefined
+    analisar(id: string, jpeg: Uint8Array): string | undefined
+  }
 }
 
 /**
@@ -66,6 +80,7 @@ export function registrarRotasDeNotificacoes(
     nomear,
     canais,
     testarCampainha,
+    biometria,
   }: DependenciasDeNotificacoes,
 ): void {
   const sockets = new Set<SocketDeNotificacoes>()
@@ -125,6 +140,29 @@ export function registrarRotasDeNotificacoes(
     }
   }
 
+  function eventoDaBiometria(retrato: RetratoDoCadastro): EventoDeNotificacao {
+    return {
+      tipo: 'biometria',
+      estado: retrato.estado,
+      ...(retrato.nome === undefined ? {} : { nome: retrato.nome }),
+      ...(retrato.origem === undefined ? {} : { origem: retrato.origem }),
+      ...(retrato.termina === undefined
+        ? {}
+        : { termina: new Date(retrato.termina).toISOString() }),
+      amostras: retrato.amostras.map((amostra) => ({
+        indice: amostra.indice,
+        tipo: amostra.tipo,
+        qualidade: amostra.qualidade ?? null,
+        foto:
+          amostra.foto === undefined
+            ? null
+            : `data:image/jpeg;base64,${Buffer.from(amostra.foto).toString('base64')}`,
+      })),
+      ...(retrato.mensagem === undefined ? {} : { mensagem: retrato.mensagem }),
+      cameras: biometria?.cameras() ?? [],
+    }
+  }
+
   function transmitir(evento: EventoDeNotificacao = estado()): void {
     const texto = JSON.stringify(evento)
     for (const socket of sockets) {
@@ -138,6 +176,9 @@ export function registrarRotasDeNotificacoes(
 
   whatsapp.on('mudou', () => {
     transmitir()
+  })
+  biometria?.ouvir((retrato) => {
+    transmitir(eventoDaBiometria(retrato))
   })
   alexa.on('mudou', () => {
     transmitir()
@@ -198,6 +239,38 @@ export function registrarRotasDeNotificacoes(
       case 'rosto.esquecerAmostra':
         rostos.esquecerAmostra(pedido.id)
         break
+      case 'biometria.comecar': {
+        if (biometria === undefined) return
+        const erro =
+          biometria.cadastro.comecar(pedido.nome, pedido.fonte) ??
+          (pedido.fonte === 'camera'
+            ? biometria.coletar(pedido.camera, SEGUNDOS_DA_COLETA)
+            : undefined)
+        if (erro !== undefined) {
+          biometria.cadastro.cancelar()
+          responder(socket, false, erro)
+        }
+        return
+      }
+      case 'biometria.foto': {
+        if (biometria === undefined) return
+        const erro = biometria.analisar(
+          String(Date.now()),
+          Buffer.from(pedido.jpeg, 'base64'),
+        )
+        if (erro !== undefined) responder(socket, false, erro)
+        return
+      }
+      case 'biometria.descartar':
+        biometria?.cadastro.descartar(pedido.indice)
+        return
+      case 'biometria.salvar':
+        if (biometria === undefined) return
+        responder(socket, true, biometria.cadastro.salvar())
+        break
+      case 'biometria.cancelar':
+        biometria?.cadastro.cancelar()
+        return
       case 'push.vincular':
         push.vincular(pedido.assinatura, pedido.origem, pedido.nome)
         break
@@ -255,12 +328,31 @@ export function registrarRotasDeNotificacoes(
     transmitir()
   }
 
+  function responder(
+    socket: SocketDeNotificacoes,
+    ok: boolean,
+    mensagem: string,
+  ): void {
+    socket.send(
+      JSON.stringify({
+        tipo: 'resultado',
+        ok,
+        mensagem,
+      } satisfies EventoDeNotificacao),
+    )
+  }
+
   servidor.get(
     '/notificacoes',
     { websocket: true },
     (socket: SocketDeNotificacoes) => {
       sockets.add(socket)
       socket.send(JSON.stringify(estado()))
+      if (biometria !== undefined) {
+        socket.send(
+          JSON.stringify(eventoDaBiometria(biometria.cadastro.retrato())),
+        )
+      }
 
       socket.on('message', (dados: unknown) => {
         let pedido: PedidoDeNotificacao

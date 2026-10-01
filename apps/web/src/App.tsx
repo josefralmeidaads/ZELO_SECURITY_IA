@@ -43,6 +43,7 @@ import { Camera } from './Camera.js'
 import { aoPedirFoto } from './foto-pendente.js'
 import { FotoDaPassagem } from './FotoDaPassagem.js'
 import { Memoria } from './Memoria.js'
+import { Biometria } from './Biometria.js'
 import { ConfigCamera } from './ConfigCamera.js'
 import { Notificacoes } from './Notificacoes.js'
 import { Rotinas } from './Rotinas.js'
@@ -58,6 +59,7 @@ type NomeDeCamada =
   | 'camera'
   | 'avisos'
   | 'cameras'
+  | 'biometria'
 
 const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
   [
@@ -70,6 +72,7 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'camera', rotulo: 'câmera', atalho: '7' },
     { id: 'avisos', rotulo: 'avisos', atalho: '8' },
     { id: 'cameras', rotulo: 'config. câmera', atalho: '9' },
+    { id: 'biometria', rotulo: 'biometria', atalho: '0' },
   ]
 
 const CHAVE_DA_MOLDURA = 'iron:moldura'
@@ -498,6 +501,17 @@ export function App(): React.JSX.Element {
         largura="media"
       >
         {camada === 'cameras' && <ConfigCamera />}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'biometria'}
+        titulo="Biometria"
+        descricao="Quem o Zelo reconhece, de frente pelo rosto e de costas pela roupa do dia. Cadastre por uma câmera da casa ou pela deste aparelho; apague a amostra errada."
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="media"
+      >
+        {camada === 'biometria' && <Biometria />}
       </Camada>
 
       {/* A foto de uma passagem: é onde o push abre quando é tocado. */}

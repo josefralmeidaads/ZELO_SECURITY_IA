@@ -34,7 +34,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -88,6 +88,26 @@ INTERVALO_DA_ANCORA_S = 0.5
 # ~20 ms de CPU, e no máximo três rostos mandados por trilha.
 INTERVALO_DE_REVISTA_S = 1.0
 REVISTAS_POR_TRILHA = 3
+
+# O cadastro da tela Biometria (`coletar`): uma olhada a cada 0,35 s na pessoa
+# mais perto. Rosto só a partir de 0,5 de qualidade — o mesmo piso de aprender
+# sozinho —, e amostras parecidas demais com uma já coletada não contam: o que
+# se quer é o mesmo rosto em ângulos e luzes diferentes, e a roupa de frente,
+# de lado e de costas.
+INTERVALO_DA_COLETA_S = 0.35
+ROSTOS_NA_COLETA = 15
+ROUPAS_NA_COLETA = 12
+QUALIDADE_DA_COLETA = 0.5
+ROSTO_PARECIDO = 0.9
+ROUPA_PARECIDA = 0.93
+
+
+@dataclass(slots=True)
+class _Coleta:
+    ate: float
+    ultima: float = 0.0
+    rostos: list = field(default_factory=list)
+    roupas: list = field(default_factory=list)
 
 # O modelo que o SAFE_HOUSE mediu como o certo para esta câmera: `yolo26s`
 # genérico (COCO). Lá, 22 fine-tunings no quintal ficaram **piores** que ele, e
@@ -300,6 +320,11 @@ class Transmissao:
         self._com_rosto: set[int] = set()
         self._revistas: dict[int, int] = {}
         self._ultima_revista = 0.0
+        self._coleta: _Coleta | None = None
+        # Fotos do navegador (`analisar_foto`): um detector só delas — o da
+        # detecção roda noutra thread, e o YuNet não é seguro entre threads.
+        self._rostos_das_fotos = None
+        self._trava_das_fotos = threading.Lock()
         self._seguidor = Seguidor()
         zona_da_camera = ler_zona(zona) if zona else ZONA_DA_PORTA
         self._porta = VigiaDaPorta(zona_da_camera) if zona_da_camera else None
@@ -552,6 +577,112 @@ class Transmissao:
         self._nomeada_vista = None
         if por == "rosto":
             self._com_rosto = self._com_rosto | {trilha}
+
+    # --- o cadastro da tela Biometria -------------------------------------------
+
+    def coletar(self, segundos: float) -> None:
+        """Junta rostos e roupas da pessoa à frente por `segundos` — o cadastro."""
+        self._coleta = _Coleta(time.monotonic() + max(3.0, min(segundos, 60.0)))
+        print(f"[camera] coleta da biometria por {segundos:.0f}s")
+
+    def _coletar(self, bgr, pessoas: list[Pessoa], agora: float) -> None:  # noqa: ANN001
+        from .rosto import semelhanca
+
+        coleta = self._coleta
+        if coleta is None:
+            return
+        cheia = (
+            len(coleta.rostos) >= ROSTOS_NA_COLETA and len(coleta.roupas) >= ROUPAS_NA_COLETA
+        )
+        if agora >= coleta.ate or cheia:
+            self._coleta = None
+            print(f"[camera] coleta: {len(coleta.rostos)} rostos, {len(coleta.roupas)} roupas")
+            self._transmitir(
+                protocolo.evento(
+                    {
+                        "tipo": "coleta_fim",
+                        "rostos": len(coleta.rostos),
+                        "roupas": len(coleta.roupas),
+                    }
+                )
+            )
+            return
+        if self._rostos is None or not pessoas or agora - coleta.ultima < INTERVALO_DA_COLETA_S:
+            return
+        coleta.ultima = agora
+        # A mais perto da câmera: a de caixa mais alta.
+        pessoa = max(pessoas, key=lambda p: p.h)
+        try:
+            analise = self._rostos.analisar(bgr, pessoa)
+        except Exception as erro:  # noqa: BLE001 — um quadro ruim não para a coleta
+            print(f"[camera] coleta: análise falhou ({erro})")
+            return
+
+        evento: dict[str, object] = {"tipo": "coleta_amostra"}
+        if (
+            analise.assinatura is not None
+            and (analise.qualidade or 0) >= QUALIDADE_DA_COLETA
+            and len(coleta.rostos) < ROSTOS_NA_COLETA
+            and all(semelhanca(analise.assinatura, r) < ROSTO_PARECIDO for r in coleta.rostos)
+        ):
+            coleta.rostos.append(analise.assinatura)
+            evento["rosto"] = {
+                "vetor": analise.assinatura,
+                "qualidade": analise.qualidade,
+                "foto": _b64(analise.miniatura),
+            }
+        if (
+            analise.aparencia is not None
+            and len(coleta.roupas) < ROUPAS_NA_COLETA
+            and all(semelhanca(analise.aparencia, r) < ROUPA_PARECIDA for r in coleta.roupas)
+        ):
+            coleta.roupas.append(analise.aparencia)
+            evento["roupa"] = {"vetor": analise.aparencia, "foto": _b64(analise.corpo)}
+        if len(evento) > 1:
+            self._transmitir(protocolo.evento(evento))
+
+    def analisar_foto(self, pedido: str, jpeg: bytes) -> None:
+        """Uma foto da câmera do navegador: acha o rosto e devolve a amostra."""
+        threading.Thread(
+            target=self._analisar_foto, args=(pedido, jpeg), name="camera-foto", daemon=True
+        ).start()
+
+    def _analisar_foto(self, pedido: str, jpeg: bytes) -> None:
+        import cv2
+        import numpy as np
+
+        from .rosto import Rostos
+
+        resposta: dict[str, object] = {"tipo": "analise", "id": pedido}
+        try:
+            bgr = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if bgr is None:
+                raise ValueError("a foto não abriu")
+            with self._trava_das_fotos:
+                if self._rostos_das_fotos is None:
+                    self._rostos_das_fotos = Rostos()
+                # A foto inteira é a "pessoa": no navegador não há YOLO, e o
+                # rosto é o de quem está diante da câmera do aparelho.
+                analise = self._rostos_das_fotos.analisar(
+                    bgr, Pessoa(0.0, 0.0, 1.0, 1.0, 1.0)
+                )
+        except Exception as erro:  # noqa: BLE001
+            resposta["motivo"] = f"não deu para analisar a foto ({erro})"
+            self._transmitir(protocolo.evento(resposta))
+            return
+        if analise.assinatura is None:
+            resposta["motivo"] = "nenhum rosto de frente na foto"
+        elif (analise.qualidade or 0) < QUALIDADE_DA_COLETA:
+            resposta["motivo"] = (
+                f"rosto com qualidade {analise.qualidade:.0%} — chegue mais perto, de frente e com luz"
+            )
+        else:
+            resposta["rosto"] = {
+                "vetor": analise.assinatura,
+                "qualidade": analise.qualidade,
+                "foto": _b64(analise.miniatura),
+            }
+        self._transmitir(protocolo.evento(resposta))
 
     def _lembrar_onde_sumiu(self, agora: float) -> None:
         """A última caixa da trilha nomeada: a herança só vale perto dela."""
@@ -848,7 +979,11 @@ class Transmissao:
                         self._com_rosto = self._com_rosto | self._identidades.keys()
                 self._seguir(self._pessoas, agora)
                 self._conferir_posicao(bgr, agora)
-                self._vigiar_porta(self._pessoas, agora)
+                if self._coleta is not None:
+                    # O dono parado na porta para o cadastro: a campainha cala.
+                    self._coletar(bgr, self._pessoas, agora)
+                else:
+                    self._vigiar_porta(self._pessoas, agora)
                 mudanca = self._vigia.observar(bool(self._pessoas), agora)
                 if isinstance(mudanca, Chegada):
                     # A detecção sai na hora — é o push imediato. A foto espera.
@@ -1078,6 +1213,10 @@ class Transmissao:
                 )
             )
         return pessoas
+
+
+def _b64(dados: bytes | None) -> str | None:
+    return base64.b64encode(dados).decode("ascii") if dados else None
 
 
 def _biometria(analise) -> dict[str, object]:  # noqa: ANN001 — rosto.Rosto | None

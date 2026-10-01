@@ -66,7 +66,8 @@ export function Notificacoes(): React.JSX.Element {
         <p className="text-xs text-muted-foreground">
           Quem você nomeou — respondendo no WhatsApp ou na tela da foto. Ao
           passar de novo, o Zelo diz o nome. A assinatura do rosto fica só nesta
-          máquina; esquecer apaga de verdade.
+          máquina; esquecer apaga de verdade. Cada foto guardada, e o cadastro
+          de propósito, ficam na Biometria (0).
         </p>
         {estado.conhecidos.length === 0 ? (
           <p className="text-xs text-muted-foreground">ninguém ainda.</p>

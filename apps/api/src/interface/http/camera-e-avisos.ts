@@ -17,6 +17,10 @@ import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { AvisoPorPush } from '../../infrastructure/notificacao/aviso-por-push.js'
 import { AvisoPorWhatsApp } from '../../infrastructure/notificacao/aviso-por-whatsapp.js'
 import { CampainhaDaAlexa } from '../../infrastructure/notificacao/campainha-da-alexa.js'
+import {
+  CadastrarBiometria,
+  type RetratoDoCadastro,
+} from '../../application/use-cases/cadastrar-biometria.js'
 import { RelogioDoSistema } from '../../infrastructure/relogio-do-sistema.js'
 import { registrarRotaDaCamera } from './rotas/camera.js'
 import { registrarRotasDeCameras } from './rotas/cameras.js'
@@ -108,6 +112,18 @@ export function montarCameraEAvisos(
     alexa,
   ]
   const relogio = new RelogioDoSistema()
+
+  // O cadastro da tela Biometria: as amostras chegam pela ponte da câmera
+  // escolhida (ou da principal, para as fotos do navegador) e a tela vê pelo
+  // socket de notificações.
+  const ouvintesDaBiometria = new Set<(retrato: RetratoDoCadastro) => void>()
+  const cadastro = new CadastrarBiometria({
+    rostos,
+    relogio,
+    aoMudar: (retrato) => {
+      for (const ouvinte of ouvintesDaBiometria) ouvinte(retrato)
+    },
+  })
 
   // O resultado do "as câmeras estão com erro" sai pela voz do Zelo.
   aoVivo.definirAnunciador((texto) => {
@@ -321,6 +337,16 @@ export function montarCameraEAvisos(
         atual = undefined
         void avisar.saiu(duracaoS)
       },
+      aoColetar: (amostra) => {
+        cadastro.receber(amostra)
+      },
+      aoTerminarAColeta: () => {
+        cadastro.terminouAColeta()
+      },
+      aoAnalisar: (_id, resultado) => {
+        if (typeof resultado === 'string') cadastro.recusar(resultado)
+        else cadastro.receber(resultado)
+      },
       aoPararDeSeguir: (motivo) => {
         servidor.log.info({ camera: nome(), motivo }, 'câmera: parou de seguir')
         painel.mandarAoPipeline({
@@ -338,6 +364,29 @@ export function montarCameraEAvisos(
     whatsapp,
     alexa,
     camera: aoVivo,
+    biometria: {
+      cadastro,
+      ouvir: (ouvinte) => {
+        ouvintesDaBiometria.add(ouvinte)
+      },
+      cameras: () =>
+        cameras
+          .listar()
+          .map((camera) => ({ id: camera.id, nome: camera.nome })),
+      coletar: (id, segundos) => {
+        const ponte = aoVivo.ponte(id)
+        if (ponte === undefined) return 'Essa câmera não está cadastrada.'
+        ponte.coletar(segundos)
+        return undefined
+      },
+      analisar: (id, jpeg) => {
+        const ponte = aoVivo.ponte()
+        if (ponte === undefined)
+          return 'Nenhuma câmera cadastrada para analisar.'
+        ponte.analisar(id, jpeg)
+        return undefined
+      },
+    },
     preferencias,
     passagens,
     rostos,
