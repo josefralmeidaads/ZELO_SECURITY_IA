@@ -59,9 +59,15 @@ from .protocolo import (
     qualidade_da_foto,
     separar_adts,
 )
+from .fonte_rtsp import CanalRtsp
 from .sessao_yoosee import CanalDeVideo, Credencial, eh_video, tipo_nal_hevc
 
 PASTA = Path(__file__).resolve().parent
+
+# Com ela, o vídeo vem por RTSP (`fonte_rtsp.py`) e a DLL da Yoosee fica de
+# fora — é o caminho de qualquer câmera IP. Ex.: rtsp://admin:<senha>@IP:554/onvif1
+# (a senha vai com os caracteres especiais escapados: `@` vira `%40`).
+RTSP_URL = os.environ.get("CAMERA_RTSP_URL", "")
 
 # O modelo que o SAFE_HOUSE mediu como o certo para esta câmera: `yolo26s`
 # genérico (COCO). Lá, 22 fine-tunings no quintal ficaram **piores** que ele, e
@@ -314,8 +320,11 @@ class Transmissao:
 
     def _conectar(self) -> None:
         try:
-            credencial = self._obter_credencial()
-            canal = CanalDeVideo(credencial, self._device_id)
+            canal: CanalDeVideo | CanalRtsp
+            if RTSP_URL:
+                canal = CanalRtsp(RTSP_URL)
+            else:
+                canal = CanalDeVideo(self._obter_credencial(), self._device_id)
             canal.abrir()
         except Exception as erro:  # noqa: BLE001 — vira estado, não traceback
             self._falhar(f"não consegui abrir a câmera: {erro}")
@@ -421,6 +430,7 @@ class Transmissao:
             "descartados": self._descartados,
             "inferenciaMs": round(self._inferencia_ms, 1),
             "seguindo": self._seguidor.ligado,
+            "fonte": "rtsp" if RTSP_URL else "yoosee",
             # O painel desenha a zona por cima do vídeo: é como o dono confere
             # se ela ainda cai na grade.
             "zonaDaPorta": [list(p) for p in self._porta.zona] if self._porta else None,
