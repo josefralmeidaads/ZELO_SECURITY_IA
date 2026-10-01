@@ -45,6 +45,7 @@ from .audio.reproducao import (
     AltoFalanteIndisponivel,
     Falante,
     achar_entrada,
+    campainha,
     achar_saida,
 )
 from .audio.vigia import (
@@ -534,6 +535,30 @@ def _falar(falante: Falante, sintetizador, texto: str) -> None:  # noqa: ANN001
     falante.aguardar_silencio()
 
 
+def _tocar_campainha(
+    cerebro: Cerebro,
+    falante: Falante,
+    sintetizador,  # noqa: ANN001
+    texto: str,
+) -> None:
+    """O "dim-dom" e a frase de quem chegou à porta — aqui e nos navegadores.
+
+    O mesmo áudio vai à placa da máquina e, pelo `FalanteRemoto` sem destino,
+    a todo painel aberto: o celular na Tela de Início, o notebook. A campainha
+    viaja junto com a fala, no mesmo fluxo, e por isso nunca sai fora de ordem
+    nem por cima dela.
+    """
+    remoto = FalanteRemoto(cerebro, sintetizador.taxa_de_amostragem, aviso=True)
+    som = campainha(sintetizador.taxa_de_amostragem)
+    falante.enfileirar(som)
+    remoto.enfileirar(som)
+    for pedaco in sintetizador.sintetizar_em_pedacos(texto):
+        falante.enfileirar(pedaco)
+        remoto.enfileirar(pedaco)
+    remoto.aguardar_silencio()
+    falante.aguardar_silencio()
+
+
 def _responder(
     cerebro: Cerebro,
     sintetizador,  # noqa: ANN001  # SintetizadorPiper; evita import só para o tipo
@@ -877,7 +902,10 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # quem é dono do alto-falante é ele, e falar por cima de uma resposta em
     # andamento embaralharia as duas. Tamanho 2: aviso atrasado demais já não
     # é aviso.
-    avisos: queue.Queue[str] = queue.Queue(maxsize=2)
+    #
+    # Com a campainha (`True`), o aviso toca o "dim-dom" antes e sai também em
+    # todo navegador com o painel aberto — o celular e o outro computador.
+    avisos: queue.Queue[tuple[str, bool]] = queue.Queue(maxsize=2)
 
     # Um estado por satélite (fase 9).
     #
@@ -1068,7 +1096,7 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             texto = str(ordem.get("texto", "")).strip()
             if texto:
                 try:
-                    avisos.put_nowait(texto)
+                    avisos.put_nowait((texto, bool(ordem.get("campainha"))))
                 except queue.Full:
                     print(f"{AMBAR}aviso descartado (fila cheia): {texto}{FIM}")
             return
@@ -1230,8 +1258,15 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                 except queue.Empty:
                     pass
                 else:
-                    print(f"{AMBAR}● AVISO{FIM}  {aviso}")
-                    _falar(falante, sintetizador, aviso)
+                    texto, com_campainha = aviso
+                    print(
+                        f"{AMBAR}● {'CAMPAINHA' if com_campainha else 'AVISO'}{FIM}"
+                        f"  {texto}"
+                    )
+                    if com_campainha:
+                        _tocar_campainha(cerebro, falante, sintetizador, texto)
+                    else:
+                        _falar(falante, sintetizador, texto)
                     # A própria fala volta pela caixa: sem descartar, o "senhor"
                     # do aviso chegaria ao detector de wake word.
                     microfone.descartar_acumulado()

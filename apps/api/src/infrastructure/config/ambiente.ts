@@ -178,6 +178,33 @@ const EsquemaAmbiente = z.object({
    */
   PONTE_CAMERA_URL: z.url().default('ws://127.0.0.1:8790/fluxo'),
 
+  /**
+   * Onde o Tailscale Funnel publica `/publico` na internet — a foto do push
+   * abrindo fora de casa, sem Tailscale no celular. Ex.:
+   * `https://<máquina>.<tailnet>.ts.net:10000`. Sem ela, o push só abre no
+   * tailnet. Só o prefixo `/publico` é publicado, e cada link é assinado para
+   * uma passagem (`infrastructure/camera/link-publico.ts`).
+   */
+  PUBLICO_URL: z.url().optional(),
+
+  /**
+   * Os Echos que tocam a campainha da porta, pelos nomes do app Alexa,
+   * separados por vírgula. Vazio: todos os que têm alto-falante.
+   */
+  ALEXA_DISPOSITIVOS: z
+    .string()
+    .default('')
+    .transform((texto) =>
+      texto
+        .split(',')
+        .map((nome) => nome.trim())
+        .filter((nome) => nome !== ''),
+    ),
+  /** Som da biblioteca da Amazon tocado antes da frase. */
+  ALEXA_SOM: z.string().min(1).default('amzn_sfx_doorbell_chime_02'),
+  /** O proxy de login da Amazon, em 127.0.0.1 — usado uma vez. */
+  ALEXA_PORTA_LOGIN: z.coerce.number().int().min(1).max(65_535).default(3456),
+
   // --- Painel (fase 5) ---
   /**
    * Origens do painel no Vite, separadas por vírgula.

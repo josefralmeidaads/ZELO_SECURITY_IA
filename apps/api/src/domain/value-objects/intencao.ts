@@ -22,6 +22,8 @@ export type Intencao =
   | RotinaResolvida
   | FatoDitado
   | PainelPedido
+  | CameraGirada
+  | PessoaSeguida
   | InterfacePedida
   | HoraPedida
   | ProgramaPedido
@@ -84,6 +86,32 @@ export interface PainelPedido {
    * de abrir. Fechar a câmera é também o que devolve a GPU ao Ollama.
    */
   readonly fechar?: true
+}
+
+export type DirecaoDaCamera = 'CIMA' | 'BAIXO' | 'ESQUERDA' | 'DIREITA'
+
+/**
+ * "Mova a câmera para a direita" — o PTZ da Entrada, por voz.
+ *
+ * Não passa pelo LLM pelo motivo de sempre: perguntado, ele diria "movi a
+ * câmera" sem ter mexido em nada. Um giro por pedido, do tamanho de segurar o
+ * botão do painel por um segundo.
+ */
+export interface CameraGirada {
+  readonly tipo: 'girar_camera'
+  readonly direcao: DirecaoDaCamera
+}
+
+/**
+ * "Siga a pessoa detectada" — a câmera gira sozinha para manter a pessoa no
+ * centro do quadro. `ligar: false` é o "pare de seguir".
+ *
+ * Quem segue é a ponte da câmera, ao lado do YOLO: a decisão precisa do
+ * quadro de agora, e ida e volta pela API atrasaria cada passo.
+ */
+export interface PessoaSeguida {
+  readonly tipo: 'seguir_pessoa'
+  readonly ligar: boolean
 }
 
 /**

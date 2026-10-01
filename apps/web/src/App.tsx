@@ -40,6 +40,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { Audio } from './Audio.js'
 import { Camera } from './Camera.js'
+import { aoPedirFoto } from './foto-pendente.js'
 import { FotoDaPassagem } from './FotoDaPassagem.js'
 import { Memoria } from './Memoria.js'
 import { Notificacoes } from './Notificacoes.js'
@@ -137,21 +138,23 @@ export function App(): React.JSX.Element {
     window.history.replaceState(null, '', window.location.pathname)
   }, [])
 
-  // Push tocado com o painel já aberto: o service worker avisa em vez de
-  // recarregar a página (ver public/sw.js).
-  useEffect(() => {
-    if (!('serviceWorker' in navigator)) return
-    const aoAvisar = (evento: MessageEvent<unknown>): void => {
-      const dado = evento.data as { tipo?: unknown; id?: unknown } | null
-      if (dado?.tipo === 'abrir-foto' && typeof dado.id === 'string') {
-        setFoto(dado.id)
-      }
-    }
-    navigator.serviceWorker.addEventListener('message', aoAvisar)
-    return () => {
-      navigator.serviceWorker.removeEventListener('message', aoAvisar)
-    }
-  }, [])
+  // Push tocado: a foto chega por `foto-pendente.ts`, que junta a mensagem do
+  // service worker e o id que ele deixa guardado para quando o iPhone
+  // recarrega a página no lugar de entregar a mensagem.
+  useEffect(
+    () =>
+      aoPedirFoto((id) => {
+        // Na URL também: se a página recarregar por qualquer motivo, o modal
+        // volta aberto — e a escuta não sobe para pedir o microfone.
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}?foto=${encodeURIComponent(id)}`,
+        )
+        setFoto(id)
+      }),
+    [],
+  )
 
   /**
    * Qual camada está aberta: **o pedido mais recente ganha**.

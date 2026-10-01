@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { AltoFalante } from './alto-falante.js'
 import { ligar, type Ligacao } from './api.js'
+import { aberturaDecidida, abertoPeloPush } from './foto-pendente.js'
 import {
   capturar,
   MicrofoneNegado,
@@ -68,9 +69,6 @@ function ehOutroAparelho(): boolean {
 }
 
 /** Quanto tempo o indicador de escuta fica aceso sem novidade do pipeline. */
-/** A página foi aberta pelo toque num push da câmera — ver o efeito da escuta. */
-const ABERTO_PELO_PUSH = new URLSearchParams(window.location.search).has('foto')
-
 const ESCUTA_EXPIRA_MS = 15_000
 
 /**
@@ -382,6 +380,17 @@ export function usePainel(): EstadoDoPainel {
           'destino' in pipeline &&
           pipeline.destino !== undefined &&
           pipeline.destino !== identidade.current
+        ) {
+          return
+        }
+
+        // A campainha da câmera já tocou nas caixas desta máquina. No painel
+        // aberto nela mesma, tocar de novo seria a frase duas vezes na sala.
+        if (
+          pipeline.tipo.startsWith('fala.') &&
+          'aviso' in pipeline &&
+          pipeline.aviso === true &&
+          !ehOutroAparelho()
         ) {
           return
         }
@@ -701,12 +710,25 @@ export function usePainel(): EstadoDoPainel {
    * Depende de `conectado` porque sem socket não há para onde mandar o áudio,
    * e porque a reconexão é o gatilho natural para tentar de novo.
    */
+  const [aberturaConhecida, setAberturaConhecida] = useState(false)
   useEffect(() => {
-    // Aberto por um push da câmera (`?foto=`): quem tocou quer ver a foto, não
-    // conversar. Subir o microfone aqui fazia o iPhone pedir a permissão de
-    // novo a cada notificação tocada — o "refresh pedindo permissões" de
-    // 2026-09-30. A escuta volta no botão, ou na próxima abertura normal.
-    if (ABERTO_PELO_PUSH) return
+    let viva = true
+    void aberturaDecidida.then(() => {
+      if (viva) setAberturaConhecida(true)
+    })
+    return () => {
+      viva = false
+    }
+  }, [])
+
+  useEffect(() => {
+    // Aberto por um push da câmera: quem tocou quer ver a foto, não conversar.
+    // Subir o microfone aqui fazia o iPhone pedir a permissão de novo a cada
+    // notificação tocada — o "refresh pedindo permissões" de 2026-09-30. Por
+    // isso a escuta **espera** saber como a página abriu: no iPhone, o push
+    // pode se anunciar só depois da carga (ver `foto-pendente.ts`). A escuta
+    // volta no botão, ou na próxima abertura normal.
+    if (!aberturaConhecida || abertoPeloPush()) return
     if (!podeFalar || !conectado || !ehOutroAparelho()) return
 
     // Já capturando quer dizer que o socket caiu e voltou por baixo de uma
@@ -721,7 +743,7 @@ export function usePainel(): EstadoDoPainel {
       return
     }
     iniciarEscuta()
-  }, [podeFalar, conectado, iniciarEscuta])
+  }, [aberturaConhecida, podeFalar, conectado, iniciarEscuta])
 
   const calar = useCallback(() => {
     ligacao.current?.enviar({ tipo: 'calar' })

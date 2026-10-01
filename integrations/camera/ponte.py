@@ -175,7 +175,22 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                 if pedido.get("tipo") == "quadro-chave":
                     transmissao.pedir_quadro_chave()
                 elif pedido.get("tipo") == "ptz" and pedido.get("direcao") in PTZ:
-                    transmissao.mover(str(pedido["direcao"]))
+                    passos = pedido.get("passos")
+                    if isinstance(passos, int) and passos > 1:
+                        transmissao.girar(str(pedido["direcao"]), passos)
+                    else:
+                        transmissao.mover(str(pedido["direcao"]))
+                elif pedido.get("tipo") == "seguir":
+                    transmissao.seguir(pedido.get("ligar") is True)
+                elif (
+                    pedido.get("tipo") == "identidade"
+                    and isinstance(pedido.get("trilha"), int)
+                    and isinstance(pedido.get("nome"), str)
+                    and isinstance(pedido.get("semelhanca"), int | float)
+                ):
+                    transmissao.rotular(
+                        pedido["trilha"], pedido["nome"][:60], float(pedido["semelhanca"])
+                    )
         except ConnectionClosed:
             pass
         finally:

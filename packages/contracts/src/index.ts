@@ -319,14 +319,24 @@ export const EventoDoPipelineSchema = z.discriminatedUnion('tipo', [
      * painel aberto no PC continua recebendo tudo.
      */
     destino: z.string().optional(),
+    /**
+     * Aviso da casa — a campainha da câmera — que **também** saiu na placa da
+     * máquina. O painel aberto nela mesma descarta: as caixas do PC já tocaram.
+     */
+    aviso: z.boolean().optional(),
   }),
   /** Um pedaço de PCM 16 bits mono, base64 — o mesmo formato da ida. */
   z.object({
     tipo: z.literal('fala.pedaco'),
     pcm: z.string(),
     destino: z.string().optional(),
+    aviso: z.boolean().optional(),
   }),
-  z.object({ tipo: z.literal('fala.fim'), destino: z.string().optional() }),
+  z.object({
+    tipo: z.literal('fala.fim'),
+    destino: z.string().optional(),
+    aviso: z.boolean().optional(),
+  }),
   /**
    * A volta acabou. Ele não está mais ouvindo, pensando nem falando.
    *
@@ -672,6 +682,14 @@ export const EstadoDoWhatsAppSchema = z.enum([
   'falhou',
 ])
 
+export const EstadoDaAlexaSchema = z.enum([
+  'desligada',
+  'iniciando',
+  'aguardando_login',
+  'conectada',
+  'falhou',
+])
+
 /**
  * Tudo o que a camada de notificações mostra. Empurrado inteiro a cada
  * mudança — é pouco, e mandar o todo evita dois lados discordando do estado.
@@ -693,6 +711,14 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
       erro: z.string().nullable(),
       numero: z.string(),
     }),
+    /** A campainha nos Echos. */
+    alexa: z.object({
+      estado: EstadoDaAlexaSchema,
+      /** O proxy de login da Amazon, em 127.0.0.1, enquanto ninguém entrou. */
+      loginUrl: z.string().nullable(),
+      erro: z.string().nullable(),
+      dispositivos: z.array(z.string()),
+    }),
     /** Câmera e YOLO rodando mesmo com o painel fechado. */
     vigilancia: z.boolean(),
     /** Quem o dono já nomeou, e com quantas fotos do rosto cada um. */
@@ -704,11 +730,19 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     id: z.string(),
     em: z.string(),
     confianca: z.number(),
-    temRosto: z.boolean(),
-    /** Havia rosto de frente — dá para nomear e reconhecer depois. */
+    /** A foto sai depois da detecção, quando a pessoa entra inteira no quadro. */
+    temFoto: z.boolean(),
+    temRecorte: z.boolean(),
+    /** O recorte é um rosto de frente (reconhece para sempre). */
+    rostoVisivel: z.boolean(),
+    /** Dá para nomear e reconhecer depois — pelo rosto ou pela roupa. */
     reconhecivel: z.boolean(),
     reconhecida: z
-      .object({ nome: z.string(), semelhanca: z.number() })
+      .object({
+        nome: z.string(),
+        semelhanca: z.number(),
+        por: z.enum(['rosto', 'aparencia']),
+      })
       .nullable(),
     /** A resposta do dono: nome, `null` para anônima, ausente se não respondeu. */
     nome: z.string().nullable().optional(),
@@ -742,12 +776,18 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   }),
   z.object({ tipo: z.literal('vigilancia'), ligada: z.boolean() }),
   z.object({ tipo: z.literal('testar') }),
+  z.object({ tipo: z.literal('alexa.conectar') }),
+  z.object({ tipo: z.literal('alexa.desconectar') }),
+  /** A campainha inteira — Jarvis, navegadores, Alexa, push e WhatsApp. */
+  z.object({ tipo: z.literal('campainha.testar') }),
   z.object({ tipo: z.literal('passagem.ler'), id: z.string() }),
   z.object({
     tipo: z.literal('passagem.nomear'),
     id: z.string(),
-    /** `null` = deixar anônima. */
-    nome: z.string().trim().min(1).max(40).nullable(),
+    /** "Você conhece esta pessoa?" — o select da tela da foto. */
+    conhece: z.boolean(),
+    /** Obrigatório com `conhece`. */
+    nome: z.string().trim().min(1).max(40).optional(),
   }),
   /** Esquecer alguém de verdade: nome e todas as fotos do rosto. */
   z.object({ tipo: z.literal('rosto.esquecer'), nome: z.string() }),

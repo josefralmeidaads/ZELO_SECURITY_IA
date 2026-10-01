@@ -1,7 +1,9 @@
 import type {
   AnunciadorDeVoz,
   AvisoDaCamera,
+  Campainha,
   CanalDeAviso,
+  FotosDaPassagem,
   RegistroDePassagens,
   RepositorioDeRostos,
 } from '../../domain/ports/canal-de-aviso.js'
@@ -13,32 +15,59 @@ import {
 import { FUSO_DA_CASA } from '../../domain/services/hora-por-extenso.js'
 import {
   reconhecer,
+  type Assinaturas,
   type Reconhecimento,
 } from '../../domain/services/reconhecer-rosto.js'
 
-export interface Chegada {
+export interface Deteccao {
   readonly passagemId: string
   readonly confianca: number
   readonly quantidade: number
+}
+
+export interface Fotografia {
+  readonly passagemId: string
   readonly original?: Uint8Array
   readonly rosto?: Uint8Array
-  /** Só existe com rosto de frente — de costas não há o que reconhecer. */
-  readonly assinatura?: readonly number[]
+  readonly assinaturas: Assinaturas
+  /** A trilha do fotografado: é por ela que se sabe se é quem está na porta. */
+  readonly trilha?: number
+}
+
+export interface ChegadaNaPorta {
+  readonly passagemId?: string
+  /** A trilha de quem chegou à grade. */
+  readonly trilha?: number
+  /** O nome que o overlay já dava a essa trilha, se algum. */
+  readonly nome?: string
 }
 
 /**
- * Alguém passou pela câmera da Entrada: o Jarvis fala, o celular recebe, e —
- * se for alguém que ele não conhece — pergunta o nome.
+ * Quanto a campainha espera a foto da passagem para saber o nome.
  *
- * Dois momentos por passagem, e só dois — a regra de "uma chegada, uma saída"
- * é da ponte, que vê os quadros. Aqui se decide o que dizer e para onde.
+ * A foto sai quando a pessoa está inteira no quadro (até 6s depois da
+ * detecção), e quem vem da rua costuma chegar à grade depois disso. Quando
+ * não, a campainha não espera mais que isto: porteiro que demora não serve.
+ */
+const PRAZO_DA_FOTO_MS = 4_000
+
+/**
+ * Alguém passou pela câmera da Entrada.
  *
- * **Os canais correm em paralelo e falham sozinhos.** O push precisa ser
- * imediato; esperar o WhatsApp (que sobe um Chrome, resolve o número e envia
- * foto) antes dele jogaria fora justamente o motivo de ter push.
+ * Três momentos, e cada um fala por um canal diferente:
  *
- * **A pergunta do nome vem depois dos avisos**, como o Jose pediu: primeiro o
- * que aconteceu, depois o que fazer com isso.
+ * 1. **Detectou** — o push sai na hora, sem foto. A detecção não espera nada.
+ * 2. **Fotografou** — a ponte só tira a foto com a pessoa inteira no quadro
+ *    (pedido do Jose: o ciclista das 14:34 saiu cortado ao meio na borda).
+ *    Aqui o Jarvis fala, reconhece, e manda as fotos pelo WhatsApp. Conhecida:
+ *    fala o nome e não pergunta nada. Desconhecida: pergunta se o dono conhece.
+ * 3. **Chegou à porta** — passou da calçada para a grade da varanda: a
+ *    campainha toca no Jarvis (PC e navegadores) e na Alexa, com o nome de
+ *    quem é, e o push e o WhatsApp levam a foto.
+ * 4. **Saiu** — voz, push e WhatsApp com o tempo que ficou.
+ *
+ * **Os canais correm em paralelo e falham sozinhos.** Um WhatsApp fora do ar
+ * não segura o push.
  *
  * O texto é fixo e não passa pelo LLM, pelo motivo de sempre neste projeto: o
  * fato é determinístico, e um modelo de 8B descreveria quem passou sem ter
@@ -46,95 +75,163 @@ export interface Chegada {
  */
 export class AvisarPassagemNaCamera {
   #chegouAs: string | undefined
-  #quem: string | undefined
+  #quem: Reconhecimento | undefined
+  #confianca = 0
+  #quantidade = 1
+  #trilhaDaFoto: number | undefined
+  /** O reconhecimento da foto desta passagem — a campainha espera por ele. */
+  #foto: Promise<Reconhecimento | undefined> | undefined
+  #entregarFoto: ((quem: Reconhecimento | undefined) => void) | undefined
 
   constructor(
     private readonly deps: {
-      readonly canais: readonly CanalDeAviso[]
+      /** O push: rápido, sem foto (o iPhone não mostra imagem). */
+      readonly imediatos: readonly CanalDeAviso[]
+      /** O WhatsApp: com as fotos, e é onde a conversa do nome acontece. */
+      readonly comFoto: readonly CanalDeAviso[]
       readonly voz: AnunciadorDeVoz
+      /** O Jarvis e a Alexa, quando alguém chega à porta. */
+      readonly campainhas?: readonly Campainha[]
+      /** As fotos guardadas da passagem, para o aviso da porta. */
+      readonly fotosDa?: (passagemId: string) => FotosDaPassagem | undefined
       readonly relogio: Relogio
       readonly rostos: RepositorioDeRostos
       readonly passagens: RegistroDePassagens
-      /** Pergunta, depois dos avisos, se o dono quer dar nome à pessoa. */
-      readonly perguntarNome?: (passagemId: string) => Promise<void>
+      /**
+       * Depois das fotos: "Você conhece essa pessoa?" para desconhecida, ou
+       * "Parece ser José — é ele?" quando foi reconhecida só pela roupa e a
+       * foto tem rosto (o SIM ensina o rosto).
+       */
+      readonly perguntar?: (
+        passagemId: string,
+        hora: string,
+        sugestao?: string,
+      ) => Promise<void>
       readonly aoFalhar?: (canal: string, erro: unknown) => void
     },
   ) {}
 
-  async chegou(chegada: Chegada): Promise<Reconhecimento | undefined> {
+  async detectou(deteccao: Deteccao): Promise<void> {
     const hora = horaCurta(this.deps.relogio.agora())
     this.#chegouAs = hora
+    this.#quem = undefined
+    this.#confianca = deteccao.confianca
+    this.#quantidade = deteccao.quantidade
+    this.#trilhaDaFoto = undefined
+    this.#entregarFoto?.(undefined)
+    this.#foto = new Promise((entregar) => {
+      this.#entregarFoto = entregar
+    })
 
-    const reconhecida =
-      chegada.assinatura === undefined
-        ? undefined
-        : reconhecer(chegada.assinatura, this.deps.rostos.listar())
-    this.#quem = reconhecida?.nome
+    const quem =
+      deteccao.quantidade > 1
+        ? `${String(deteccao.quantidade)} pessoas detectadas`
+        : 'Pessoa detectada'
+    await this.#enviar(this.deps.imediatos, {
+      tipo: 'deteccao',
+      titulo: 'Pessoa na câmera da entrada',
+      texto: `${quem} às ${hora} · ${porcento(deteccao.confianca)} de confiança. A foto vem no WhatsApp.`,
+      passagemId: deteccao.passagemId,
+    })
+  }
 
-    // "Reconheci José" e não "José identificado": o particípio teria gênero, e
-    // o nome não diz qual.
+  async fotografou(foto: Fotografia): Promise<Reconhecimento | undefined> {
+    const hora = this.#chegouAs ?? horaCurta(this.deps.relogio.agora())
+    const reconhecida = reconhecer(
+      foto.assinaturas,
+      this.deps.rostos.listar(),
+      this.deps.relogio.agora().getTime(),
+    )
+    this.#quem = reconhecida
+    this.#trilhaDaFoto = foto.trilha
+    this.#entregarFoto?.(reconhecida)
+    this.#entregarFoto = undefined
+
+    // As frases são as do Jose, ditadas em 2026-09-30. Pela roupa, o ", pela
+    // roupa" no fim é o que separa certeza de sugestão: o rosto afirma, a
+    // aparência só aponta.
     this.deps.voz.dizer(
       reconhecida === undefined
         ? 'Senhor, pessoa identificada passando na câmera.'
-        : `Senhor, reconheci ${reconhecida.nome} na câmera.`,
+        : reconhecida.por === 'rosto'
+          ? `Senhor, pessoa ${reconhecida.nome} identificado na câmera.`
+          : `Senhor, pessoa ${reconhecida.nome} identificado na câmera, pela roupa.`,
     )
 
-    const confianca = `${String(Math.round(chegada.confianca * 100))}%`
     const quem =
-      reconhecida !== undefined
-        ? `${reconhecida.nome} reconhecido(a) — ${String(Math.round(reconhecida.semelhanca * 100))}% de semelhança do rosto`
-        : chegada.quantidade > 1
-          ? `${String(chegada.quantidade)} pessoas identificadas`
+      reconhecida === undefined
+        ? this.#quantidade > 1
+          ? `${String(this.#quantidade)} pessoas identificadas`
           : 'Pessoa identificada'
+        : reconhecida.por === 'rosto'
+          ? `${reconhecida.nome}, pelo rosto (${porcento(reconhecida.semelhanca)} de semelhança)`
+          : `Parece ser ${reconhecida.nome}, pela roupa (${porcento(reconhecida.semelhanca)} de semelhança)`
+    const titulo =
+      reconhecida === undefined
+        ? 'Pessoa na câmera da entrada'
+        : `${reconhecida.nome} na câmera da entrada`
+    const texto = `${quem} às ${hora} · ${porcento(this.#confianca)} de confiança.`
 
-    await this.#enviar({
+    const aviso: AvisoDaCamera = {
       tipo: 'chegada',
-      titulo:
-        reconhecida === undefined
-          ? 'Pessoa na câmera da entrada'
-          : `${reconhecida.nome} na câmera da entrada`,
-      texto: `${quem} às ${hora} · ${confianca} de confiança.`,
-      ...(chegada.original === undefined
+      titulo,
+      texto,
+      passagemId: foto.passagemId,
+      ...(foto.original === undefined
         ? {}
         : {
             fotos: {
-              passagemId: chegada.passagemId,
-              original: chegada.original,
-              ...(chegada.rosto === undefined ? {} : { rosto: chegada.rosto }),
-              rostoVisivel: chegada.assinatura !== undefined,
+              passagemId: foto.passagemId,
+              original: foto.original,
+              ...(foto.rosto === undefined ? {} : { rosto: foto.rosto }),
+              rostoVisivel: foto.assinaturas.rosto !== undefined,
             },
           }),
-    })
+    }
+    // Conhecida ganha um segundo push, agora com o nome — o primeiro só dizia
+    // "pessoa". Desconhecida não: o push já saiu, e a conversa é no WhatsApp.
+    await this.#enviar(
+      reconhecida === undefined
+        ? this.deps.comFoto
+        : [...this.deps.imediatos, ...this.deps.comFoto],
+      aviso,
+    )
 
-    // Só se há rosto para lembrar: nomear uma foto de costas não ensinaria o
-    // reconhecimento a nada, e a pergunta viraria ruído.
+    const confirmar =
+      reconhecida?.por === 'aparencia' && foto.assinaturas.rosto !== undefined
     if (
-      reconhecida === undefined &&
-      chegada.assinatura !== undefined &&
-      this.deps.perguntarNome !== undefined
+      (reconhecida === undefined || confirmar) &&
+      this.deps.perguntar !== undefined
     ) {
       try {
-        await this.deps.perguntarNome(chegada.passagemId)
+        await this.deps.perguntar(
+          foto.passagemId,
+          hora,
+          confirmar ? reconhecida.nome : undefined,
+        )
       } catch (erro) {
-        this.deps.aoFalhar?.('pergunta do nome', erro)
+        this.deps.aoFalhar?.('pergunta', erro)
       }
     }
     return reconhecida
   }
 
   async saiu(duracaoS: number): Promise<void> {
-    const quem = this.#quem
+    const quem = this.#quem?.nome
     this.deps.voz.dizer(
       quem === undefined
         ? `Senhor, a pessoa identificada anteriormente permaneceu por ${duracaoFalada(duracaoS)} na câmera.`
-        : `Senhor, ${quem} permaneceu por ${duracaoFalada(duracaoS)} na câmera.`,
+        : `Senhor, pessoa ${quem} permaneceu por ${duracaoFalada(duracaoS)} na câmera.`,
     )
 
     const chegada =
       this.#chegouAs === undefined ? '' : ` Chegou às ${this.#chegouAs}.`
     this.#chegouAs = undefined
     this.#quem = undefined
-    await this.#enviar({
+    this.#entregarFoto?.(undefined)
+    this.#entregarFoto = undefined
+    this.#foto = undefined
+    await this.#enviar([...this.deps.imediatos, ...this.deps.comFoto], {
       tipo: 'saida',
       titulo:
         quem === undefined
@@ -145,36 +242,152 @@ export class AvisarPassagemNaCamera {
   }
 
   /**
-   * O dono respondeu: um nome, ou `null` para deixar anônima.
+   * Alguém chegou à grade da varanda vindo da rua: a campainha.
    *
-   * Devolve a frase de confirmação — quem perguntou é quem responde, pelo
-   * mesmo canal.
+   * Pedido do Jose em 2026-10-01, com o vídeo dele mesmo entrando pela grade.
+   * A frase é a mesma em todo lugar — caixas do PC, navegadores, Alexa — e a
+   * campainha toca antes dela em cada um. Desconhecida: "alguém", e a
+   * pergunta "você conhece?" volta ao WhatsApp, agora que a pessoa está na
+   * porta. Conhecida: o nome, sem pergunta.
    */
-  nomear(passagemId: string, nome: string | null): string {
-    this.deps.passagens.marcar(passagemId, nome)
-    if (nome === null) return 'Certo, senhor. A pessoa fica anônima.'
+  async naPorta(porta: ChegadaNaPorta): Promise<void> {
+    const quem = await this.#quemChegou(porta)
+    const hora = horaCurta(this.deps.relogio.agora())
+    const nome = quem?.nome
+    const frase =
+      nome === undefined
+        ? 'Senhor, alguém está na porta de entrada da sua casa.'
+        : quem?.por === 'aparencia'
+          ? `Senhor, ${nome} está na porta de entrada da sua casa, pela roupa.`
+          : `Senhor, ${nome} está na porta de entrada da sua casa.`
 
-    const assinatura = this.deps.passagens.assinaturaDe(passagemId)
-    if (assinatura === undefined) {
-      return `Anotei ${nome}, mas o rosto não estava visível nesta foto — não dá para reconhecer da próxima vez.`
+    const fotos =
+      porta.passagemId === undefined
+        ? undefined
+        : this.deps.fotosDa?.(porta.passagemId)
+    const aviso: AvisoDaCamera = {
+      tipo: 'porta',
+      titulo:
+        nome === undefined
+          ? '🔔 Alguém na porta de entrada'
+          : `🔔 ${nome} na porta de entrada`,
+      texto:
+        nome === undefined
+          ? `Alguém chegou à porta de entrada às ${hora}. Toque para ver a foto e dizer se conhece.`
+          : `${nome} chegou à porta de entrada às ${hora}.`,
+      ...(porta.passagemId === undefined
+        ? {}
+        : { passagemId: porta.passagemId }),
+      ...(fotos === undefined ? {} : { fotos }),
     }
-    this.deps.rostos.lembrar(nome, assinatura)
-    return `Anotado, senhor: ${nome}. Da próxima vez que passar pela câmera, eu digo o nome.`
+
+    await Promise.all([
+      this.#tocar(frase),
+      this.#enviar([...this.deps.imediatos, ...this.deps.comFoto], aviso),
+    ])
+
+    if (
+      nome === undefined &&
+      porta.passagemId !== undefined &&
+      this.deps.perguntar !== undefined
+    ) {
+      try {
+        await this.deps.perguntar(porta.passagemId, hora)
+      } catch (erro) {
+        this.deps.aoFalhar?.('pergunta', erro)
+      }
+    }
   }
 
-  async #enviar(aviso: AvisoDaCamera): Promise<void> {
+  /**
+   * Quem está na porta: o reconhecido na foto, se for a mesma pessoa; senão
+   * o nome que o overlay já dava à trilha.
+   *
+   * "A mesma" é a trilha da foto — ou, com uma pessoa só na passagem, ela.
+   */
+  async #quemChegou(
+    porta: ChegadaNaPorta,
+  ): Promise<Pick<Reconhecimento, 'nome' | 'por'> | undefined> {
+    const foto = this.#foto
+    if (foto !== undefined) {
+      let prazo: ReturnType<typeof setTimeout> | undefined
+      const reconhecida = await Promise.race([
+        foto,
+        new Promise<undefined>((desistir) => {
+          prazo = setTimeout(() => {
+            desistir(undefined)
+          }, PRAZO_DA_FOTO_MS)
+        }),
+      ])
+      clearTimeout(prazo)
+      const mesma =
+        this.#quantidade === 1 ||
+        (porta.trilha !== undefined && porta.trilha === this.#trilhaDaFoto)
+      if (reconhecida !== undefined && mesma) return reconhecida
+    }
+    return porta.nome === undefined
+      ? undefined
+      : { nome: porta.nome, por: 'rosto' }
+  }
+
+  async #tocar(frase: string): Promise<void> {
+    const campainhas = this.deps.campainhas ?? []
     const resultados = await Promise.allSettled(
-      this.deps.canais.map((canal) => canal.enviar(aviso)),
+      campainhas.map((campainha) => campainha.tocar(frase)),
     )
     resultados.forEach((resultado, indice) => {
       if (resultado.status === 'rejected') {
-        this.deps.aoFalhar?.(
-          this.deps.canais[indice]?.nome ?? '?',
-          resultado.reason,
-        )
+        this.deps.aoFalhar?.(campainhas[indice]?.nome ?? '?', resultado.reason)
       }
     })
   }
+
+  /**
+   * O dono respondeu: um nome, ou `null` para deixar como desconhecida.
+   *
+   * Devolve a frase de confirmação — quem perguntou é quem responde, pelo
+   * mesmo canal. O que dá para prometer depende do que a foto mostrou.
+   */
+  nomear(passagemId: string, nome: string | null): string {
+    this.deps.passagens.marcar(passagemId, nome)
+    if (nome === null) {
+      return 'Certo, senhor. Continuo tratando como pessoa desconhecida.'
+    }
+
+    const assinaturas = this.deps.passagens.assinaturasDe(passagemId)
+    const rosto = assinaturas?.rosto
+    const aparencia = assinaturas?.aparencia
+    if (rosto === undefined && aparencia === undefined) {
+      return `Anotei ${nome} nesta passagem, senhor, mas a foto não serve para reconhecer da próxima vez.`
+    }
+    this.deps.rostos.lembrar(
+      nome,
+      { rosto, aparencia },
+      this.deps.relogio.agora().getTime(),
+    )
+    if (rosto !== undefined) {
+      return `Anotado, senhor: ${nome}. Quando passar de frente pela câmera, eu digo o nome.`
+    }
+    return `Anotado, senhor: ${nome}. Nesta foto o rosto não aparece, então reconheço pela roupa pelas próximas 4 horas. Quando passar de frente, confirmo com o senhor e aprendo o rosto.`
+  }
+
+  async #enviar(
+    canais: readonly CanalDeAviso[],
+    aviso: AvisoDaCamera,
+  ): Promise<void> {
+    const resultados = await Promise.allSettled(
+      canais.map((canal) => canal.enviar(aviso)),
+    )
+    resultados.forEach((resultado, indice) => {
+      if (resultado.status === 'rejected') {
+        this.deps.aoFalhar?.(canais[indice]?.nome ?? '?', resultado.reason)
+      }
+    })
+  }
+}
+
+function porcento(valor: number): string {
+  return `${String(Math.round(valor * 100))}%`
 }
 
 function horaCurta(quando: Date): string {

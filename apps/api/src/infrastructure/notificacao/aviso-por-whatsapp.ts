@@ -9,7 +9,10 @@ import type {
   AvisoDaCamera,
   CanalDeAviso,
 } from '../../domain/ports/canal-de-aviso.js'
-import { nomeRespondido } from '../../domain/services/reconhecer-rosto.js'
+import {
+  nomeRespondido,
+  simOuNao,
+} from '../../domain/services/reconhecer-rosto.js'
 import type { Guardado } from './aviso-por-push.js'
 
 // CommonJS: o pacote não tem export nomeado em ESM.
@@ -61,10 +64,35 @@ interface MensagemDaLib {
   readonly from: string
   readonly to: string
   readonly fromMe: boolean
+  readonly hasQuotedMsg?: boolean
+  getQuotedMessage?(): Promise<{
+    readonly id: { readonly _serialized: string }
+    readonly body?: string
+  } | null>
 }
 
-/** Quanto tempo a pergunta do nome espera resposta. */
-const PRAZO_DA_RESPOSTA_MS = 30 * 60_000
+/**
+ * Quanto tempo uma pergunta espera resposta. Generoso: o aviso pode ser lido
+ * horas depois. O que impede a resposta de batizar a pessoa errada não é o
+ * prazo, é saber a que passagem ela responde (ver `#qualPassagem`).
+ */
+const PRAZO_DA_RESPOSTA_MS = 6 * 60 * 60_000
+
+/** Quantas conversas abertas ao mesmo tempo — uma por passagem perguntada. */
+const CONVERSAS_ABERTAS = 10
+
+/**
+ * Onde está a conversa de cada passagem:
+ * - `conhece` — perguntou "Você conhece essa pessoa?"
+ * - `confirma` — perguntou "Parece ser José. É essa pessoa?"
+ * - `nome` — ouviu SIM (ou NÃO no confirma) e perguntou o nome.
+ */
+interface Conversa {
+  estado: 'conhece' | 'confirma' | 'nome'
+  readonly hora: string
+  readonly sugestao?: string
+  readonly ate: number
+}
 
 /**
  * O WhatsApp do canal alternativo — o mesmo `whatsapp-web.js` que o
@@ -97,7 +125,10 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   #erro: string | null = null
   #vigia: NodeJS.Timeout | undefined
   #reconectando: Promise<void> | undefined
-  #pergunta: { passagemId: string; ate: number } | undefined
+  /** Conversas abertas, por passagem, na ordem em que foram abertas. */
+  readonly #conversas = new Map<string, Conversa>()
+  /** Id da mensagem da pergunta → passagem: para quem responde citando. */
+  readonly #perguntas = new Map<string, string>()
   #destinoResolvido: { numero: string; id: string } | undefined
   readonly #enviadas = new Set<string>()
 
@@ -174,16 +205,42 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   /**
-   * "Quer dar um nome?" — mandado depois dos avisos da chegada.
+   * O chatbot do Jarvis, depois dos avisos da chegada.
    *
-   * A resposta vale por 30 minutos e só para a última passagem perguntada: uma
-   * resposta velha batizando a pessoa errada seria pior que nenhuma.
+   * Desconhecida: "Você conhece essa pessoa? SIM ou NÃO". SIM → "Qual é o
+   * nome?" → aprende. NÃO → segue como desconhecida. Dá para pular o SIM e
+   * responder direto com o nome.
+   *
+   * Reconhecida só pela roupa, com rosto na foto: "Parece ser José. É essa
+   * pessoa?" — o SIM ensina o rosto, que é o que reconhece de verdade.
+   *
+   * A hora vai no texto de propósito: com duas passagens seguidas, é ela que
+   * diz de qual pessoa se está falando, inclusive para quem responde citando a
+   * foto.
    */
-  async perguntarNome(passagemId: string): Promise<void> {
-    await this.#mandar(
-      '*Jarvis*\nQuer dar um nome a esta pessoa? Responda esta conversa com o nome (ex.: *José*) ou com *anônimo*. Com nome, da próxima vez eu digo quem é.',
-    )
-    this.#pergunta = { passagemId, ate: Date.now() + PRAZO_DA_RESPOSTA_MS }
+  async perguntar(
+    passagemId: string,
+    hora: string,
+    sugestao?: string,
+  ): Promise<void> {
+    const texto =
+      sugestao === undefined
+        ? `*Jarvis*\nVocê conhece essa pessoa (passagem das ${hora})? Responda *SIM* ou *NÃO*.`
+        : `*Jarvis*\nParece ser *${sugestao}* (passagem das ${hora}). É essa pessoa? Responda *SIM* ou *NÃO*.`
+    const id = await this.#mandar(texto)
+    if (id !== undefined) this.#perguntas.set(id, passagemId)
+    this.#conversas.delete(passagemId)
+    this.#conversas.set(passagemId, {
+      estado: sugestao === undefined ? 'conhece' : 'confirma',
+      hora,
+      ...(sugestao === undefined ? {} : { sugestao }),
+      ate: Date.now() + PRAZO_DA_RESPOSTA_MS,
+    })
+    while (this.#conversas.size > CONVERSAS_ABERTAS) {
+      const velha = this.#conversas.keys().next().value
+      if (velha === undefined) break
+      this.#conversas.delete(velha)
+    }
   }
 
   /** A confirmação do nome, na mesma conversa. */
@@ -191,11 +248,12 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     await this.#mandar(`*Jarvis*\n${texto}`)
   }
 
+  /** Devolve o id da mensagem — quando a lib o devolve (mídia não devolve). */
   async #mandar(
     texto: string,
     jpeg?: Uint8Array,
     arquivo = 'foto.jpg',
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const cliente = this.#cliente
     if (cliente === undefined || this.#estado !== 'conectado') {
       throw new Error('WhatsApp não conectado — pareie pelo painel.')
@@ -222,12 +280,13 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     // anotar — e a legenda dela nunca parece resposta de nome mesmo.
     const id = (enviada as { id?: { _serialized?: string } } | undefined)?.id
       ?._serialized
-    if (id === undefined) return
+    if (id === undefined) return undefined
     this.#enviadas.add(id)
     if (this.#enviadas.size > 200) {
       const velha = this.#enviadas.values().next().value
       if (velha !== undefined) this.#enviadas.delete(velha)
     }
+    return id
   }
 
   async #destino(cliente: ClienteDaLib): Promise<string> {
@@ -244,15 +303,15 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   /**
-   * Uma mensagem nova em qualquer conversa: é a resposta do nome?
+   * Uma mensagem nova em qualquer conversa: é resposta ao chatbot?
    *
-   * Três condições, cada uma fecha um erro: há pergunta em aberto (senão uma
+   * Três condições, cada uma fecha um erro: há conversa aberta (senão uma
    * anotação qualquer para si mesmo viraria nome), é a conversa do número
    * configurado (ou a "mensagens para mim"), e não foi o Jarvis que mandou.
    */
-  #talvezResposta(mensagem: MensagemDaLib): void {
-    const pergunta = this.#pergunta
-    if (pergunta === undefined || Date.now() > pergunta.ate) return
+  async #talvezResposta(mensagem: MensagemDaLib): Promise<void> {
+    this.#esquecerVencidas()
+    if (this.#conversas.size === 0) return
     if (this.#enviadas.has(mensagem.id._serialized)) return
     if (mensagem.type !== 'chat') return
 
@@ -262,10 +321,82 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
       : mensagem.from === destino
     if (!daConversa) return
 
+    const passagemId = await this.#qualPassagem(mensagem)
+    const conversa =
+      passagemId === undefined ? undefined : this.#conversas.get(passagemId)
+    if (passagemId === undefined || conversa === undefined) return
+
+    const resposta = simOuNao(mensagem.body)
     const nome = nomeRespondido(mensagem.body)
-    if (nome === undefined) return
-    this.#pergunta = undefined
-    this.emit('nome', { passagemId: pergunta.passagemId, nome })
+
+    if (conversa.estado === 'confirma') {
+      if (resposta === 'sim' && conversa.sugestao !== undefined) {
+        this.#concluir(passagemId, conversa.sugestao)
+      } else if (resposta === 'nao') {
+        conversa.estado = 'nome'
+        await this.#mandar(
+          '*Jarvis*\nEntão quem é? Responda o nome, ou *NÃO* para deixar como desconhecida.',
+        )
+      } else if (typeof nome === 'string') {
+        this.#concluir(passagemId, nome)
+      }
+      return
+    }
+
+    if (conversa.estado === 'conhece' && resposta === 'sim') {
+      conversa.estado = 'nome'
+      await this.#mandar(
+        `*Jarvis*\nQual é o nome da pessoa da passagem das ${conversa.hora}?`,
+      )
+      return
+    }
+    if (resposta === 'nao' || nome === null) {
+      this.#concluir(passagemId, null)
+      return
+    }
+    // No `conhece`, responder direto com o nome pula o SIM.
+    if (typeof nome === 'string') this.#concluir(passagemId, nome)
+  }
+
+  /**
+   * A que passagem a mensagem responde.
+   *
+   * Citando a pergunta: pelo id dela. Citando a foto: pela hora que vai na
+   * legenda ("às 14:24") — a lib não devolve o id de mídia. Sem citar: a
+   * conversa aberta mais recente.
+   */
+  async #qualPassagem(mensagem: MensagemDaLib): Promise<string | undefined> {
+    if (mensagem.hasQuotedMsg === true && mensagem.getQuotedMessage) {
+      try {
+        const citada = await mensagem.getQuotedMessage()
+        const porId =
+          citada === null
+            ? undefined
+            : this.#perguntas.get(citada.id._serialized)
+        if (porId !== undefined) return porId
+        const hora = /(\d{2}:\d{2})/.exec(citada?.body ?? '')?.[1]
+        if (hora !== undefined) {
+          for (const [id, conversa] of [...this.#conversas].reverse()) {
+            if (conversa.hora === hora) return id
+          }
+        }
+      } catch {
+        // Citação que não carrega: cai na mais recente.
+      }
+    }
+    return [...this.#conversas.keys()].pop()
+  }
+
+  #concluir(passagemId: string, nome: string | null): void {
+    this.#conversas.delete(passagemId)
+    this.emit('nome', { passagemId, nome })
+  }
+
+  #esquecerVencidas(): void {
+    const agora = Date.now()
+    for (const [id, conversa] of this.#conversas) {
+      if (agora > conversa.ate) this.#conversas.delete(id)
+    }
   }
 
   async #reconectar(): Promise<void> {
@@ -321,10 +452,10 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     // `message_create` pega o que o dono digita no próprio celular (inclusive
     // na conversa consigo mesmo); `message`, o que chega de outro número.
     cliente.on('message_create', (mensagem: MensagemDaLib) => {
-      if (this.#cliente === cliente) this.#talvezResposta(mensagem)
+      if (this.#cliente === cliente) void this.#talvezResposta(mensagem)
     })
     cliente.on('message', (mensagem: MensagemDaLib) => {
-      if (this.#cliente === cliente) this.#talvezResposta(mensagem)
+      if (this.#cliente === cliente) void this.#talvezResposta(mensagem)
     })
 
     this.#definir('iniciando', null, null)

@@ -51,8 +51,19 @@ export class AvisoPorPush implements CanalDeAviso {
   readonly #guardado: Guardado
   readonly #chaves: ChavesVapid
 
-  constructor(guardado: Guardado) {
+  readonly #linkPublico:
+    ((passagemId: string) => string | undefined) | undefined
+
+  /**
+   * `linkPublico`: o endereço da foto que abre fora de casa (Funnel). Vai na
+   * carga, e o service worker usa quando o painel do tailnet não responde.
+   */
+  constructor(
+    guardado: Guardado,
+    linkPublico?: (passagemId: string) => string | undefined,
+  ) {
     this.#guardado = guardado
+    this.#linkPublico = linkPublico
     const salvas = guardado.ler(CHAVES)
     if (salvas === null) {
       this.#chaves = webpush.generateVAPIDKeys()
@@ -98,7 +109,11 @@ export class AvisoPorPush implements CanalDeAviso {
       texto: aviso.texto,
       // Relativo de propósito: o service worker resolve contra a origem de
       // quem assinou, que é a origem que o celular consegue abrir.
-      url: aviso.fotos === undefined ? '/' : `/?foto=${aviso.fotos.passagemId}`,
+      url: aviso.passagemId === undefined ? '/' : `/?foto=${aviso.passagemId}`,
+      publico:
+        aviso.passagemId === undefined
+          ? undefined
+          : this.#linkPublico?.(aviso.passagemId),
       tag: `camera-${aviso.tipo}`,
     })
 

@@ -5,6 +5,7 @@ import { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { FatoPessoal } from '../../domain/entities/fato-pessoal.js'
 import { Rotina } from '../../domain/entities/rotina.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
+import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
 import { ResolvedorDeIntencao } from '../../domain/services/resolvedor-de-intencao.js'
 import type { Comando } from '../../domain/value-objects/comando.js'
@@ -131,9 +132,13 @@ class MemoriaDeTeste implements GravadorDeFato {
   }
 }
 
-function processador(memoria = new MemoriaDeTeste()): ProcessarEnunciado {
+function processador(
+  memoria = new MemoriaDeTeste(),
+  camera?: ControleDaCamera,
+): ProcessarEnunciado {
   let contador = 0
   return new ProcessarEnunciado({
+    ...(camera === undefined ? {} : { camera }),
     resolvedor: new ResolvedorDeIntencao(0.5),
     controlador: new CasaDeTeste(CASA),
     rotinas: {
@@ -531,4 +536,44 @@ test('mas o nome numa frase longa continua conversa', async () => {
   // histórico está grande hoje" abriria a camada no meio da conversa.
   const desfecho = await processar('o histórico está grande hoje em dia')
   assert.equal(desfecho.tipo, 'conversar')
+})
+
+// --- PTZ e seguir por voz ---
+
+test('"mova a câmera para a direita" gira de verdade e confirma sem o LLM', async () => {
+  const pedidos: string[] = []
+  const camera: ControleDaCamera = {
+    girar: (direcao) => pedidos.push(`girar ${direcao}`),
+    seguir: (ligar) => pedidos.push(`seguir ${String(ligar)}`),
+  }
+  const agente = processador(new MemoriaDeTeste(), camera)
+
+  const giro = await agente.executar(
+    'sessao-1',
+    Enunciado.de('mova a câmera para direita'),
+  )
+  assert.equal(
+    giro.tipo === 'responder' ? giro.texto : '',
+    'Movendo a câmera para a direita, senhor.',
+  )
+
+  const seguir = await agente.executar(
+    'sessao-1',
+    Enunciado.de('siga a pessoa detectada'),
+  )
+  assert.equal(
+    seguir.tipo === 'responder' ? seguir.texto : '',
+    'Seguindo a pessoa na câmera, senhor.',
+  )
+  assert.deepEqual(pedidos, ['girar DIREITA', 'seguir true'])
+})
+
+test('sem câmera ligada ao agente, diz que não alcança — não finge', async () => {
+  const desfecho = await processar('mova a câmera para cima')
+
+  assert.equal(desfecho.interacao.resultado, 'falha')
+  assert.match(
+    desfecho.tipo === 'responder' ? desfecho.texto : '',
+    /Não alcanço a câmera/,
+  )
 })

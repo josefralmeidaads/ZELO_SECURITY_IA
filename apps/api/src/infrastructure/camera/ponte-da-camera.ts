@@ -1,5 +1,7 @@
 import { WebSocket } from 'node:http'
 
+import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
+
 /**
  * Quem assiste a câmera pelo painel. A API repassa, não interpreta: o quadro
  * binário vai ao navegador do jeito que a ponte o montou.
@@ -19,20 +21,41 @@ export const DIRECOES: ReadonlySet<string> = new Set([
   'DIREITA',
 ])
 
-export interface ChegadaNaCamera {
+export interface DeteccaoNaCamera {
   readonly confianca: number
   readonly quantidade: number
+}
+
+/** A foto da passagem — sai quando a pessoa entrou inteira no quadro. */
+export interface FotoNaCamera {
   /** O quadro inteiro, com as pessoas marcadas. */
   readonly original?: Uint8Array
-  /** O rosto de perto (ou a cabeça, de costas). */
-  readonly rosto?: Uint8Array
-  /** A assinatura do SFace — só com rosto de frente. */
+  /** O rosto de perto, ou a pessoa inteira ampliada. */
+  readonly recorte?: Uint8Array
+  /** SFace — só com rosto de frente. */
   readonly assinatura?: readonly number[]
+  /** Re-identificação do corpo inteiro. */
+  readonly aparencia?: readonly number[]
+  /** A trilha do rastreador em que o fotografado está — onde o nome pendura. */
+  readonly trilha?: number
+}
+
+/** Alguém chegou à grade da varanda vindo da rua — a campainha. */
+export interface ChegadaNaPortaDaCamera {
+  readonly trilha?: number
+  /** O nome que o overlay já dava a essa trilha. */
+  readonly nome?: string
+  /** `entrou` pela grade, ou ficou `parada` nela. */
+  readonly motivo: string
 }
 
 export interface OuvintesDaCamera {
-  aoChegar(chegada: ChegadaNaCamera): void
+  aoDetectar(deteccao: DeteccaoNaCamera): void
+  aoFotografar(foto: FotoNaCamera): void
+  aoChegarNaPorta?(chegada: ChegadaNaPortaDaCamera): void
   aoSair(duracaoS: number): void
+  /** O modo de seguir desligou sozinho (a pessoa sumiu). */
+  aoPararDeSeguir?(motivo: string): void
 }
 
 const QUADRO_CHAVE = 0x01
@@ -45,6 +68,31 @@ const VIGIA: Espectador = {
   evento: () => undefined,
 }
 
+/** Outro espectador que não assiste: segura a sessão para um pedido por voz. */
+const PEDIDO_POR_VOZ: Espectador = {
+  video: () => undefined,
+  audio: () => undefined,
+  evento: () => undefined,
+}
+
+/**
+ * O giro por voz: cinco passos no ritmo do botão segurado (200ms), um
+ * segundo de motor.
+ */
+const PASSOS_POR_GIRO = 5
+
+/** Quanto a sessão fica de pé depois de um giro pedido com a câmera fechada. */
+const SEGURAR_DEPOIS_DO_GIRO_MS = 30_000
+
+/**
+ * Teto do modo de seguir sem ninguém assistindo. A ponte desliga sozinha
+ * quando a pessoa some; o teto é para o caso de ela não dizer.
+ */
+const SEGURAR_SEGUINDO_MS = 10 * 60_000
+
+/** Pedidos que chegam com o socket ainda abrindo. Mais que isso é rajada. */
+const MAXIMO_DE_PENDENTES = 20
+
 /**
  * Um socket só com a ponte da câmera, aberto enquanto houver espectador.
  *
@@ -55,17 +103,29 @@ const VIGIA: Espectador = {
  * O último a sair fecha o socket; é a ponte que decide, depois de um tempo
  * ociosa, soltar a câmera e a GPU.
  */
-export class PonteDaCamera {
+export class PonteDaCamera implements ControleDaCamera {
   readonly #url: string
-  readonly #ouvintes: OuvintesDaCamera
+  #ouvintes: OuvintesDaCamera | undefined
   readonly #espectadores = new Map<Espectador, { precisaDeChave: boolean }>()
   #socket: WebSocket | undefined
   #reconectar: ReturnType<typeof setTimeout> | undefined
   #ultimoEstado: string | undefined
   #sairDaVigilancia: (() => void) | undefined
+  #pendentes: string[] = []
+  #seguindo = false
+  #soltarPedido: (() => void) | undefined
+  #prazoDoPedido: ReturnType<typeof setTimeout> | undefined
 
-  constructor(url: string, ouvintes: OuvintesDaCamera) {
+  /**
+   * Nasce sem ouvintes: o `ProcessarEnunciado` precisa dela (o PTZ por voz)
+   * antes de o servidor existir, e quem ouve as passagens é montado depois,
+   * junto com as rotas (`ouvir`).
+   */
+  constructor(url: string) {
     this.#url = url
+  }
+
+  ouvir(ouvintes: OuvintesDaCamera): void {
     this.#ouvintes = ouvintes
   }
 
@@ -121,9 +181,57 @@ export class PonteDaCamera {
     this.#mandar({ tipo: 'ptz', direcao })
   }
 
+  /**
+   * O giro pedido por voz. Com a câmera fechada, acorda a sessão e a segura
+   * por um tempo — a ponte espera o canal subir antes do primeiro passo.
+   */
+  girar(direcao: Direcao): void {
+    this.#segurar(SEGURAR_DEPOIS_DO_GIRO_MS)
+    this.#mandar({ tipo: 'ptz', direcao, passos: PASSOS_POR_GIRO })
+  }
+
+  seguir(ligar: boolean): void {
+    this.#seguindo = ligar
+    // Seguir precisa do YOLO rodando, e ele só roda com a sessão de pé. Ao
+    // parar, a sessão ainda fica um pouco: o dono acabou de olhar.
+    this.#segurar(ligar ? SEGURAR_SEGUINDO_MS : SEGURAR_DEPOIS_DO_GIRO_MS)
+    this.#mandar({ tipo: 'seguir', ligar })
+  }
+
+  get seguindo(): boolean {
+    return this.#seguindo
+  }
+
+  /**
+   * Quem está na trilha — o overlay passa a escrever o nome e a semelhança
+   * embaixo do "Pessoa NN%". A ponte apaga ao fim da passagem.
+   */
+  rotular(trilha: number, nome: string, semelhanca: number): void {
+    this.#mandar({ tipo: 'identidade', trilha, nome, semelhanca })
+  }
+
+  /** Mantém a sessão de pé por `ms`, mesmo sem ninguém assistindo. */
+  #segurar(ms: number): void {
+    this.#soltarPedido ??= this.assistir(PEDIDO_POR_VOZ)
+    clearTimeout(this.#prazoDoPedido)
+    this.#prazoDoPedido = setTimeout(() => {
+      this.#prazoDoPedido = undefined
+      this.#soltarPedido?.()
+      this.#soltarPedido = undefined
+    }, ms)
+  }
+
   #mandar(pedido: Record<string, unknown>): void {
+    const texto = JSON.stringify(pedido)
     if (this.#socket?.readyState === WebSocket.OPEN) {
-      this.#socket.send(JSON.stringify(pedido))
+      this.#socket.send(texto)
+    } else if (
+      this.#socket !== undefined &&
+      this.#pendentes.length < MAXIMO_DE_PENDENTES
+    ) {
+      // Abrindo: o pedido por voz é justamente o que acorda a câmera, e
+      // descartá-lo aqui faria o "mova para a direita" não mover nada.
+      this.#pendentes.push(texto)
     }
   }
 
@@ -131,6 +239,15 @@ export class PonteDaCamera {
     const socket = new WebSocket(this.#url)
     socket.binaryType = 'arraybuffer'
     this.#socket = socket
+
+    socket.addEventListener('open', () => {
+      // A ponte pode ter reiniciado: o modo de seguir é reafirmado.
+      if (this.#seguindo) {
+        socket.send(JSON.stringify({ tipo: 'seguir', ligar: true }))
+      }
+      for (const texto of this.#pendentes) socket.send(texto)
+      this.#pendentes = []
+    })
 
     socket.addEventListener('message', (mensagem: MessageEvent) => {
       const dado: unknown = mensagem.data
@@ -178,6 +295,9 @@ export class PonteDaCamera {
     const socket = this.#socket
     this.#socket = undefined
     this.#ultimoEstado = undefined
+    this.#pendentes = []
+    // Sessão fechada é YOLO parado: não há mais o que seguir.
+    this.#seguindo = false
     socket?.close()
   }
 
@@ -189,7 +309,12 @@ export class PonteDaCamera {
       foto?: unknown
       rosto?: unknown
       assinatura?: unknown
+      aparencia?: unknown
       duracaoS?: unknown
+      trilha?: unknown
+      ligado?: unknown
+      motivo?: unknown
+      nome?: unknown
     }
     try {
       evento = JSON.parse(texto) as typeof evento
@@ -204,30 +329,56 @@ export class PonteDaCamera {
     }
 
     if (evento.tipo === 'pessoa' && typeof evento.confianca === 'number') {
-      this.#ouvintes.aoChegar({
+      this.#ouvintes?.aoDetectar({
         confianca: evento.confianca,
         quantidade:
           typeof evento.quantidade === 'number' ? evento.quantidade : 1,
+      })
+      this.#repassar(texto)
+      return
+    }
+
+    if (evento.tipo === 'pessoa_foto') {
+      this.#ouvintes?.aoFotografar({
         ...(typeof evento.foto === 'string'
           ? { original: Buffer.from(evento.foto, 'base64') }
           : {}),
         ...(typeof evento.rosto === 'string'
-          ? { rosto: Buffer.from(evento.rosto, 'base64') }
+          ? { recorte: Buffer.from(evento.rosto, 'base64') }
           : {}),
-        ...(Array.isArray(evento.assinatura) &&
-        evento.assinatura.every((valor) => typeof valor === 'number')
+        ...(numeros(evento.assinatura)
           ? { assinatura: evento.assinatura }
           : {}),
+        ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
+        ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
       })
-      // As fotos ficam aqui: são ~250KB que o painel não usa — ele já está vendo.
-      this.#repassar(
-        JSON.stringify({ tipo: 'pessoa', confianca: evento.confianca }),
-      )
+      // Não repassado: são ~250KB de foto que o painel não usa — ele já está
+      // vendo a câmera.
+      return
+    }
+
+    if (evento.tipo === 'pessoa_na_porta') {
+      this.#ouvintes?.aoChegarNaPorta?.({
+        motivo: typeof evento.motivo === 'string' ? evento.motivo : 'entrou',
+        ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
+        ...(typeof evento.nome === 'string' ? { nome: evento.nome } : {}),
+      })
+      this.#repassar(texto)
       return
     }
 
     if (evento.tipo === 'pessoa_saiu' && typeof evento.duracaoS === 'number') {
-      this.#ouvintes.aoSair(evento.duracaoS)
+      this.#ouvintes?.aoSair(evento.duracaoS)
+      this.#repassar(texto)
+      return
+    }
+
+    if (evento.tipo === 'seguindo' && evento.ligado === false) {
+      this.#seguindo = false
+      this.#segurar(SEGURAR_DEPOIS_DO_GIRO_MS)
+      this.#ouvintes?.aoPararDeSeguir?.(
+        typeof evento.motivo === 'string' ? evento.motivo : 'parou',
+      )
       this.#repassar(texto)
     }
   }
@@ -256,4 +407,8 @@ export class PonteDaCamera {
       espectador.video(quadro, chave)
     }
   }
+}
+
+function numeros(valor: unknown): valor is number[] {
+  return Array.isArray(valor) && valor.every((item) => typeof item === 'number')
 }

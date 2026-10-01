@@ -44,12 +44,20 @@ CONFIANCA_DO_ROSTO = 0.6
 ALTURA_DO_RECORTE = 480
 
 
+APARENCIA = os.environ.get(
+    "CAMERA_APARENCIA_MODELO", str(PASTA / "person_reid_youtu_2021nov.onnx")
+)
+MEDIA = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+DESVIO = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
 @dataclass(frozen=True, slots=True)
 class Rosto:
-    """O recorte ampliado, e a assinatura quando havia um rosto de verdade."""
+    """O recorte ampliado, a assinatura do rosto (se de frente) e a do corpo."""
 
     jpeg: bytes
     assinatura: list[float] | None
+    aparencia: list[float] | None = None
 
 
 class Rostos:
@@ -58,6 +66,37 @@ class Rostos:
     def __init__(self) -> None:
         self._detector = cv2.FaceDetectorYN.create(DETECTOR, "", (320, 320), CONFIANCA_DO_ROSTO)
         self._reconhecedor = cv2.FaceRecognizerSF.create(RECONHECEDOR, "")
+        # Re-identificação de pessoa (opencv_zoo, YoutuReID): 768 números do
+        # corpo inteiro — roupa, forma, o que carrega. Existe porque esta
+        # câmera fica no alto e quase nunca vê rosto de frente (capacete,
+        # boné, de lado): na primeira tarde de uso, nenhuma passagem trouxe
+        # rosto. A roupa muda de um dia para o outro, então a API só confia
+        # nela por algumas horas; o rosto, quando aparece, vale para sempre.
+        try:
+            self._aparencia: cv2.dnn.Net | None = cv2.dnn.readNet(APARENCIA)
+        except Exception as erro:  # noqa: BLE001 — sem ele, só rosto
+            print(f"[camera] reconhecimento por aparência indisponível ({erro})")
+            self._aparencia = None
+
+    def aparencia(self, bgr: np.ndarray, pessoa: Pessoa) -> list[float] | None:
+        """A assinatura do corpo, normalizada. `None` sem o modelo."""
+        if self._aparencia is None:
+            return None
+        altura, largura = bgr.shape[:2]
+        x1 = max(0, int(pessoa.x * largura))
+        y1 = max(0, int(pessoa.y * altura))
+        x2 = min(largura, int((pessoa.x + pessoa.w) * largura))
+        y2 = min(altura, int((pessoa.y + pessoa.h) * altura))
+        if x2 - x1 < 8 or y2 - y1 < 16:
+            return None
+        corpo = cv2.resize(bgr[y1:y2, x1:x2], (128, 256), interpolation=cv2.INTER_LINEAR)
+        rgb = corpo[:, :, ::-1].astype(np.float32) / 255.0
+        normalizado = (rgb - MEDIA) / DESVIO
+        entrada = normalizado.transpose(2, 0, 1)[np.newaxis].astype(np.float32)
+        self._aparencia.setInput(entrada)
+        vetor = self._aparencia.forward().flatten().astype(np.float32)
+        vetor /= max(float(np.linalg.norm(vetor)), 1e-6)
+        return [round(float(v), 5) for v in vetor]
 
     def analisar(self, bgr: np.ndarray, pessoa: Pessoa) -> Rosto:
         """O rosto da pessoa, ou — de costas, longe — a cabeça ampliada.
@@ -73,6 +112,7 @@ class Rostos:
         y2 = min(altura, int((pessoa.y + pessoa.h) * altura))
         regiao = bgr[y1:y2, x1:x2]
 
+        aparencia = self.aparencia(bgr, pessoa)
         rosto = self._achar(regiao)
         if rosto is None:
             # Sem rosto, a **pessoa inteira** ampliada, com margem. A primeira
@@ -83,7 +123,11 @@ class Rostos:
             # dá para ver de quem está longe ou de costas.
             margem_x = int((x2 - x1) * 0.5)
             margem_y = int((y2 - y1) * 0.25)
-            return Rosto(_ampliar(bgr, x1 - margem_x, y1 - margem_y, x2 + margem_x, y2 + margem_y), None)
+            return Rosto(
+                _ampliar(bgr, x1 - margem_x, y1 - margem_y, x2 + margem_x, y2 + margem_y),
+                None,
+                aparencia,
+            )
 
         alinhado = self._reconhecedor.alignCrop(regiao, rosto)
         assinatura = self._reconhecedor.feature(alinhado).flatten().astype(np.float32)
@@ -101,6 +145,7 @@ class Rostos:
                 int(y1 + fy + fh + margem_y),
             ),
             [round(float(v), 5) for v in assinatura],
+            aparencia,
         )
 
     def _achar(self, regiao: np.ndarray) -> np.ndarray | None:

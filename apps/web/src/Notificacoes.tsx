@@ -58,6 +58,7 @@ export function Notificacoes(): React.JSX.Element {
     <div className="flex flex-col gap-6">
       <Push estado={estado} pedir={pedir} />
       <WhatsApp estado={estado} pedir={pedir} />
+      <Alexa estado={estado} pedir={pedir} />
 
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <h3 className="rotulo-hud text-accent">pessoas conhecidas</h3>
@@ -123,6 +124,14 @@ export function Notificacoes(): React.JSX.Element {
           }}
         >
           enviar teste
+        </Botao>
+        <Botao
+          aoClicar={() => {
+            setResultado(undefined)
+            pedir({ tipo: 'campainha.testar' })
+          }}
+        >
+          testar campainha
         </Botao>
         {resultado !== undefined && (
           <span
@@ -443,6 +452,103 @@ function mascarar(entrada: string): string {
 function paraE164(mascarado: string): string | undefined {
   const digitos = mascarado.replace(/\D/g, '')
   return /^\d{2}9\d{8}$/.test(digitos) ? `+55${digitos}` : undefined
+}
+
+// --- Alexa ----------------------------------------------------------------
+
+const ROTULO_DA_ALEXA: Record<Estado['alexa']['estado'], string> = {
+  desligada: 'desconectada',
+  iniciando: 'conectando à Amazon…',
+  aguardando_login: 'entre na conta da Amazon',
+  conectada: 'conectada',
+  falhou: 'falhou',
+}
+
+/**
+ * A campainha nos Echos: quando alguém chega à porta, a Alexa toca o som de
+ * campainha e diz quem é. O login é uma vez, num proxy da Amazon que roda
+ * nesta máquina — por isso o link só abre no próprio PC.
+ */
+function Alexa({
+  estado,
+  pedir,
+}: {
+  estado: Estado
+  pedir: (pedido: PedidoDeNotificacao) => void
+}): React.JSX.Element {
+  const alexa = estado.alexa
+  const cor =
+    alexa.estado === 'conectada'
+      ? 'text-state-ok'
+      : alexa.estado === 'falhou'
+        ? 'text-state-error'
+        : 'text-state-warn'
+
+  return (
+    <section className="flex flex-col gap-3 border-t border-border pt-4">
+      <h3 className="rotulo-hud text-accent">alexa</h3>
+      <p className="text-xs text-muted-foreground">
+        A campainha nos Echos quando alguém chega à porta da varanda: o som de
+        campainha e a frase, na voz da Alexa. Lib não oficial (alexa-remote2, a
+        do ioBroker); a frase com o nome passa pela Amazon.
+      </p>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`rotulo-hud ${cor}`}>
+          {ROTULO_DA_ALEXA[alexa.estado]}
+        </span>
+        {alexa.estado === 'conectada' ? (
+          <Botao
+            aoClicar={() => {
+              pedir({ tipo: 'alexa.desconectar' })
+            }}
+          >
+            desconectar
+          </Botao>
+        ) : (
+          <Botao
+            aoClicar={() => {
+              pedir({ tipo: 'alexa.conectar' })
+            }}
+            desligado={
+              alexa.estado === 'iniciando' ||
+              alexa.estado === 'aguardando_login'
+            }
+          >
+            conectar
+          </Botao>
+        )}
+      </div>
+
+      {alexa.erro !== null && (
+        <p className="text-xs text-state-error">{alexa.erro}</p>
+      )}
+
+      {alexa.estado === 'aguardando_login' && alexa.loginUrl !== null && (
+        <p className="text-xs text-muted-foreground">
+          Neste PC, abra{' '}
+          <a
+            href={alexa.loginUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-accent underline"
+          >
+            {alexa.loginUrl}
+          </a>{' '}
+          e entre com a conta da Alexa. Feito o login, o estado aqui vira
+          "conectada".
+        </p>
+      )}
+
+      {alexa.estado === 'conectada' && (
+        <p className="text-xs text-muted-foreground">
+          {alexa.dispositivos.length === 0
+            ? 'Nenhum Echo encontrado na conta.'
+            : `Toca em: ${alexa.dispositivos.join(', ')}.`}
+        </p>
+      )}
+    </section>
+  )
 }
 
 function Botao({

@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import type { Saude } from '@iron/contracts'
 import { ErroDeDominio } from '@iron/domain-core'
 
+import type { PonteDaCamera } from '../../infrastructure/camera/ponte-da-camera.js'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { exigirToken, redigirUrl } from './autenticacao.js'
 import { montarCameraEAvisos } from './camera-e-avisos.js'
@@ -26,7 +27,13 @@ const FASE_ATUAL = 6
 
 export type DependenciasDoServidor = DependenciasDeConversa &
   DependenciasDeMemoria &
-  Omit<DependenciasDoPainel, 'ambiente'>
+  Omit<DependenciasDoPainel, 'ambiente'> & {
+    /**
+     * A mesma ponte que o `ProcessarEnunciado` usa para o PTZ por voz. Ausente
+     * (testes), as rotas da câmera criam a sua.
+     */
+    readonly camera?: PonteDaCamera
+  }
 
 export async function criarServidor(
   ambiente: Ambiente,
@@ -136,7 +143,13 @@ export async function criarServidor(
 
   registrarRotaDeConversa(servidor, dependencias)
   const painel = registrarRotasDoPainel(servidor, { ...dependencias, ambiente })
-  montarCameraEAvisos(servidor, ambiente, dependencias.preferencias, painel)
+  montarCameraEAvisos(
+    servidor,
+    ambiente,
+    dependencias.preferencias,
+    painel,
+    dependencias.camera,
+  )
   registrarRotasDeMemoria(servidor, dependencias)
 
   return servidor

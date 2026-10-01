@@ -5,40 +5,17 @@ import type {
   AvisoDaCamera,
   CanalDeAviso,
 } from '../../domain/ports/canal-de-aviso.js'
-import type { PessoaConhecida } from '../../domain/services/reconhecer-rosto.js'
+import type {
+  Assinaturas,
+  PessoaConhecida,
+} from '../../domain/services/reconhecer-rosto.js'
 import { AvisarPassagemNaCamera } from './avisar-passagem-na-camera.js'
 
 // 17:32 em São Paulo.
 const AGORA = new Date('2026-09-30T20:32:00Z')
 const ROSTO_DO_JOSE = [1, 0, 0]
-
-function montar(canais: CanalDeAviso[], conhecidas: PessoaConhecida[] = []) {
-  const falado: string[] = []
-  const falhas: string[] = []
-  const perguntas: string[] = []
-  const lembrados: string[] = []
-  const marcas: [string, string | null][] = []
-  const caso = new AvisarPassagemNaCamera({
-    canais,
-    voz: { dizer: (texto) => falado.push(texto) },
-    relogio: { agora: () => AGORA },
-    rostos: {
-      listar: () => conhecidas,
-      lembrar: (nome) => lembrados.push(nome),
-      esquecer: () => undefined,
-    },
-    passagens: {
-      assinaturaDe: (id) => (id === 'com-rosto' ? ROSTO_DO_JOSE : undefined),
-      marcar: (id, nome) => marcas.push([id, nome]),
-    },
-    perguntarNome: (id) => {
-      perguntas.push(id)
-      return Promise.resolve()
-    },
-    aoFalhar: (canal) => falhas.push(canal),
-  })
-  return { caso, falado, falhas, perguntas, lembrados, marcas }
-}
+const ROUPA_DO_JOSE = [0, 1, 0]
+const NOME = 'José Francisco de Almeida Filho'
 
 function gravador(nome: string): CanalDeAviso & { recebidos: AvisoDaCamera[] } {
   const recebidos: AvisoDaCamera[] = []
@@ -52,129 +29,172 @@ function gravador(nome: string): CanalDeAviso & { recebidos: AvisoDaCamera[] } {
   }
 }
 
-const ORIGINAL = new Uint8Array([1, 2, 3])
-const ROSTO = new Uint8Array([4, 5])
-
-test('a chegada fala, e manda as duas fotos para todos os canais', async () => {
+function montar(
+  conhecidas: PessoaConhecida[] = [],
+  assinaturasDaPassagem?: Assinaturas,
+) {
   const push = gravador('push')
   const whatsapp = gravador('whatsapp')
-  const { caso, falado } = montar([push, whatsapp])
-
-  await caso.chegou({
-    passagemId: 'p1',
-    confianca: 0.87,
-    quantidade: 1,
-    original: ORIGINAL,
-    rosto: ROSTO,
-  })
-
-  assert.deepEqual(falado, ['Senhor, pessoa identificada passando na câmera.'])
-  assert.equal(
-    push.recebidos[0]?.texto,
-    'Pessoa identificada às 17:32 · 87% de confiança.',
-  )
-  assert.deepEqual(whatsapp.recebidos[0]?.fotos, {
-    passagemId: 'p1',
-    original: ORIGINAL,
-    rosto: ROSTO,
-    rostoVisivel: false,
-  })
-})
-
-test('desconhecido com rosto: pergunta o nome, e só depois dos avisos', async () => {
-  const ordem: string[] = []
-  const caso = new AvisarPassagemNaCamera({
-    canais: [
-      {
-        nome: 'whatsapp',
-        enviar: async () => {
-          // Um envio lento: a pergunta não pode passar na frente dele.
-          await new Promise((pronto) => setTimeout(pronto, 20))
-          ordem.push('aviso')
-        },
-      },
-    ],
-    voz: { dizer: () => undefined },
-    relogio: { agora: () => AGORA },
-    rostos: {
-      listar: () => [],
-      lembrar: () => undefined,
-      esquecer: () => undefined,
-    },
-    passagens: { assinaturaDe: () => undefined, marcar: () => undefined },
-    perguntarNome: (id) => {
-      ordem.push(`pergunta ${id}`)
+  const falado: string[] = []
+  const perguntas: [string, string | undefined][] = []
+  const lembrados: [string, Assinaturas][] = []
+  const tocadas: [string, string][] = []
+  const campainha = (nome: string) => ({
+    nome,
+    tocar: (frase: string) => {
+      tocadas.push([nome, frase])
       return Promise.resolve()
     },
   })
+  const caso = new AvisarPassagemNaCamera({
+    imediatos: [push],
+    comFoto: [whatsapp],
+    voz: { dizer: (texto) => falado.push(texto) },
+    campainhas: [campainha('jarvis'), campainha('alexa')],
+    fotosDa: (id) => ({ passagemId: id, original: ORIGINAL }),
+    relogio: { agora: () => AGORA },
+    rostos: {
+      listar: () => conhecidas,
+      lembrar: (nome, assinaturas) => lembrados.push([nome, assinaturas]),
+      esquecer: () => undefined,
+    },
+    passagens: {
+      assinaturasDe: () => assinaturasDaPassagem,
+      marcar: () => undefined,
+    },
+    perguntar: (id, _hora, sugestao) => {
+      perguntas.push([id, sugestao])
+      return Promise.resolve()
+    },
+  })
+  return { caso, push, whatsapp, falado, perguntas, lembrados, tocadas }
+}
 
-  await caso.chegou({
+const ORIGINAL = new Uint8Array([1, 2, 3])
+const RECORTE = new Uint8Array([4, 5])
+
+test('a detecção vai só para o push, na hora e sem foto', async () => {
+  const { caso, push, whatsapp, falado } = montar()
+
+  await caso.detectou({ passagemId: 'p1', confianca: 0.76, quantidade: 1 })
+
+  assert.equal(push.recebidos[0]?.tipo, 'deteccao')
+  assert.equal(push.recebidos[0].passagemId, 'p1')
+  assert.equal(push.recebidos[0].fotos, undefined)
+  assert.equal(whatsapp.recebidos.length, 0)
+  // A voz espera a foto: é ela que diz se a pessoa é conhecida.
+  assert.deepEqual(falado, [])
+})
+
+test('desconhecida: fotos no WhatsApp e a pergunta depois', async () => {
+  const { caso, push, whatsapp, falado, perguntas } = montar()
+
+  await caso.detectou({ passagemId: 'p2', confianca: 0.87, quantidade: 1 })
+  await caso.fotografou({
     passagemId: 'p2',
-    confianca: 0.9,
-    quantidade: 1,
-    assinatura: [0, 1, 0],
+    original: ORIGINAL,
+    rosto: RECORTE,
+    assinaturas: { aparencia: ROUPA_DO_JOSE },
   })
 
-  assert.deepEqual(ordem, ['aviso', 'pergunta p2'])
-})
-
-test('sem rosto de frente não há o que perguntar', async () => {
-  const { caso, perguntas } = montar([gravador('push')])
-  await caso.chegou({ passagemId: 'p3', confianca: 0.9, quantidade: 1 })
-  assert.deepEqual(perguntas, [])
-})
-
-test('quem já foi nomeado é reconhecido pelo nome, na voz e no celular', async () => {
-  const push = gravador('push')
-  const { caso, falado, perguntas } = montar(
-    [push],
-    [{ nome: 'José', assinaturas: [ROSTO_DO_JOSE] }],
+  assert.deepEqual(falado, ['Senhor, pessoa identificada passando na câmera.'])
+  assert.equal(push.recebidos.length, 1) // só o da detecção
+  assert.deepEqual(whatsapp.recebidos[0]?.fotos, {
+    passagemId: 'p2',
+    original: ORIGINAL,
+    rosto: RECORTE,
+    rostoVisivel: false,
+  })
+  assert.equal(
+    whatsapp.recebidos[0].texto,
+    'Pessoa identificada às 17:32 · 87% de confiança.',
   )
+  assert.deepEqual(perguntas, [['p2', undefined]])
+})
 
-  const reconhecida = await caso.chegou({
-    passagemId: 'p4',
-    confianca: 0.9,
-    quantidade: 1,
-    assinatura: ROSTO_DO_JOSE,
+test('conhecida pelo rosto: as frases do Jose, push com o nome, sem pergunta', async () => {
+  const { caso, push, falado, perguntas } = montar([
+    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+  ])
+
+  await caso.detectou({ passagemId: 'p3', confianca: 0.9, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: 'p3',
+    original: ORIGINAL,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
   })
-  await caso.saiu(30)
+  await caso.saiu(15)
 
-  assert.equal(reconhecida?.nome, 'José')
-  assert.equal(falado[0], 'Senhor, reconheci José na câmera.')
+  assert.equal(falado[0], `Senhor, pessoa ${NOME} identificado na câmera.`)
   assert.equal(
     falado[1],
-    'Senhor, José permaneceu por trinta segundos na câmera.',
+    `Senhor, pessoa ${NOME} permaneceu por quinze segundos na câmera.`,
   )
-  assert.equal(push.recebidos[0]?.titulo, 'José na câmera da entrada')
+  assert.equal(push.recebidos[1]?.titulo, `${NOME} na câmera da entrada`)
+  assert.equal(push.recebidos[2]?.titulo, `${NOME} saiu da câmera`)
   assert.deepEqual(perguntas, [])
 })
 
-test('nomear guarda o rosto; anônimo não guarda nada', () => {
-  const { caso, lembrados, marcas } = montar([])
+test('pela roupa diz de onde veio; rosto visível que não bate vira desconhecida', async () => {
+  const jose = {
+    nome: 'José',
+    assinaturas: [],
+    aparencias: [{ vetor: ROUPA_DO_JOSE, em: AGORA.getTime() - 60_000 }],
+  }
 
-  assert.match(caso.nomear('com-rosto', 'José'), /Anotado, senhor: José/)
-  assert.match(caso.nomear('outra', null), /anônima/)
-  assert.deepEqual(lembrados, ['José'])
-  assert.deepEqual(marcas, [
-    ['com-rosto', 'José'],
-    ['outra', null],
-  ])
+  const semRosto = montar([jose])
+  await semRosto.caso.fotografou({
+    passagemId: 'p4',
+    original: ORIGINAL,
+    assinaturas: { aparencia: ROUPA_DO_JOSE },
+  })
+  assert.equal(
+    semRosto.falado[0],
+    'Senhor, pessoa José identificado na câmera, pela roupa.',
+  )
+  assert.deepEqual(semRosto.perguntas, [])
+
+  const comRosto = montar([jose])
+  await comRosto.caso.fotografou({
+    passagemId: 'p5',
+    original: ORIGINAL,
+    assinaturas: { rosto: [0, 0, 1], aparencia: ROUPA_DO_JOSE },
+  })
+  assert.equal(
+    comRosto.falado[0],
+    'Senhor, pessoa identificada passando na câmera.',
+  )
+  assert.deepEqual(comRosto.perguntas, [['p5', undefined]])
+})
+
+test('nomear guarda rosto e roupa; sem rosto avisa o que dá para prometer', () => {
+  const comRosto = montar([], {
+    rosto: ROSTO_DO_JOSE,
+    aparencia: ROUPA_DO_JOSE,
+  })
+  assert.match(comRosto.caso.nomear('p', 'José'), /Quando passar de frente/)
+  assert.equal(comRosto.lembrados[0]?.[0], 'José')
+
+  const soRoupa = montar([], { aparencia: ROUPA_DO_JOSE })
+  assert.match(
+    soRoupa.caso.nomear('p', 'José'),
+    /pela roupa pelas próximas 4 horas/,
+  )
+
+  const anonima = montar([], { aparencia: ROUPA_DO_JOSE })
+  assert.match(anonima.caso.nomear('p', null), /desconhecida/)
+  assert.deepEqual(anonima.lembrados, [])
 })
 
 test('a saída fala o tempo por extenso e escreve em número', async () => {
-  const push = gravador('push')
-  const { caso, falado } = montar([push])
+  const { caso, push, falado } = montar()
 
-  await caso.chegou({ passagemId: 'p5', confianca: 0.5, quantidade: 2 })
+  await caso.detectou({ passagemId: 'p6', confianca: 0.5, quantidade: 2 })
   await caso.saiu(125)
 
   assert.equal(
-    falado[1],
+    falado[0],
     'Senhor, a pessoa identificada anteriormente permaneceu por dois minutos e cinco segundos na câmera.',
-  )
-  assert.equal(
-    push.recebidos[0]?.texto.startsWith('2 pessoas identificadas'),
-    true,
   )
   assert.equal(
     push.recebidos[1]?.texto,
@@ -183,15 +203,157 @@ test('a saída fala o tempo por extenso e escreve em número', async () => {
 })
 
 test('um canal fora do ar não impede os outros', async () => {
-  const quebrado: CanalDeAviso = {
-    nome: 'whatsapp',
-    enviar: () => Promise.reject(new Error('sem sessão')),
-  }
   const push = gravador('push')
-  const { caso, falhas } = montar([quebrado, push])
+  const falhas: string[] = []
+  const caso = new AvisarPassagemNaCamera({
+    imediatos: [
+      { nome: 'quebrado', enviar: () => Promise.reject(new Error('fora')) },
+      push,
+    ],
+    comFoto: [],
+    voz: { dizer: () => undefined },
+    relogio: { agora: () => AGORA },
+    rostos: {
+      listar: () => [],
+      lembrar: () => undefined,
+      esquecer: () => undefined,
+    },
+    passagens: { assinaturasDe: () => undefined, marcar: () => undefined },
+    aoFalhar: (canal) => falhas.push(canal),
+  })
 
-  await caso.chegou({ passagemId: 'p6', confianca: 0.9, quantidade: 1 })
+  await caso.detectou({ passagemId: 'p7', confianca: 0.9, quantidade: 1 })
 
   assert.equal(push.recebidos.length, 1)
-  assert.deepEqual(falhas, ['whatsapp'])
+  assert.deepEqual(falhas, ['quebrado'])
+})
+
+test('porta, desconhecida: campainha em todos, foto e a pergunta', async () => {
+  const { caso, push, whatsapp, perguntas, tocadas } = montar()
+
+  await caso.detectou({ passagemId: 'p9', confianca: 0.95, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: 'p9',
+    original: ORIGINAL,
+    assinaturas: { aparencia: ROUPA_DO_JOSE },
+    trilha: 1,
+  })
+  perguntas.length = 0
+  await caso.naPorta({ passagemId: 'p9', trilha: 1 })
+
+  const frase = 'Senhor, alguém está na porta de entrada da sua casa.'
+  assert.deepEqual(tocadas, [
+    ['jarvis', frase],
+    ['alexa', frase],
+  ])
+  const naPorta = push.recebidos.find((aviso) => aviso.tipo === 'porta')
+  assert.equal(naPorta?.titulo, '🔔 Alguém na porta de entrada')
+  assert.equal(naPorta.passagemId, 'p9')
+  const comFoto = whatsapp.recebidos.find((aviso) => aviso.tipo === 'porta')
+  assert.equal(comFoto?.fotos?.original, ORIGINAL)
+  assert.deepEqual(perguntas, [['p9', undefined]])
+})
+
+test('porta, conhecida: chama pelo nome e não pergunta', async () => {
+  const { caso, push, perguntas, tocadas } = montar([
+    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+  ])
+
+  await caso.detectou({ passagemId: 'p10', confianca: 0.95, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: 'p10',
+    original: ORIGINAL,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    trilha: 1,
+  })
+  perguntas.length = 0
+  await caso.naPorta({ passagemId: 'p10', trilha: 1 })
+
+  assert.equal(
+    tocadas[0]?.[1],
+    `Senhor, ${NOME} está na porta de entrada da sua casa.`,
+  )
+  assert.equal(
+    push.recebidos.find((aviso) => aviso.tipo === 'porta')?.titulo,
+    `🔔 ${NOME} na porta de entrada`,
+  )
+  assert.deepEqual(perguntas, [])
+})
+
+test('porta antes da foto: espera o reconhecimento para dizer o nome', async () => {
+  const { caso, tocadas } = montar([
+    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+  ])
+
+  await caso.detectou({ passagemId: 'p11', confianca: 0.95, quantidade: 1 })
+  const tocando = caso.naPorta({ passagemId: 'p11', trilha: 4 })
+  await caso.fotografou({
+    passagemId: 'p11',
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    trilha: 4,
+  })
+  await tocando
+
+  assert.equal(
+    tocadas[0]?.[1],
+    `Senhor, ${NOME} está na porta de entrada da sua casa.`,
+  )
+})
+
+test('porta com duas pessoas: o nome da foto só vale para a trilha dela', async () => {
+  const { caso, tocadas } = montar([
+    { nome: NOME, assinaturas: [ROSTO_DO_JOSE] },
+  ])
+
+  await caso.detectou({ passagemId: 'p12', confianca: 0.95, quantidade: 2 })
+  await caso.fotografou({
+    passagemId: 'p12',
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    trilha: 1,
+  })
+  await caso.naPorta({ passagemId: 'p12', trilha: 2 })
+  await caso.naPorta({ passagemId: 'p12', trilha: 3, nome: 'Maria' })
+
+  assert.deepEqual(
+    tocadas.filter(([quem]) => quem === 'jarvis').map(([, frase]) => frase),
+    [
+      'Senhor, alguém está na porta de entrada da sua casa.',
+      'Senhor, Maria está na porta de entrada da sua casa.',
+    ],
+  )
+})
+
+test('uma campainha fora do ar não cala a outra nem o push', async () => {
+  const push = gravador('push')
+  const falhas: string[] = []
+  const tocadas: string[] = []
+  const caso = new AvisarPassagemNaCamera({
+    imediatos: [push],
+    comFoto: [],
+    voz: { dizer: () => undefined },
+    campainhas: [
+      { nome: 'alexa', tocar: () => Promise.reject(new Error('sem login')) },
+      {
+        nome: 'jarvis',
+        tocar: (frase) => {
+          tocadas.push(frase)
+          return Promise.resolve()
+        },
+      },
+    ],
+    relogio: { agora: () => AGORA },
+    rostos: {
+      listar: () => [],
+      lembrar: () => undefined,
+      esquecer: () => undefined,
+    },
+    passagens: { assinaturasDe: () => undefined, marcar: () => undefined },
+    aoFalhar: (canal) => falhas.push(canal),
+  })
+
+  await caso.naPorta({})
+
+  assert.deepEqual(falhas, ['alexa'])
+  assert.equal(tocadas.length, 1)
+  assert.equal(push.recebidos[0]?.tipo, 'porta')
 })

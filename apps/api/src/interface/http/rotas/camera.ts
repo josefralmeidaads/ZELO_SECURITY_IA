@@ -66,6 +66,7 @@ export function registrarRotaDaCamera(
         const pedido = JSON.parse(String(dados)) as {
           tipo?: unknown
           direcao?: unknown
+          ligar?: unknown
         }
         if (pedido.tipo === 'quadro-chave') camera.pedirQuadroChave(espectador)
         if (
@@ -74,6 +75,9 @@ export function registrarRotaDaCamera(
           DIRECOES.has(pedido.direcao)
         ) {
           camera.mover(pedido.direcao as Direcao)
+        }
+        if (pedido.tipo === 'seguir' && typeof pedido.ligar === 'boolean') {
+          camera.seguir(pedido.ligar)
         }
       } catch {
         // Quadro malformado não derruba quem está assistindo.

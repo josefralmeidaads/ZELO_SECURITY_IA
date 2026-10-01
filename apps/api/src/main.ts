@@ -21,6 +21,7 @@ import { SeletorDeModelo } from './domain/services/seletor-de-modelo.js'
 import { AutorizacaoNegadaPorOmissao } from './infrastructure/autorizacao/negada-por-omissao.js'
 import { AutorizacaoPeloPainel } from './infrastructure/autorizacao/pelo-painel.js'
 import { ResumidorSha256 } from './infrastructure/autorizacao/resumidor-sha256.js'
+import { PonteDaCamera } from './infrastructure/camera/ponte-da-camera.js'
 import { ControladorTuya } from './infrastructure/casa/controlador-tuya.js'
 import {
   carregarAmbiente,
@@ -145,6 +146,10 @@ async function principal(): Promise<void> {
   // as rotas se inscrevem depois, quando existem.
   const avisoDeEscuta = new AvisoDeEscuta()
 
+  // Uma só: o PTZ por voz e o painel falam com a câmera pela mesma conexão,
+  // e duas sessões para o mesmo aparelho colidem (ver `PonteDaCamera`).
+  const camera = new PonteDaCamera(ambiente.PONTE_CAMERA_URL)
+
   const servidor = await criarServidor(ambiente, {
     conversar: new Conversar(conversador),
     processar: new ProcessarEnunciado({
@@ -153,6 +158,7 @@ async function principal(): Promise<void> {
       rotinas,
       registrarFato,
       computador,
+      camera,
       // D31, passo 1. Sem lista de permissão própria: os serviços são fechados
       // no código, e abrir uma busca no YouTube não executa nada na máquina.
       navegador: new NavegadorDoSistema(),
@@ -200,6 +206,7 @@ async function principal(): Promise<void> {
     novoId,
     autorizacaoPeloPainel,
     avisoDeEscuta,
+    camera,
   })
 
   // Uma lib de terceiro (whatsapp-web.js, puppeteer) rejeitando uma promessa

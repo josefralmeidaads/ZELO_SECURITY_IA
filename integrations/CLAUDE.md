@@ -93,3 +93,27 @@ DLL Yoosee ─► NVDEC (hevc_cuvid) ─► NVENC (h264_nvenc) ─► WS /fluxo 
   foto JPEG com as caixas desenhadas.
 - Os avisos (voz, Web Push, WhatsApp) são da API: `AvisarPassagemNaCamera` e
   `apps/api/src/infrastructure/notificacao/`.
+
+### Campainha da porta (2026-10-01)
+
+Quem chega à grade da varanda **vindo da rua** faz o Jarvis tocar a campainha
+— nas caixas do PC, em todo navegador com o painel aberto e nos Echos — e
+dizer quem é ("Senhor, <nome> está na porta de entrada da sua casa", ou
+"alguém"). Push e WhatsApp levam a foto; desconhecida volta à pergunta "você
+conhece?".
+
+- **A zona é chão, não caixa**: o polígono `CAMERA_ZONA_DA_PORTA` é testado
+  contra os **pés** (base da caixa). Padrão medido no vídeo de 2026-10-01
+  08:09 — parado na calçada, de mão na grade, x≈0,67–0,70; passando pela
+  grade, x≈0,72–0,76. O painel desenha a zona em âmbar.
+- **`VigiaDaPorta`**: toca quando a trilha, vista fora antes, **some dentro**
+  da zona (entrou) ou **fica 3s** nela (esperando). Quem nasce na grade —
+  saindo de casa — não toca. Uma vez por trilha, 60s entre toques. No vídeo
+  real, toca uma vez, aos 14,6s.
+- **Só vale com a câmera na posição de sempre.** Calada enquanto segue alguém;
+  depois de girar o PTZ à mão, volte a câmera antes de confiar nela.
+- **Alexa** pela `alexa-remote2` (não oficial): som `ALEXA_SOM` + a frase na
+  voz da Alexa. Login uma vez pelo proxy em `127.0.0.1:ALEXA_PORTA_LOGIN`;
+  sessão em `apps/api/dados/alexa/` (credencial, fora do Git).
+- No navegador, o som só sai com a página aberta e já tocada uma vez (regra de
+  áudio dos navegadores). Celular com a tela apagada recebe o push.

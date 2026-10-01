@@ -63,6 +63,36 @@ def tom(
     return (onda * envelope * volume * 32767).astype(np.int16)
 
 
+def campainha(taxa_de_amostragem: int, volume: float = 0.35) -> np.ndarray:
+    """O "dim-dom" de campainha de porta, antes do aviso de quem chegou.
+
+    Sintetizado aqui, e não lido de um arquivo: sai na taxa do sintetizador
+    carregado (22050 no Piper, 24000 no XTTS), e é o mesmo som no PC e em todo
+    navegador, porque viaja junto com a fala.
+
+    Duas notas, mi e dó (a terça maior das campainhas de dois tons), cada uma
+    com o segundo e o terceiro harmônicos e um decaimento longo — é o que faz
+    soar como metal batido e não como bipe.
+    """
+    partes = []
+    for frequencia, duracao in ((659.25, 0.55), (523.25, 1.1)):
+        amostras = int(taxa_de_amostragem * duracao)
+        tempo = np.arange(amostras, dtype=np.float32) / taxa_de_amostragem
+        onda = (
+            np.sin(2 * np.pi * frequencia * tempo)
+            + 0.35 * np.sin(2 * np.pi * 2 * frequencia * tempo)
+            + 0.12 * np.sin(2 * np.pi * 3 * frequencia * tempo)
+        ) / 1.47
+        envelope = np.exp(-tempo * 3.2).astype(np.float32)
+        ataque = max(1, int(taxa_de_amostragem * 0.004))
+        envelope[:ataque] *= np.linspace(0, 1, ataque, dtype=np.float32)
+        envelope[-ataque:] *= np.linspace(1, 0, ataque, dtype=np.float32)
+        partes.append(onda * envelope)
+    # Um respiro antes da fala, para a frase não começar em cima do "dom".
+    partes.append(np.zeros(int(taxa_de_amostragem * 0.25), dtype=np.float32))
+    return (np.concatenate(partes) * volume * 32767).astype(np.int16)
+
+
 class AltoFalanteIndisponivel(RuntimeError):
     """Nenhum dispositivo de saída utilizável."""
 

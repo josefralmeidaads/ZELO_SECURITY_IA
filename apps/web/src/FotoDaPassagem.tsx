@@ -10,16 +10,22 @@ import { enderecoDoSocket, enderecoHttp } from './api.js'
 type Passagem = Extract<EventoDeNotificacao, { tipo: 'passagem' }>
 
 /**
- * Uma passagem pela câmera: a foto inteira, o rosto de perto, e o nome.
+ * Uma passagem pela câmera: a foto inteira, a pessoa de perto, e quem é.
  *
- * É o que o push abre quando é tocado. Nomear aqui faz o mesmo que responder
- * a pergunta do WhatsApp — um caminho só, `nomear` na API — e é o que ensina o
- * reconhecimento: da próxima vez que o rosto passar, o Jarvis diz o nome.
+ * É o que o push abre quando é tocado. O push sai na detecção, e a foto só
+ * quando a pessoa entra inteira no quadro — então a tela pode abrir antes da
+ * foto existir, e ela aparece sozinha quando chega (a passagem é empurrada de
+ * novo pelo socket).
+ *
+ * "Você conhece esta pessoa?" faz o mesmo que o SIM/NÃO do WhatsApp — um
+ * caminho só, `nomear` na API. Com nome, o Jarvis aprende: pelo rosto, para
+ * sempre; pela roupa, por algumas horas.
  */
 export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
   const socket = useRef<WebSocket | undefined>(undefined)
   const [passagem, setPassagem] = useState<Passagem | undefined>()
-  const [aviso, setAviso] = useState<string | undefined>()
+  const [aviso, setAviso] = useState<{ texto: string; ok: boolean }>()
+  const [conhece, setConhece] = useState<'' | 'sim' | 'nao'>('')
   const [nome, setNome] = useState('')
 
   useEffect(() => {
@@ -41,7 +47,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
       if (evento.data.tipo === 'passagem' && evento.data.id === id) {
         setPassagem(evento.data)
       } else if (evento.data.tipo === 'resultado') {
-        setAviso(evento.data.mensagem)
+        setAviso({ texto: evento.data.mensagem, ok: evento.data.ok })
       }
     }
     return () => {
@@ -50,47 +56,58 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
     }
   }, [id])
 
-  const nomear = useCallback(
-    (escolhido: string | null) => {
-      socket.current?.send(
-        JSON.stringify({
-          tipo: 'passagem.nomear',
-          id,
-          nome: escolhido,
-        } satisfies PedidoDeNotificacao),
-      )
-    },
-    [id],
-  )
+  const responder = useCallback(() => {
+    if (conhece === '') {
+      setAviso({ texto: 'Escolha Sim ou Não.', ok: false })
+      return
+    }
+    const pedido: PedidoDeNotificacao =
+      conhece === 'sim'
+        ? { tipo: 'passagem.nomear', id, conhece: true, nome: nome.trim() }
+        : { tipo: 'passagem.nomear', id, conhece: false }
+    socket.current?.send(JSON.stringify(pedido))
+  }, [conhece, id, nome])
 
-  const base = `/camera/fotos/${encodeURIComponent(id)}`
+  // A versão muda quando a foto chega: sem ela, o navegador guardaria o 404
+  // de quando a tela abriu antes da foto existir.
+  const versao = passagem?.temFoto === true ? 'f' : 'p'
+  const foto = (qual: string): string => {
+    const base = enderecoHttp(`/camera/fotos/${encodeURIComponent(id)}${qual}`)
+    return `${base}${base.includes('?') ? '&' : '?'}v=${versao}`
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="md:grid-cols-[2fr_1fr] grid gap-3">
-        <figure className="flex flex-col gap-1">
-          <img
-            src={enderecoHttp(base)}
-            alt="O quadro inteiro, com a pessoa marcada"
-            className="w-full border border-border"
-          />
-          <figcaption className="rotulo-hud">foto original</figcaption>
-        </figure>
-        {passagem?.temRosto !== false && (
+      {passagem !== undefined && !passagem.temFoto ? (
+        <p className="text-sm text-muted-foreground">
+          Pessoa detectada — a foto sai quando ela entrar inteira no quadro…
+        </p>
+      ) : (
+        <div className="md:grid-cols-[2fr_1fr] grid gap-3">
           <figure className="flex flex-col gap-1">
             <img
-              src={enderecoHttp(`${base}/rosto`)}
-              alt="O rosto da pessoa, ampliado"
+              src={foto('')}
+              alt="O quadro inteiro, com a pessoa marcada"
               className="w-full border border-border"
             />
-            <figcaption className="rotulo-hud">
-              {passagem?.reconhecivel === false
-                ? 'pessoa ampliada — o rosto não estava de frente'
-                : 'rosto ampliado'}
-            </figcaption>
+            <figcaption className="rotulo-hud">foto original</figcaption>
           </figure>
-        )}
-      </div>
+          {passagem?.temRecorte !== false && (
+            <figure className="flex flex-col gap-1">
+              <img
+                src={foto('/rosto')}
+                alt="A pessoa de perto"
+                className="w-full border border-border"
+              />
+              <figcaption className="rotulo-hud">
+                {passagem?.rostoVisivel === true
+                  ? 'rosto ampliado'
+                  : 'pessoa ampliada — o rosto não estava de frente'}
+              </figcaption>
+            </figure>
+          )}
+        </div>
+      )}
 
       {passagem !== undefined && (
         <p className="text-sm">
@@ -99,67 +116,81 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
           {passagem.reconhecida !== null && (
             <>
               {' '}
-              · reconhecida como <strong>{passagem.reconhecida.nome}</strong> (
-              {Math.round(passagem.reconhecida.semelhanca * 100)}% de
-              semelhança)
+              · reconhecida como <strong>{passagem.reconhecida.nome}</strong>
+              {passagem.reconhecida.por === 'aparencia' ? ' (pela roupa)' : ''}
             </>
           )}
         </p>
       )}
 
       {passagem !== undefined && (
-        <section className="flex flex-col gap-2 border-t border-border pt-3">
-          <span className="rotulo-hud text-accent">quem é?</span>
+        <form
+          className="flex flex-col gap-3 border-t border-border pt-3"
+          onSubmit={(evento) => {
+            evento.preventDefault()
+            responder()
+          }}
+        >
           {passagem.nome !== undefined && (
             <p className="text-xs text-muted-foreground">
               {passagem.nome === null
-                ? 'Marcada como anônima.'
+                ? 'Marcada como desconhecida.'
                 : `Nomeada como ${passagem.nome}.`}
             </p>
           )}
-          {passagem.reconhecivel ? (
-            <form
-              className="flex flex-wrap items-center gap-2"
-              onSubmit={(evento) => {
-                evento.preventDefault()
-                if (nome.trim() !== '') nomear(nome.trim())
+          <label className="flex flex-col gap-1">
+            <span className="rotulo-hud text-accent">
+              você conhece esta pessoa?
+            </span>
+            <select
+              value={conhece}
+              onChange={(evento) => {
+                setConhece(evento.target.value as '' | 'sim' | 'nao')
               }}
+              className="w-56 cursor-pointer border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
             >
+              <option value="">escolha…</option>
+              <option value="sim">Sim</option>
+              <option value="nao">Não</option>
+            </select>
+          </label>
+          {conhece === 'sim' && (
+            <label className="flex flex-col gap-1">
+              <span className="rotulo-hud">nome</span>
               <input
                 value={nome}
                 onChange={(evento) => {
                   setNome(evento.target.value)
                 }}
                 maxLength={40}
-                placeholder="nome, ex.: José"
-                className="w-56 border border-border bg-surface-muted px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
+                placeholder="ex.: José"
+                // 16px: abaixo disso o Safari do iPhone dá zoom ao focar.
+                className="w-72 border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
               />
-              <button
-                type="submit"
-                className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1.5 text-accent hover:border-accent"
-              >
-                dar nome
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  nomear(null)
-                }}
-                className="rotulo-hud cursor-pointer border border-border px-3 py-1.5 text-muted-foreground hover:border-border-strong"
-              >
-                deixar anônimo
-              </button>
-            </form>
-          ) : (
+            </label>
+          )}
+          {!passagem.reconhecivel && passagem.temFoto && (
             <p className="text-xs text-muted-foreground">
-              O rosto não estava de frente nesta foto — sem ele não há o que
-              reconhecer depois.
+              Esta foto não serve para reconhecer depois; o nome fica só nesta
+              passagem.
             </p>
           )}
-        </section>
+          <button
+            type="submit"
+            className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent"
+          >
+            ensinar ao Jarvis
+          </button>
+        </form>
       )}
 
-      {aviso !== undefined && <p className="text-xs text-state-ok">{aviso}</p>}
+      {aviso !== undefined && (
+        <p
+          className={`text-sm ${aviso.ok ? 'text-state-ok' : 'text-state-warn'}`}
+        >
+          {aviso.texto}
+        </p>
+      )}
     </div>
   )
 }

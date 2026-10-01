@@ -15,6 +15,7 @@ import type { ArquivoDePassagens } from '../../../infrastructure/camera/arquivo-
 import type { PonteDaCamera } from '../../../infrastructure/camera/ponte-da-camera.js'
 import type { AvisoPorPush } from '../../../infrastructure/notificacao/aviso-por-push.js'
 import type { AvisoPorWhatsApp } from '../../../infrastructure/notificacao/aviso-por-whatsapp.js'
+import type { CampainhaDaAlexa } from '../../../infrastructure/notificacao/campainha-da-alexa.js'
 import type { Preferencias } from './painel.js'
 
 interface SocketDeNotificacoes {
@@ -28,12 +29,15 @@ export const VIGILANCIA = 'camera.vigilancia'
 export interface DependenciasDeNotificacoes {
   readonly push: AvisoPorPush
   readonly whatsapp: AvisoPorWhatsApp
+  readonly alexa: CampainhaDaAlexa
   readonly camera: PonteDaCamera
   readonly preferencias: Preferencias
   readonly passagens: ArquivoDePassagens
   readonly rostos: RepositorioDeRostos
   /** O mesmo `nomear` que a resposta do WhatsApp usa. */
   readonly nomear: (id: string, nome: string | null) => string
+  /** Toca a campainha como se alguém tivesse chegado à porta agora. */
+  readonly testarCampainha: () => Promise<void>
 }
 
 /**
@@ -50,11 +54,13 @@ export function registrarRotasDeNotificacoes(
   {
     push,
     whatsapp,
+    alexa,
     camera,
     preferencias,
     passagens,
     rostos,
     nomear,
+    testarCampainha,
   }: DependenciasDeNotificacoes,
 ): void {
   const sockets = new Set<SocketDeNotificacoes>()
@@ -71,6 +77,7 @@ export function registrarRotasDeNotificacoes(
         })),
       },
       whatsapp: whatsapp.retrato(),
+      alexa: alexa.retrato(),
       vigilancia: camera.vigiando,
       conhecidos: rostos.listar().map((pessoa) => ({
         nome: pessoa.nome,
@@ -87,8 +94,10 @@ export function registrarRotasDeNotificacoes(
       id: lida.id,
       em: lida.em,
       confianca: lida.confianca,
-      temRosto: lida.temRosto,
-      reconhecivel: lida.assinatura !== null,
+      temFoto: lida.temFoto,
+      temRecorte: lida.temRecorte,
+      rostoVisivel: lida.assinatura !== null,
+      reconhecivel: lida.assinatura !== null || lida.aparencia !== null,
       reconhecida: lida.reconhecida,
       ...(lida.nome === undefined ? {} : { nome: lida.nome }),
     }
@@ -107,6 +116,14 @@ export function registrarRotasDeNotificacoes(
 
   whatsapp.on('mudou', () => {
     transmitir()
+  })
+  alexa.on('mudou', () => {
+    transmitir()
+  })
+  // A foto chega depois da detecção: a tela aberta num push atualiza sozinha.
+  passagens.aoMudar((mudada) => {
+    const evento = passagem(mudada.id)
+    if (evento !== undefined) transmitir(evento)
   })
 
   async function atender(
@@ -128,7 +145,20 @@ export function registrarRotasDeNotificacoes(
         return
       }
       case 'passagem.nomear': {
-        const confirmacao = nomear(pedido.id, pedido.nome)
+        if (pedido.conhece && pedido.nome === undefined) {
+          socket.send(
+            JSON.stringify({
+              tipo: 'resultado',
+              ok: false,
+              mensagem: 'Diga o nome da pessoa, ou escolha "Não".',
+            } satisfies EventoDeNotificacao),
+          )
+          return
+        }
+        const confirmacao = nomear(
+          pedido.id,
+          pedido.conhece ? (pedido.nome ?? null) : null,
+        )
         const lida = passagem(pedido.id)
         if (lida !== undefined) socket.send(JSON.stringify(lida))
         socket.send(
@@ -158,6 +188,25 @@ export function registrarRotasDeNotificacoes(
         return
       case 'whatsapp.numero':
         whatsapp.definirNumero(pedido.numero)
+        return
+      case 'alexa.conectar':
+        // Sem sessão, o endereço do login chega pelo evento `mudou`.
+        alexa.conectar()
+        return
+      case 'alexa.desconectar':
+        alexa.desconectar()
+        return
+      case 'campainha.testar':
+        await testarCampainha()
+        socket.send(
+          JSON.stringify({
+            tipo: 'resultado',
+            ok: true,
+            mensagem: camera.vigiando
+              ? 'Campainha tocada: Jarvis, navegadores, Alexa, push e WhatsApp.'
+              : 'Campainha tocada. Atenção: com a vigilância desligada, a câmera só toca a campainha com o painel dela aberto.',
+          } satisfies EventoDeNotificacao),
+        )
         return
       case 'vigilancia':
         preferencias.gravar(VIGILANCIA, String(pedido.ligada))
@@ -223,7 +272,7 @@ export function registrarRotasDeNotificacoes(
 function fotosDaUltima(
   passagens: ArquivoDePassagens,
 ): FotosDaPassagem | undefined {
-  const ultima = passagens.ultima()
+  const ultima = passagens.ultimaComFoto()
   const original =
     ultima === undefined ? undefined : passagens.foto(ultima.id, 'original')
   if (ultima === undefined || original === undefined) return undefined

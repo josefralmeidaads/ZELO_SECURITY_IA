@@ -39,13 +39,21 @@ class FalanteRemoto:
     """
 
     def __init__(
-        self, cerebro: Reportador, taxa: int, destino: str = ""
+        self,
+        cerebro: Reportador,
+        taxa: int,
+        destino: str = "",
+        aviso: bool = False,
     ) -> None:
         self._cerebro = cerebro
         self._taxa = taxa
         # Em qual satélite esta fala deve sair (fase 9). Vazio = todos, que é
         # o comportamento de quando havia um aparelho só.
         self._destino = destino
+        # Aviso da casa (a campainha), tocado também na placa da máquina: o
+        # painel aberto nela mesma descarta, senão a frase sairia duas vezes
+        # na mesma sala.
+        self._aviso = aviso
         self._abriu = False
 
     def enfileirar(self, audio: np.ndarray) -> None:
@@ -95,11 +103,14 @@ class FalanteRemoto:
         self._cerebro.reportar_em_ordem(tipo="fala.fim", **self._para_quem())
         self._abriu = False
 
-    def _para_quem(self) -> dict[str, str]:
+    def _para_quem(self) -> dict[str, object]:
         """O campo de destino, ou nada.
 
         Omitido quando vazio, e não mandado como string vazia: o contrato
         trata ausente como "todos", e uma string vazia seria um endereço que
         não existe — a fala não sairia em lugar nenhum.
         """
-        return {"destino": self._destino} if self._destino else {}
+        campos: dict[str, object] = {"destino": self._destino} if self._destino else {}
+        if self._aviso:
+            campos["aviso"] = True
+        return campos

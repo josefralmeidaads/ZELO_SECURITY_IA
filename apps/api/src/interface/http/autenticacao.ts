@@ -105,6 +105,15 @@ export function exigirToken(
       return
     }
 
+    // A página pública da foto (Tailscale Funnel): quem chega aqui não tem o
+    // token, e nem deve — é o celular fora de casa. A proteção é outra, e
+    // mais estreita: cada link é assinado para UMA passagem e vence (ver
+    // `infrastructure/camera/link-publico.ts`). A rota confere a assinatura.
+    if (requisicao.url.startsWith('/publico/')) {
+      seguir()
+      return
+    }
+
     // Atrás de um proxy — `tailscale serve`, por exemplo — tudo chega como
     // loopback, inclusive o celular. Ver `API_CONFIAR_LOOPBACK`.
     if (ambiente.API_CONFIAR_LOOPBACK && LOOPBACK.has(requisicao.ip)) {

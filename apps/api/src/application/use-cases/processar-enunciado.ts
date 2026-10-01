@@ -2,6 +2,7 @@ import type { Dispositivo } from '../../domain/entities/dispositivo.js'
 import { Interacao } from '../../domain/entities/interacao.js'
 import type { ControladorDeDispositivos } from '../../domain/ports/controlador-de-dispositivos.js'
 import type { AvisadorDeEscuta } from '../../domain/ports/avisador-de-escuta.js'
+import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
 import type {
   LocalizadorDeVideo,
   Navegador,
@@ -44,6 +45,7 @@ import { Enunciado } from '../../domain/value-objects/enunciado.js'
 import { palavras } from '../../domain/value-objects/texto.js'
 import type {
   Intencao,
+  DirecaoDaCamera,
   NomeDePainel,
 } from '../../domain/value-objects/intencao.js'
 import type {
@@ -88,6 +90,8 @@ export interface DependenciasDeProcessamento {
   readonly registrarFato: GravadorDeFato
   /** D20. Ausente = o agente não abre programa nenhum. */
   readonly computador?: ControladorDoComputador
+  /** O PTZ da Entrada. Ausente = o agente diz que não alcança a câmera. */
+  readonly camera?: ControleDaCamera
   /** D31, passo 1. Ausente = o agente não abre site nenhum. */
   readonly navegador?: Navegador
   /** Descobre o primeiro vídeo da busca. Ausente = abre a busca e diz isso. */
@@ -359,6 +363,25 @@ export class ProcessarEnunciado {
       }, senhor.`
       interacao.registrarResposta(texto)
       interacao.concluir('sucesso')
+      return { tipo: 'responder', texto, interacao }
+    }
+
+    if (intencao.tipo === 'girar_camera' || intencao.tipo === 'seguir_pessoa') {
+      const camera = this.deps.camera
+      let texto: string
+      if (camera === undefined) {
+        texto = 'Não alcanço a câmera daqui, senhor.'
+      } else if (intencao.tipo === 'girar_camera') {
+        camera.girar(intencao.direcao)
+        texto = `Movendo a câmera para ${DIRECAO_FALADA[intencao.direcao]}, senhor.`
+      } else {
+        camera.seguir(intencao.ligar)
+        texto = intencao.ligar
+          ? 'Seguindo a pessoa na câmera, senhor.'
+          : 'Parei de seguir, senhor.'
+      }
+      interacao.registrarResposta(texto)
+      interacao.concluir(camera === undefined ? 'falha' : 'sucesso')
       return { tipo: 'responder', texto, interacao }
     }
 
@@ -1489,6 +1512,14 @@ const NOME_DO_PAINEL: Record<NomeDePainel, string> = {
   frases: 'as frases',
   memoria: 'a memória',
   camera: 'a câmera da entrada',
+}
+
+/** Como a direção do PTZ entra na frase: "movendo a câmera para a direita". */
+const DIRECAO_FALADA: Record<DirecaoDaCamera, string> = {
+  DIREITA: 'a direita',
+  ESQUERDA: 'a esquerda',
+  CIMA: 'cima',
+  BAIXO: 'baixo',
 }
 
 /**

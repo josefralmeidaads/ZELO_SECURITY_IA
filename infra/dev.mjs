@@ -31,6 +31,7 @@ const CORES = {
   web: '\x1b[35m',
   voz: '\x1b[33m',
   camera: '\x1b[96m',
+  celular: '\x1b[95m',
   vozp: '\x1b[34m',
   erro: '\x1b[31m',
   ok: '\x1b[32m',
@@ -348,6 +349,41 @@ function derrubarTudo(codigo = 0) {
 }
 
 /**
+ * O painel do celular: compilado, em `:4173`, sem o HMR do Vite.
+ *
+ * O HMR recarrega a página toda vez que o socket dele cai — e o iOS derruba
+ * os sockets do app instalado a cada ida para segundo plano. Tocar num push
+ * virava recarga, modal perdido e microfone pedido de novo (2026-09-30). O
+ * `tailscale serve` da porta 443 aponta para cá; o PC segue no `:5173`.
+ *
+ * Opcional como a câmera: se o build falhar, o PC continua com o painel.
+ * Compilado a cada `pnpm dev` — o celular vê o código de quando subiu.
+ */
+async function subirPainelDoCelular() {
+  log('celular', 'compilando o painel do celular…')
+  const build = spawnSync(
+    'pnpm',
+    ['--filter', '@iron/web', 'exec', 'vite', 'build', '--logLevel', 'warn'],
+    { cwd: RAIZ, shell: ehWindows, encoding: 'utf8', env: process.env },
+  )
+  if (build.status !== 0) {
+    log('celular', `${build.stdout ?? ''}${build.stderr ?? ''}`)
+    log(
+      'celular',
+      'o build falhou — o celular fica sem painel até o próximo pnpm dev.',
+    )
+    return
+  }
+  subir(
+    'celular',
+    'pnpm',
+    ['--filter', '@iron/web', 'exec', 'vite', 'preview'],
+    { opcional: true },
+  )
+  log('ok', 'Painel do celular (compilado) em http://127.0.0.1:4173')
+}
+
+/**
  * A ponte da câmera da Entrada (`integrations/camera`), se der.
  *
  * Nunca impede o resto de subir: falta de DLL do Yoosee ou de pacote Python
@@ -430,6 +466,8 @@ async function principal() {
   subir('web', 'pnpm', ['--filter', '@iron/web', 'dev'])
   await esperarResponder(WEB_URL, 'web')
   log('ok', `Painel no ar em ${WEB_URL}`)
+
+  await subirPainelDoCelular()
   if (WEB_HOST !== WEB_LOCAL) {
     log(
       'ok',

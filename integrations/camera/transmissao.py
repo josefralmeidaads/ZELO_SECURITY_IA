@@ -42,7 +42,23 @@ from av.codec.context import Flags
 from av.video.frame import PictureType
 
 from . import protocolo
-from .protocolo import Chegada, Pessoa, Saida, VigiaDePessoa, separar_adts
+from .protocolo import (
+    Chegada,
+    EsperaDaFoto,
+    FimDoSeguir,
+    Identidade,
+    Pessoa,
+    Saida,
+    ZONA_DA_PORTA_PADRAO,
+    Seguidor,
+    VigiaDaPorta,
+    VigiaDePessoa,
+    herdar_identidade,
+    ler_zona,
+    pessoa_inteira,
+    qualidade_da_foto,
+    separar_adts,
+)
 from .sessao_yoosee import CanalDeVideo, Credencial, eh_video, tipo_nal_hevc
 
 PASTA = Path(__file__).resolve().parent
@@ -71,6 +87,11 @@ RASTREADOR = "botsort.yaml"
 
 PESSOA_COCO = 0
 
+# O chão junto à grade da varanda (`protocolo.ZONA_DA_PORTA_PADRAO`): quem
+# chega nele vindo da rua faz o Jarvis tocar a campainha. Vazio desliga.
+# Vale para o enquadramento de sempre — com a câmera girada, o chão é outro.
+ZONA_DA_PORTA = ler_zona(os.environ.get("CAMERA_ZONA_DA_PORTA", ZONA_DA_PORTA_PADRAO))
+
 # Quadro-chave a cada 2s na câmera de ~15 fps (medido nesta ponte). Quem entra
 # no meio não espera por ele: pede um (`pedir_quadro_chave`).
 GOP = 30
@@ -82,6 +103,11 @@ TAXA_DE_BITS = 5_000_000
 # O mesmo espaço que o SAFE_HOUSE deixa entre mensagens de PTZ (80ms): a câmera
 # não gosta de rajada. O painel pede a cada 200ms enquanto a tecla está presa.
 INTERVALO_MINIMO_DE_PTZ_S = 0.08
+
+# O giro pedido por voz ("mova a câmera para a direita") é o mesmo passo do
+# botão, repetido no ritmo de quem segura a tecla no painel.
+INTERVALO_DO_GIRO_S = 0.2
+MAXIMO_DE_PASSOS = 20
 
 
 class Espectador:
@@ -219,6 +245,13 @@ class Transmissao:
         self._pessoas: list[Pessoa] = []
         self._vigia = VigiaDePessoa()
         self._rostos = None  # carregado junto com o YOLO, em _detectar
+        self._espera = EsperaDaFoto()
+        self._candidato: tuple[float, object, list[Pessoa]] | None = None
+        # Trilha do rastreador → quem a API reconheceu nela. Trocado inteiro,
+        # nunca alterado no lugar: a thread do encode lê sem trava.
+        self._identidades: dict[int, Identidade] = {}
+        self._seguidor = Seguidor()
+        self._porta = VigiaDaPorta(ZONA_DA_PORTA) if ZONA_DA_PORTA else None
         self._forcar_chave = threading.Event()
 
         self._inicio = time.monotonic()
@@ -338,6 +371,40 @@ class Transmissao:
         except Exception as erro:  # noqa: BLE001 — um passo que falha não derruba o vídeo
             print(f"[camera] PTZ {direcao} falhou: {erro}")
 
+    def girar(self, direcao: str, passos: int) -> None:
+        """Vários passos seguidos — o giro pedido por voz.
+
+        Numa thread própria, porque pode chegar com a sessão ainda abrindo (o
+        pedido por voz é o que acorda a câmera): espera o canal subir antes do
+        primeiro passo.
+        """
+        passos = max(1, min(passos, MAXIMO_DE_PASSOS))
+
+        def executar() -> None:
+            prazo = time.monotonic() + 20
+            while self._rodando and self._canal is None and time.monotonic() < prazo:
+                time.sleep(0.2)
+            for _ in range(passos):
+                if not self._rodando:
+                    return
+                self.mover(direcao)
+                time.sleep(INTERVALO_DO_GIRO_S)
+
+        threading.Thread(target=executar, name="camera-giro", daemon=True).start()
+
+    def seguir(self, ligar: bool) -> None:
+        if ligar:
+            self._seguidor.ligar(time.monotonic())
+            print("[camera] seguindo a pessoa")
+        else:
+            self._seguidor.desligar()
+            print("[camera] parou de seguir")
+        self._publicar_estado()
+
+    def rotular(self, trilha: int, nome: str, semelhanca: float) -> None:
+        """A API reconheceu a pessoa desta trilha: o overlay passa a dizer quem."""
+        self._identidades = {trilha: (nome, semelhanca)}
+
     def estado(self) -> dict[str, object]:
         agora = time.monotonic()
         recentes = [t for t in self._quadros if agora - t <= 3.0]
@@ -353,6 +420,10 @@ class Transmissao:
             "fps": round(len(recentes) / 3.0, 1),
             "descartados": self._descartados,
             "inferenciaMs": round(self._inferencia_ms, 1),
+            "seguindo": self._seguidor.ligado,
+            # O painel desenha a zona por cima do vídeo: é como o dono confere
+            # se ela ainda cai na grade.
+            "zonaDaPorta": [list(p) for p in self._porta.zona] if self._porta else None,
         }
 
     def _publicar_estado(self) -> None:
@@ -505,10 +576,13 @@ class Transmissao:
             quadro.pict_type = PictureType.NONE
 
         pessoas = self._pessoas
+        identidades = self._identidades
         for pacote in codificador.encode(quadro):
             chave = bool(pacote.is_keyframe)
             self._transmitir(
-                protocolo.quadro_de_video(bytes(pacote), instante, chave, pessoas),
+                protocolo.quadro_de_video(
+                    bytes(pacote), instante, chave, pessoas, identidades
+                ),
                 video=True,
                 chave=chave,
             )
@@ -550,10 +624,27 @@ class Transmissao:
                     print(f"[camera] detecção falhou num quadro: {erro}")
                     continue
 
-                mudanca = self._vigia.observar(bool(self._pessoas), time.monotonic())
+                agora = time.monotonic()
+                if self._identidades:
+                    self._identidades = herdar_identidade(self._identidades, self._pessoas)
+                self._seguir(self._pessoas, agora)
+                self._vigiar_porta(self._pessoas, agora)
+                mudanca = self._vigia.observar(bool(self._pessoas), agora)
                 if isinstance(mudanca, Chegada):
-                    self._avisar_chegada(bgr, self._pessoas)
-                elif isinstance(mudanca, Saida):
+                    # A detecção sai na hora — é o push imediato. A foto espera.
+                    self._avisar_chegada(self._pessoas)
+                    self._espera.comecar(agora)
+                    self._candidato = None
+
+                if self._espera.pendente:
+                    self._talvez_fotografar(bgr, self._pessoas, agora)
+
+                if isinstance(mudanca, Saida):
+                    # Saiu antes de entrar por inteiro: a foto é a melhor que houve.
+                    if self._espera.pendente:
+                        self._fotografar_melhor()
+                    # A próxima passagem começa sem nome: pode ser outra pessoa.
+                    self._identidades = {}
                     print(f"[camera] a pessoa saiu depois de {mudanca.duracao_s:.0f}s")
                     self._transmitir(
                         protocolo.evento(
@@ -564,13 +655,94 @@ class Transmissao:
             self._pessoas = []
             del modelo
 
-    def _avisar_chegada(self, bgr, pessoas: list[Pessoa]) -> None:  # noqa: ANN001
-        """A foto da chegada — **uma** por passagem — e o aviso junto.
+    def _seguir(self, pessoas: list[Pessoa], agora: float) -> None:
+        decisao = self._seguidor.decidir(pessoas, agora)
+        if isinstance(decisao, FimDoSeguir):
+            print(f"[camera] parou de seguir: {decisao.motivo}")
+            self._transmitir(
+                protocolo.evento(
+                    {"tipo": "seguindo", "ligado": False, "motivo": decisao.motivo}
+                )
+            )
+            self._publicar_estado()
+        elif decisao is not None:
+            self.mover(decisao)
 
-        Tirada do mesmo quadro em que o YOLO viu a pessoa, com a caixa já
-        desenhada: quem recebe no celular vê onde ela estava, sem precisar
-        procurar na imagem.
+    def _vigiar_porta(self, pessoas: list[Pessoa], agora: float) -> None:
+        """A campainha: alguém chegou à grade da varanda vindo da rua.
+
+        Calada enquanto segue alguém — com a câmera girada, a zona desenhada no
+        enquadramento de sempre cai em outro chão.
         """
+        if self._porta is None or self._seguidor.ligado:
+            return
+        na_porta = self._porta.observar(pessoas, agora)
+        if na_porta is None:
+            return
+        identidade = self._identidades.get(na_porta.trilha)
+        print(
+            f"[camera] campainha: {identidade[0] if identidade else 'alguém'}"
+            f" na porta ({na_porta.motivo})"
+        )
+        self._transmitir(
+            protocolo.evento(
+                {
+                    "tipo": "pessoa_na_porta",
+                    "trilha": na_porta.trilha,
+                    "motivo": na_porta.motivo,
+                    # Quem o overlay já chama pelo nome nesta trilha, se alguém.
+                    "nome": identidade[0] if identidade else None,
+                }
+            )
+        )
+
+    def _avisar_chegada(self, pessoas: list[Pessoa]) -> None:
+        """A detecção, na hora: é ela que vira o push imediato."""
+        mais_certa = max(pessoas, key=lambda p: p.confianca)
+        print(f"[camera] pessoa identificada ({mais_certa.confianca:.0%}) — esperando a foto")
+        self._transmitir(
+            protocolo.evento(
+                {
+                    "tipo": "pessoa",
+                    "confianca": round(mais_certa.confianca, 3),
+                    "quantidade": len(pessoas),
+                }
+            )
+        )
+
+    def _talvez_fotografar(self, bgr, pessoas: list[Pessoa], agora: float) -> None:  # noqa: ANN001
+        """Guarda o melhor quadro e fotografa quando a pessoa está inteira.
+
+        O `bgr` de cada quadro já é um array novo (`to_ndarray`), então guardar
+        a referência não copia 6MB por quadro.
+        """
+        if pessoas:
+            mais_certa = max(pessoas, key=lambda p: p.confianca)
+            nota = qualidade_da_foto(mais_certa)
+            if self._candidato is None or nota > self._candidato[0]:
+                self._candidato = (nota, bgr, pessoas)
+            if self._espera.pronta(pessoas):
+                self._fotografar(bgr, pessoas)
+                return
+        if self._espera.vencida(agora):
+            self._fotografar_melhor()
+
+    def _fotografar_melhor(self) -> None:
+        if self._candidato is not None:
+            _, bgr, pessoas = self._candidato
+            self._fotografar(bgr, pessoas)
+        else:
+            self._espera.concluir()
+
+    def _fotografar(self, bgr, pessoas: list[Pessoa]) -> None:  # noqa: ANN001
+        """As duas fotos da passagem — **uma vez** — e as assinaturas.
+
+        A original com as caixas desenhadas; a segunda é o rosto de perto ou, sem
+        rosto de frente, a pessoa inteira ampliada. As assinaturas (rosto e
+        aparência) seguem para a API, que é quem reconhece.
+        """
+        self._espera.concluir()
+        self._candidato = None
         mais_certa = max(pessoas, key=lambda p: p.confianca)
         foto = None
         try:
@@ -578,30 +750,33 @@ class Transmissao:
         except Exception as erro:  # noqa: BLE001 — sem foto o aviso ainda sai
             print(f"[camera] a foto falhou: {erro}")
 
-        # A segunda foto: o rosto de perto, e a assinatura para reconhecer.
         rosto = None
         assinatura = None
+        aparencia = None
         if self._rostos is not None:
             try:
                 analise = self._rostos.analisar(bgr, mais_certa)
                 rosto = base64.b64encode(analise.jpeg).decode("ascii")
                 assinatura = analise.assinatura
-            except Exception as erro:  # noqa: BLE001 — sem rosto o aviso ainda sai
-                print(f"[camera] o recorte do rosto falhou: {erro}")
+                aparencia = analise.aparencia
+            except Exception as erro:  # noqa: BLE001 — sem recorte o aviso ainda sai
+                print(f"[camera] o recorte da pessoa falhou: {erro}")
 
         print(
-            f"[camera] pessoa identificada ({mais_certa.confianca:.0%}"
+            f"[camera] foto tirada ({'inteira' if pessoa_inteira(mais_certa) else 'melhor quadro'}"
             f"{', rosto visível' if assinatura is not None else ', sem rosto de frente'})"
         )
         self._transmitir(
             protocolo.evento(
                 {
-                    "tipo": "pessoa",
-                    "confianca": round(mais_certa.confianca, 3),
-                    "quantidade": len(pessoas),
+                    "tipo": "pessoa_foto",
                     "foto": foto,
                     "rosto": rosto,
                     "assinatura": assinatura,
+                    "aparencia": aparencia,
+                    # A trilha do fotografado: é nela que a API pendura o nome,
+                    # se reconhecer.
+                    "trilha": mais_certa.id,
                 }
             )
         )

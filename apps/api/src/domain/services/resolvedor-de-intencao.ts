@@ -12,8 +12,10 @@ import { interpretarConta } from './interpretar-conta.js'
 import type { ServicoWeb } from '../ports/navegador.js'
 import type {
   BuscaNaWeb,
+  CameraGirada,
   DescartePedido,
   DesligamentoPedido,
+  DirecaoDaCamera,
   DitadoPedido,
   EfeitoEnsinado,
   FatoDitado,
@@ -22,6 +24,7 @@ import type {
   InterfacePedida,
   NomeDePainel,
   PainelPedido,
+  PessoaSeguida,
   ProgramaAprendido,
   ProgramaPedido,
   RespostaDeErro,
@@ -469,6 +472,100 @@ const VERBOS_DE_ESCONDER: readonly string[] = [
   'fechar',
 ]
 
+/** Os nomes da câmera — os mesmos da camada, com o "câmara" do Whisper. */
+const NOMES_DA_CAMERA: readonly string[] = ['camera', 'cameras', 'camara']
+
+/**
+ * Verbos de girar a câmera. "Olha" fica de fora de propósito: em português é
+ * interjeição antes de ser verbo, e "olha, lá embaixo" giraria a câmera.
+ */
+const VERBOS_DE_GIRAR: readonly string[] = [
+  'mova',
+  'move',
+  'mover',
+  'movimente',
+  'movimenta',
+  'movimentar',
+  'vire',
+  'vira',
+  'virar',
+  'gire',
+  'gira',
+  'girar',
+  'aponte',
+  'aponta',
+  'apontar',
+]
+
+const DIRECOES_FALADAS: readonly {
+  readonly direcao: DirecaoDaCamera
+  readonly formas: readonly string[]
+}[] = [
+  { direcao: 'DIREITA', formas: ['direita'] },
+  { direcao: 'ESQUERDA', formas: ['esquerda'] },
+  { direcao: 'CIMA', formas: ['cima', 'acima'] },
+  { direcao: 'BAIXO', formas: ['baixo', 'abaixo'] },
+]
+
+/** Verbos que já dizem a direção: "suba a câmera", "desça a câmera". */
+const DIRECOES_IMPLICITAS: readonly {
+  readonly direcao: DirecaoDaCamera
+  readonly formas: readonly string[]
+}[] = [
+  { direcao: 'CIMA', formas: ['suba', 'sobe', 'subir', 'levante', 'levanta'] },
+  {
+    direcao: 'BAIXO',
+    formas: ['desça', 'desce', 'descer', 'abaixe', 'abaixa'],
+  },
+]
+
+/**
+ * "Mova para a direita" sem dizer "câmera" — só em frase curta. Quatro pega
+ * "vire para a esquerda" e deixa de fora "mova o sofá para baixo".
+ */
+const LIMITE_DE_GIRO_SEM_CAMERA = 4
+
+/**
+ * O chamado não conta como palavra do pedido: o Whisper às vezes transcreve o
+ * "Jarvis" junto, e "Jarvis, mova para a direita" é tão curto quanto sem ele.
+ */
+const CHAMADOS: ReadonlySet<string> = new Set(['ei', 'hey', 'jarvis', 'javis'])
+
+const VERBOS_DE_SEGUIR: readonly string[] = [
+  'siga',
+  'segue',
+  'seguir',
+  'acompanhe',
+  'acompanha',
+  'acompanhar',
+  'rastreie',
+  'rastreia',
+  'rastrear',
+]
+
+const ALVOS_DE_SEGUIR: readonly string[] = [
+  'pessoa',
+  'pessoas',
+  'ele',
+  'ela',
+  'alguem',
+  'visitante',
+  ...NOMES_DA_CAMERA,
+]
+
+const PARAR_DE_SEGUIR: readonly string[] = [
+  'pare de seguir',
+  'para de seguir',
+  'parar de seguir',
+  'deixe de seguir',
+  'deixa de seguir',
+  'nao siga',
+  'pare de acompanhar',
+  'para de acompanhar',
+  'pare de rastrear',
+  'para de rastrear',
+]
+
 /**
  * Até quantas palavras um enunciado pode ter para o nome do painel sozinho
  * valer como pedido. Ver `painelPedido`.
@@ -677,6 +774,14 @@ export class ResolvedorDeIntencao {
 
     const interface_ = this.interfacePedida(texto)
     if (interface_ !== undefined) return interface_
+
+    // Antes do painel: "câmera para a direita" tem o nome da camada e só
+    // quatro palavras — sem esta ordem, abriria a câmera em vez de girá-la.
+    const seguir = this.seguirPedido(texto)
+    if (seguir !== undefined) return seguir
+
+    const giro = this.giroPedido(texto)
+    if (giro !== undefined) return giro
 
     const painel = this.painelPedido(texto)
     if (painel !== undefined) return painel
@@ -1100,6 +1205,61 @@ export class ResolvedorDeIntencao {
    * grande" é conversa, e abrir a camada no meio dela seria o agente agindo
    * por conta própria. Só o verbo também não: "abra a porta" não é painel.
    */
+  /**
+   * "Mova a câmera para a direita", "câmera para cima", "vire para a
+   * esquerda".
+   *
+   * Direção e verbo de mover juntos; o nome da câmera só é dispensado em frase
+   * curta. "Vire à direita na segunda rua" é conversa, e girar a câmera no
+   * meio dela seria o agente agindo por conta própria. Sem verbo, vale o nome
+   * da câmera com a direção numa frase curta — "câmera para a direita".
+   */
+  private giroPedido(texto: string): CameraGirada | undefined {
+    const implicita = DIRECOES_IMPLICITAS.find((candidata) =>
+      candidata.formas.some((forma) => contemExpressao(texto, forma)),
+    )
+    const falada = DIRECOES_FALADAS.find((candidata) =>
+      candidata.formas.some((forma) => contemExpressao(texto, forma)),
+    )
+    const direcao = falada?.direcao ?? implicita?.direcao
+    if (direcao === undefined) return undefined
+
+    const temVerbo =
+      implicita !== undefined ||
+      VERBOS_DE_GIRAR.some((verbo) => contemExpressao(texto, verbo))
+    const temCamera = NOMES_DA_CAMERA.some((nome) =>
+      contemExpressao(texto, nome),
+    )
+    const curta =
+      palavras(texto).filter((palavra) => !CHAMADOS.has(palavra)).length <=
+      LIMITE_DE_GIRO_SEM_CAMERA
+
+    if ((temVerbo && (temCamera || curta)) || (temCamera && curta)) {
+      return { tipo: 'girar_camera', direcao }
+    }
+    return undefined
+  }
+
+  /**
+   * "Siga a pessoa detectada" / "pare de seguir".
+   *
+   * O verbo sozinho não basta: "o que segue é importante" é conversa. Precisa
+   * de quem seguir — a pessoa, ele, ela — ou da câmera. Parar vem antes,
+   * porque "pare de seguir a pessoa" tem o verbo e o alvo de ligar.
+   */
+  private seguirPedido(texto: string): PessoaSeguida | undefined {
+    if (PARAR_DE_SEGUIR.some((forma) => contemExpressao(texto, forma))) {
+      return { tipo: 'seguir_pessoa', ligar: false }
+    }
+    const temVerbo = VERBOS_DE_SEGUIR.some((verbo) =>
+      contemExpressao(texto, verbo),
+    )
+    const temAlvo = ALVOS_DE_SEGUIR.some((alvo) => contemExpressao(texto, alvo))
+    return temVerbo && temAlvo
+      ? { tipo: 'seguir_pessoa', ligar: true }
+      : undefined
+  }
+
   private painelPedido(texto: string): PainelPedido | undefined {
     const alvo = PAINEIS.find((candidato) =>
       candidato.nomes.some((nome) => contemExpressao(texto, nome)),

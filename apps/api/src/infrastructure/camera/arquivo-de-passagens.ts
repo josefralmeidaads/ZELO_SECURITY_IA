@@ -10,17 +10,24 @@ import {
 import { join } from 'node:path'
 
 import type { RegistroDePassagens } from '../../domain/ports/canal-de-aviso.js'
+import type {
+  Assinaturas,
+  Reconhecimento,
+} from '../../domain/services/reconhecer-rosto.js'
 
 export interface Passagem {
   readonly id: string
   readonly em: string
   readonly confianca: number
   readonly quantidade: number
-  readonly temRosto: boolean
+  /** A foto sai depois da detecção, quando a pessoa entra inteira no quadro. */
+  readonly temFoto: boolean
+  readonly temRecorte: boolean
   readonly assinatura: readonly number[] | null
+  readonly aparencia: readonly number[] | null
   /** Quem o reconhecimento achou que era, na hora. */
-  readonly reconhecida: { nome: string; semelhanca: number } | null
-  /** O que o dono respondeu: um nome, `null` para anônima, ausente se não respondeu. */
+  readonly reconhecida: Reconhecimento | null
+  /** O que o dono respondeu: um nome, `null` para desconhecida, ausente se não respondeu. */
   readonly nome?: string | null
 }
 
@@ -34,8 +41,7 @@ const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
  *
  * Em disco e não em memória, e isso foi o defeito: o push abre a foto pelo id,
  * e a API reinicia a cada arquivo salvo (`tsx watch`) e a cada `pnpm dev` — a
- * foto sumia entre o aviso chegar e o dono tocar nele. Era metade do "às vezes
- * funciona".
+ * foto sumia entre o aviso chegar e o dono tocar nele.
  *
  * **Com teto, de propósito.** São fotos de quem passou pelo portão: guardar
  * para sempre seria montar um arquivo de vigilância que ninguém pediu. Ficam as
@@ -43,6 +49,8 @@ const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
  * Git.
  */
 export class ArquivoDePassagens implements RegistroDePassagens {
+  readonly #ouvintes = new Set<(passagem: Passagem) => void>()
+
   constructor(
     private readonly pasta: string,
     private readonly limite = 50,
@@ -50,42 +58,79 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     mkdirSync(pasta, { recursive: true })
   }
 
-  guardar(dados: {
-    confianca: number
-    quantidade: number
-    original?: Uint8Array
-    rosto?: Uint8Array
-    assinatura?: readonly number[]
-    reconhecida?: { nome: string; semelhanca: number }
-  }): Passagem {
+  /** Avisado a cada mudança — a tela da foto atualiza quando a foto chega. */
+  aoMudar(ouvinte: (passagem: Passagem) => void): void {
+    this.#ouvintes.add(ouvinte)
+  }
+
+  /** A detecção: a passagem nasce aqui, ainda sem foto. */
+  abrir(dados: { confianca: number; quantidade: number }): Passagem {
     const id = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
-    const pasta = join(this.pasta, id)
-    mkdirSync(pasta, { recursive: true })
-    if (dados.original !== undefined) {
-      writeFileSync(join(pasta, 'original.jpg'), dados.original)
-    }
-    if (dados.rosto !== undefined) {
-      writeFileSync(join(pasta, 'rosto.jpg'), dados.rosto)
-    }
+    mkdirSync(join(this.pasta, id), { recursive: true })
     const passagem: Passagem = {
       id,
       em: new Date().toISOString(),
       confianca: dados.confianca,
       quantidade: dados.quantidade,
-      temRosto: dados.rosto !== undefined,
-      assinatura: dados.assinatura ?? null,
-      reconhecida: dados.reconhecida ?? null,
+      temFoto: false,
+      temRecorte: false,
+      assinatura: null,
+      aparencia: null,
+      reconhecida: null,
     }
     this.#gravar(passagem)
     this.#podar()
     return passagem
   }
 
+  /** A foto, quando a pessoa entrou inteira no quadro. */
+  fotografar(
+    id: string,
+    dados: {
+      original?: Uint8Array
+      recorte?: Uint8Array
+      assinaturas: Assinaturas
+    },
+  ): Passagem | undefined {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return undefined
+    const pasta = join(this.pasta, id)
+    if (dados.original !== undefined) {
+      writeFileSync(join(pasta, 'original.jpg'), dados.original)
+    }
+    if (dados.recorte !== undefined) {
+      writeFileSync(join(pasta, 'rosto.jpg'), dados.recorte)
+    }
+    const atualizada: Passagem = {
+      ...passagem,
+      temFoto: dados.original !== undefined,
+      temRecorte: dados.recorte !== undefined,
+      assinatura: dados.assinaturas.rosto ?? null,
+      aparencia: dados.assinaturas.aparencia ?? null,
+    }
+    this.#gravar(atualizada)
+    return atualizada
+  }
+
   ler(id: string): Passagem | undefined {
     if (!ID_VALIDO.test(id)) return undefined
-    const arquivo = join(this.pasta, id, 'passagem.json')
+    const pasta = join(this.pasta, id)
+    const arquivo = join(pasta, 'passagem.json')
     if (!existsSync(arquivo)) return undefined
-    return JSON.parse(readFileSync(arquivo, 'utf8')) as Passagem
+    const lida = JSON.parse(
+      readFileSync(arquivo, 'utf8'),
+    ) as Partial<Passagem> &
+      Pick<Passagem, 'id' | 'em' | 'confianca' | 'quantidade'>
+    // O que está no disco manda: passagens do primeiro formato não tinham
+    // `temFoto`, e o arquivo existir é a resposta mais honesta de qualquer jeito.
+    return {
+      ...lida,
+      temFoto: existsSync(join(pasta, 'original.jpg')),
+      temRecorte: existsSync(join(pasta, 'rosto.jpg')),
+      assinatura: lida.assinatura ?? null,
+      aparencia: lida.aparencia ?? null,
+      reconhecida: lida.reconhecida ?? null,
+    }
   }
 
   foto(id: string, qual: QualFoto): Buffer | undefined {
@@ -94,24 +139,32 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     return existsSync(arquivo) ? readFileSync(arquivo) : undefined
   }
 
-  /** A mais recente — é o que o "enviar teste" manda, para testar com foto de verdade. */
-  ultima(): Passagem | undefined {
-    const ids = this.#ids()
-    const id = ids[ids.length - 1]
-    return id === undefined ? undefined : this.ler(id)
+  /** A mais recente com foto — é o que o "enviar teste" manda. */
+  ultimaComFoto(): Passagem | undefined {
+    const ids = this.#ids().reverse()
+    for (const id of ids) {
+      const passagem = this.ler(id)
+      if (passagem?.temFoto === true) return passagem
+    }
+    return undefined
   }
 
   anotarReconhecimento(
     id: string,
-    reconhecida: { nome: string; semelhanca: number } | undefined,
+    reconhecida: Reconhecimento | undefined,
   ): void {
     const passagem = this.ler(id)
     if (passagem === undefined) return
     this.#gravar({ ...passagem, reconhecida: reconhecida ?? null })
   }
 
-  assinaturaDe(id: string): readonly number[] | undefined {
-    return this.ler(id)?.assinatura ?? undefined
+  assinaturasDe(id: string): Assinaturas | undefined {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return undefined
+    return {
+      rosto: passagem.assinatura ?? undefined,
+      aparencia: passagem.aparencia ?? undefined,
+    }
   }
 
   marcar(id: string, nome: string | null): void {
@@ -125,6 +178,7 @@ export class ArquivoDePassagens implements RegistroDePassagens {
       join(this.pasta, passagem.id, 'passagem.json'),
       JSON.stringify(passagem),
     )
+    for (const ouvinte of this.#ouvintes) ouvinte(passagem)
   }
 
   #ids(): string[] {

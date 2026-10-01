@@ -27,6 +27,7 @@ export function Camera(): React.JSX.Element {
     mensagem: 'conectando à câmera da entrada…',
   })
   const [pessoas, setPessoas] = useState(0)
+  const [nomeEmCena, setNomeEmCena] = useState<string | undefined>()
   const [semWebCodecs] = useState(() => typeof VideoDecoder === 'undefined')
   const som = useSom()
   const zoom = useZoom(moldura)
@@ -38,6 +39,14 @@ export function Camera(): React.JSX.Element {
     }
   }, [])
   const segurada = usePtz(mover)
+
+  const seguindo = estado.seguindo === true
+  const alternarSeguir = useCallback(() => {
+    const socket = socketRef.current
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ tipo: 'seguir', ligar: !seguindo }))
+    }
+  }, [seguindo])
 
   const aoAudio = som.aoQuadro
 
@@ -51,7 +60,10 @@ export function Camera(): React.JSX.Element {
     const leitor = new TextDecoder()
     let decodificador: VideoDecoder | undefined
     let vistas = 0
+    let nomeVisto: string | undefined
     let encerrado = false
+    // A zona da porta, como a ponte a lê do `.env` — chega no `estado`.
+    let zona: readonly (readonly number[])[] | null = null
 
     const socket = new WebSocket(enderecoDoSocket('/camera'))
     socket.binaryType = 'arraybuffer'
@@ -78,11 +90,17 @@ export function Camera(): React.JSX.Element {
       for (const instante of deteccoes.keys()) {
         if (instante <= quadro.timestamp) deteccoes.delete(instante)
       }
+      if (zona !== null) desenharZona(contexto, zona, largura, altura, cores)
       desenharPessoas(contexto, daqui, largura, altura, cores)
 
       if (daqui.length !== vistas) {
         vistas = daqui.length
         setPessoas(vistas)
+      }
+      const nome = daqui.find((pessoa) => pessoa.n !== undefined)?.n
+      if (nome !== nomeVisto) {
+        nomeVisto = nome
+        setNomeEmCena(nome)
       }
     }
 
@@ -110,7 +128,10 @@ export function Camera(): React.JSX.Element {
     socket.onmessage = (mensagem: MessageEvent<ArrayBuffer | string>) => {
       if (typeof mensagem.data === 'string') {
         const evento = JSON.parse(mensagem.data) as EventoDaCamera
-        if (evento.tipo === 'estado') setEstado(evento)
+        if (evento.tipo === 'estado') {
+          zona = evento.zonaDaPorta ?? null
+          setEstado(evento)
+        }
         return
       }
 
@@ -212,9 +233,20 @@ export function Camera(): React.JSX.Element {
             style={{ background: AZUL }}
             aria-live="assertive"
           >
-            {pessoas === 1
-              ? 'Pessoa identificada'
-              : `${String(pessoas)} pessoas identificadas`}
+            {nomeEmCena !== undefined
+              ? `${nomeEmCena} identificado`
+              : pessoas === 1
+                ? 'Pessoa identificada'
+                : `${String(pessoas)} pessoas identificadas`}
+          </span>
+        )}
+
+        {seguindo && (
+          <span
+            className="rotulo-hud text-white absolute bottom-3 left-3 px-2 py-1"
+            style={{ background: AZUL }}
+          >
+            seguindo a pessoa
           </span>
         )}
 
@@ -226,6 +258,17 @@ export function Camera(): React.JSX.Element {
             evento.stopPropagation()
           }}
         >
+          <Controle
+            rotulo="seguir"
+            titulo={
+              seguindo
+                ? 'Parar de seguir a pessoa'
+                : 'Girar a câmera para manter a pessoa no centro'
+            }
+            ativo={seguindo}
+            aoClicar={alternarSeguir}
+          />
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo={som.ligado ? 'mudo' : 'ouvir'}
             titulo={som.ligado ? 'Silenciar a câmera' : 'Ouvir o som da câmera'}
@@ -748,6 +791,16 @@ const AUDIO = 0x02
 /** O azul do overlay — o mesmo da foto que vai pelo WhatsApp. */
 const AZUL = '#2563eb'
 
+/**
+ * O verde do nome: a caixa azul diz que é **uma pessoa** (YOLO); o rótulo
+ * verde diz **quem** (o reconhecimento). Cores diferentes porque são certezas
+ * de origens diferentes.
+ */
+const VERDE = '#16a34a'
+
+/** A zona da porta: âmbar, para não se confundir com a caixa de pessoa. */
+const AMBAR = '#f59e0b'
+
 interface EstadoDaCamera {
   tipo?: 'estado'
   fase: string
@@ -758,14 +811,21 @@ interface EstadoDaCamera {
   resolucao?: string | null
   fps?: number
   inferenciaMs?: number
+  seguindo?: boolean
+  /** O chão junto à grade da varanda, em pontos de 0 a 1 — ou nada. */
+  zonaDaPorta?: number[][] | null
 }
 
 type EventoDaCamera =
   | (EstadoDaCamera & { tipo: 'estado' })
   | { tipo: 'pessoa'; confianca: number }
   | { tipo: 'pessoa_saiu'; duracaoS: number }
+  | { tipo: 'seguindo'; ligado: boolean; motivo?: string }
 
-/** Coordenadas de 0 a 1; `c` é a confiança do YOLO. */
+/**
+ * Coordenadas de 0 a 1; `c` é a confiança do YOLO. `n` e `s` só existem
+ * quando a API reconheceu a pessoa desta trilha: o nome e a semelhança.
+ */
 interface PessoaVista {
   x: number
   y: number
@@ -773,6 +833,8 @@ interface PessoaVista {
   h: number
   c: number
   id: number | null
+  n?: string
+  s?: number
 }
 
 interface Cores {
@@ -783,6 +845,41 @@ interface Cores {
 function lerCores(): Cores {
   const raiz = getComputedStyle(document.documentElement)
   return { fonte: raiz.getPropertyValue('--font-sans').trim() || 'sans-serif' }
+}
+
+/**
+ * A zona da porta, tracejada: quem pisa nela vindo da rua toca a campainha.
+ *
+ * Desenhada para o dono conferir se ela ainda cai na grade — só vale com a
+ * câmera na posição de sempre, e girar o PTZ a tira do lugar.
+ */
+function desenharZona(
+  contexto: CanvasRenderingContext2D,
+  zona: readonly (readonly number[])[],
+  largura: number,
+  altura: number,
+  cores: Cores,
+): void {
+  const escala = altura / 540
+  contexto.save()
+  contexto.strokeStyle = AMBAR
+  contexto.lineWidth = 2 * escala
+  contexto.setLineDash([8 * escala, 6 * escala])
+  contexto.beginPath()
+  zona.forEach(([x = 0, y = 0], indice) => {
+    if (indice === 0) contexto.moveTo(x * largura, y * altura)
+    else contexto.lineTo(x * largura, y * altura)
+  })
+  contexto.closePath()
+  contexto.stroke()
+
+  const [x = 0, y = 0] = zona[0] ?? []
+  contexto.setLineDash([])
+  contexto.fillStyle = AMBAR
+  contexto.font = `600 ${String(Math.round(13 * escala))}px ${cores.fonte}`
+  contexto.textBaseline = 'bottom'
+  contexto.fillText('porta', x * largura + 4 * escala, y * altura - 3 * escala)
+  contexto.restore()
 }
 
 function desenharPessoas(
@@ -825,6 +922,21 @@ function desenharPessoas(
     contexto.fillRect(esquerda, topo, larguraDoRotulo, alturaDoRotulo)
     contexto.fillStyle = '#ffffff'
     contexto.fillText(rotulo, esquerda + margem, topo + margem)
+
+    if (pessoa.n !== undefined) {
+      // Embaixo da caixa, nos pés: em cima já está o "Pessoa NN%".
+      const nome = `${pessoa.n} ${String(Math.round((pessoa.s ?? 0) * 100))}%`
+      const larguraDoNome = contexto.measureText(nome).width + margem * 2
+      const baixo = Math.min(y + h, altura - alturaDoRotulo)
+      const esquerdaDoNome = Math.max(
+        0,
+        Math.min(x - contexto.lineWidth / 2, largura - larguraDoNome),
+      )
+      contexto.fillStyle = VERDE
+      contexto.fillRect(esquerdaDoNome, baixo, larguraDoNome, alturaDoRotulo)
+      contexto.fillStyle = '#ffffff'
+      contexto.fillText(nome, esquerdaDoNome + margem, baixo + margem)
+    }
   }
 }
 
