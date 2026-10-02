@@ -26,7 +26,7 @@ import queue
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -112,12 +112,19 @@ class Fonte:
     nome: str = NOME
     dispositivo: str = DEVICE_ID
     rtsp: str = ""
-    # A zona da porta desta câmera ("x,y;x,y;…"); vazia = a do `.env`.
-    zona: str = ""
+    # A zona da porta desta câmera ("x,y;x,y;…"). Vazia = **nenhuma** (apagada
+    # no painel); `None` = a do `.env` — só a fonte do `.env`, sem painel.
+    # Antes, vazia caía na do `.env`, e apagar a zona não apagava (2026-10-02).
+    zona: str | None = None
     # Abaixar até o fim ao abrir (o Quintal): a zona é desenhada nessa posição.
     abaixar: bool = False
     # A zona de invasão ("x,y;x,y;…"); vazia = nenhuma.
     zona_de_invasao: str = ""
+    # O que esta câmera vigia (2026-10-02): pessoas, veículos, ou os dois.
+    # Fora da comparação: mudar o que se vigia não reabre a câmera — a
+    # transmissão aberta troca na hora (`definir_alvos`).
+    pessoas: bool = field(default=True, compare=False)
+    veiculos: bool = field(default=True, compare=False)
 
     @staticmethod
     def do_pedido(pedido: dict[str, Any]) -> Fonte:
@@ -126,9 +133,11 @@ class Fonte:
         invasao = pedido.get("zonaDeInvasao")
         extras = {
             "id": str(pedido.get("id") or "padrao")[:64],
-            "zona": zona if isinstance(zona, str) else "",
+            "zona": zona if isinstance(zona, str) else None,
             "abaixar": pedido.get("abaixar") is True,
             "zona_de_invasao": invasao if isinstance(invasao, str) else "",
+            "pessoas": pedido.get("vigiarPessoas") is not False,
+            "veiculos": pedido.get("vigiarVeiculos") is not False,
         }
         if pedido.get("camera") == "rtsp" and isinstance(pedido.get("url"), str):
             return Fonte(nome=nome, rtsp=pedido["url"], **extras)
@@ -215,8 +224,12 @@ class Gerente:
                     abaixar=fonte.abaixar,
                     chave=fonte.id,
                     zona_de_invasao=fonte.zona_de_invasao,
+                    pessoas=fonte.pessoas,
+                    veiculos=fonte.veiculos,
                 )
                 vaga.transmissao.iniciar()
+            else:
+                atual.definir_alvos(fonte.pessoas, fonte.veiculos)
             transmissao = vaga.transmissao
             return transmissao, transmissao.assinar()
 
@@ -326,6 +339,30 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                 elif pedido.get("tipo") == "zona" and isinstance(pedido.get("zona"), str):
                     qual = "invasao" if pedido.get("qual") == "invasao" else "porta"
                     transmissao.definir_zona(pedido["zona"], qual)
+                elif pedido.get("tipo") == "alvos":
+                    transmissao.definir_alvos(
+                        pedido.get("pessoas") is not False, pedido.get("veiculos") is not False
+                    )
+                elif (
+                    pedido.get("tipo") == "identidade_veiculo"
+                    and isinstance(pedido.get("passagem"), int)
+                ):
+                    campos = {
+                        "n": ("nome", 60),
+                        "p": ("placa", 8),
+                        "m": ("modelo", 40),
+                        "a": ("ano", 12),
+                        "o": ("cor", 20),
+                        "r": ("situacao", 10),
+                    }
+                    transmissao.rotular_veiculo(
+                        pedido["passagem"],
+                        {
+                            curta: pedido[longa][:limite]
+                            for curta, (longa, limite) in campos.items()
+                            if isinstance(pedido.get(longa), str)
+                        },
+                    )
                 elif pedido.get("tipo") == "seguir":
                     transmissao.seguir(pedido.get("ligar") is True)
                 elif pedido.get("tipo") == "coletar" and isinstance(

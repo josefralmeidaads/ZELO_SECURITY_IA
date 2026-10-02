@@ -13,6 +13,14 @@ import type {
   AmostraDaPassagem,
   RegistroDePassagens,
 } from '../../domain/ports/canal-de-aviso.js'
+import type {
+  RegistroDePassagensDeVeiculo,
+  VeiculoDaPassagem,
+} from '../../domain/ports/veiculos.js'
+import type {
+  DadosDaPlaca,
+  TipoDeVeiculo,
+} from '../../domain/services/veiculo.js'
 import {
   semelhanca,
   type Assinaturas,
@@ -41,6 +49,23 @@ const AMOSTRA_REPETIDA = 0.97
 const PRAZO_DA_PENDENTE_MS = 7 * 24 * 60 * 60 * 1000
 const PENDENTES_NO_MAXIMO = 200
 
+/** O veículo de uma passagem (2026-10-02). Passagem sem isto é de gente. */
+export interface VeiculoGuardado {
+  readonly tipo: TipoDeVeiculo
+  /** A placa mais lida — mesmo incerta, para o dono conferir na foto. */
+  readonly placa?: string
+  /** Lida com certeza: só assim ela nomeia e é consultada. */
+  readonly placaCerta: boolean
+  readonly certezaDaPlaca?: number
+  readonly leituras: number
+  readonly cor?: string
+  readonly dados?: DadosDaPlaca
+  /** O nome que a placa já tinha quando passou; `null`: placa sem nome. */
+  readonly conhecido?: string | null
+  /** A segunda foto é a placa (ou, sem placa legível, o veículo inteiro). */
+  readonly ampliadaEPlaca: boolean
+}
+
 export interface Passagem {
   readonly id: string
   readonly em: string
@@ -68,9 +93,11 @@ export interface Passagem {
    * "cada foto registrada não deve sobrescrever a outra"). Nomear ensina todas.
    */
   readonly amostras?: readonly AmostraGuardada[]
+  /** Passagem de veículo: o tipo, a placa, a cor e a consulta. */
+  readonly veiculo?: VeiculoGuardado
 }
 
-export type QualFoto = 'original' | 'rosto' | 'rosto-ia'
+export type QualFoto = 'original' | 'rosto' | 'rosto-ia' | 'placa'
 
 /** Ids gerados aqui: tempo em base 36 e acaso. Nada de caminho vindo de fora. */
 const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
@@ -91,7 +118,9 @@ const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
  * dono na "Chamada" por até 7 dias (no máximo 200) — o teto de 50 apagava
  * quem ainda não tinha sido nomeado.
  */
-export class ArquivoDePassagens implements RegistroDePassagens {
+export class ArquivoDePassagens
+  implements RegistroDePassagens, RegistroDePassagensDeVeiculo
+{
   readonly #ouvintes = new Set<(passagem: Passagem) => void>()
 
   constructor(
@@ -129,6 +158,102 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     this.#gravar(passagem)
     this.#podar()
     return passagem
+  }
+
+  /** Um veículo chegou: a passagem dele nasce aqui, ainda sem foto. */
+  abrirVeiculo(dados: {
+    tipo: TipoDeVeiculo
+    confianca: number
+    camera: string
+  }): Passagem {
+    const passagem = this.abrir({
+      confianca: dados.confianca,
+      quantidade: 1,
+      camera: dados.camera,
+    })
+    const comVeiculo: Passagem = {
+      ...passagem,
+      veiculo: {
+        tipo: dados.tipo,
+        placaCerta: false,
+        leituras: 0,
+        ampliadaEPlaca: false,
+      },
+    }
+    this.#gravar(comVeiculo)
+    return comVeiculo
+  }
+
+  fotografarVeiculo(
+    id: string,
+    dados: {
+      original?: Uint8Array
+      ampliada?: Uint8Array
+      ampliadaEPlaca: boolean
+      placa?: string
+      placaCerta: boolean
+      certezaDaPlaca?: number
+      leituras: number
+      cor?: string
+      tipo: TipoDeVeiculo
+    },
+  ): void {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return
+    const pasta = join(this.pasta, id)
+    if (dados.original !== undefined) {
+      writeFileSync(join(pasta, 'original.jpg'), dados.original)
+    }
+    if (dados.ampliada !== undefined) {
+      writeFileSync(join(pasta, 'placa.jpg'), dados.ampliada)
+    }
+    const { original: _o, ampliada: _a, ...veiculo } = dados
+    this.#gravar({
+      ...passagem,
+      temFoto: dados.original !== undefined,
+      veiculo: { ...passagem.veiculo, ...veiculo },
+    })
+  }
+
+  anotarVeiculo(
+    id: string,
+    campos: {
+      placa?: string
+      placaCerta?: boolean
+      cor?: string
+      dados?: DadosDaPlaca
+      conhecido?: string | null
+      ampliada?: Uint8Array
+    },
+  ): void {
+    const passagem = this.ler(id)
+    if (passagem?.veiculo === undefined) return
+    const { ampliada, ...resto } = campos
+    if (ampliada !== undefined) {
+      writeFileSync(join(this.pasta, id, 'placa.jpg'), ampliada)
+    }
+    this.#gravar({
+      ...passagem,
+      veiculo: {
+        ...passagem.veiculo,
+        ...resto,
+        ...(ampliada === undefined ? {} : { ampliadaEPlaca: true }),
+      },
+    })
+  }
+
+  lerVeiculo(id: string): VeiculoDaPassagem | undefined {
+    const passagem = this.ler(id)
+    const veiculo = passagem?.veiculo
+    if (passagem === undefined || veiculo === undefined) return undefined
+    return {
+      tipo: veiculo.tipo,
+      placaCerta: veiculo.placaCerta,
+      ...(passagem.camera === undefined ? {} : { camera: passagem.camera }),
+      ...(veiculo.placa === undefined ? {} : { placa: veiculo.placa }),
+      ...(veiculo.cor === undefined ? {} : { cor: veiculo.cor }),
+      ...(veiculo.dados === undefined ? {} : { dados: veiculo.dados }),
+    }
   }
 
   /** A foto, quando a pessoa entrou inteira no quadro. */
@@ -294,12 +419,17 @@ export class ArquivoDePassagens implements RegistroDePassagens {
    * mais nova para a mais velha.
    */
   pendentes(): Passagem[] {
+    // Só gente: carro e moto têm a tela "Veículos" (pedido do Jose em
+    // 2026-10-02 — "não misture carro com pessoa"). Os veículos sem nome
+    // continuam protegidos do teto de 50 por `pendente`.
     return this.#ids()
       .reverse()
       .map((id) => this.ler(id))
       .filter(
         (passagem): passagem is Passagem =>
-          passagem !== undefined && pendente(passagem),
+          passagem !== undefined &&
+          passagem.veiculo === undefined &&
+          pendente(passagem),
       )
   }
 
@@ -325,7 +455,9 @@ export class ArquivoDePassagens implements RegistroDePassagens {
     return {
       ...lida,
       temFoto: existsSync(join(pasta, 'original.jpg')),
-      temRecorte: existsSync(join(pasta, 'rosto.jpg')),
+      temRecorte:
+        existsSync(join(pasta, 'rosto.jpg')) ||
+        existsSync(join(pasta, 'placa.jpg')),
       temRostoIA: existsSync(join(pasta, 'rosto-ia.jpg')),
       assinatura: lida.assinatura ?? null,
       aparencia: lida.aparencia ?? null,
@@ -438,8 +570,19 @@ export class ArquivoDePassagens implements RegistroDePassagens {
   }
 }
 
-/** Sem nome do dono e sem rosto reconhecido — espera na "Chamada". */
+/**
+ * Sem nome do dono e sem rosto reconhecido — espera na "Chamada". Veículo:
+ * com placa lida, foto e nenhum nome para ela.
+ */
 function pendente(passagem: Passagem): boolean {
+  if (passagem.veiculo !== undefined) {
+    return (
+      passagem.nome === undefined &&
+      passagem.veiculo.placaCerta &&
+      passagem.veiculo.conhecido == null &&
+      passagem.temFoto
+    )
+  }
   return (
     passagem.nome === undefined &&
     passagem.reconhecida?.por !== 'rosto' &&

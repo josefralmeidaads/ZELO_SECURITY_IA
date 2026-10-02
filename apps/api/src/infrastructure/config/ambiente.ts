@@ -206,6 +206,12 @@ const EsquemaAmbiente = z.object({
   ALEXA_SIRENE: z.string().min(1).default('amzn_sfx_scifi_alarm_04'),
   /** O proxy de login da Amazon, em 127.0.0.1 — usado uma vez. */
   ALEXA_PORTA_LOGIN: z.coerce.number().int().min(1).max(65_535).default(3456),
+  /**
+   * A consulta da placa de quem passa na câmera (2026-10-02): `web` lê o Ke
+   * Placa e, se falhar, o Tabela FIPE Brasil — só a placa sai da máquina.
+   * `desligada`: o Zelo fala a placa e a cor, sem modelo nem ano.
+   */
+  PLACA_CONSULTA: z.enum(['web', 'desligada']).default('web'),
 
   // --- Painel (fase 5) ---
   /**

@@ -28,6 +28,7 @@ decodifica com WebCodecs, também em hardware.
 from __future__ import annotations
 
 import base64
+import gc
 import os
 import queue
 import threading
@@ -62,6 +63,17 @@ from .protocolo import (
     separar_adts,
 )
 from .ancora import AncoraDaZona
+from .veiculo import (
+    CLASSES_DE_VEICULO,
+    TIPO_DA_CLASSE,
+    LeitorDePlacas,
+    PassagemDeVeiculo,
+    VigiaDeVeiculos,
+    ampliar_placa,
+    ampliar_veiculo,
+    cor_do_veiculo,
+    rotulo_do_veiculo,
+)
 from .fonte_rtsp import CanalRtsp
 from .sessao_yoosee import CanalDeVideo, Credencial, eh_video, tipo_nal_hevc
 
@@ -135,6 +147,20 @@ CONFIANCA_DO_RASTREADOR = 0.25
 RASTREADOR = "botsort.yaml"
 
 PESSOA_COCO = 0
+
+# Piso do veículo, como o da pessoa. O `26s` não inventou carro em cena vazia
+# no SAFE_HOUSE; 45% deixa de fora a moto pela metade atrás do muro.
+CONFIANCA_DO_VEICULO = float(os.environ.get("CAMERA_VEICULO_CONF", "0.45"))
+
+# A foto do veículo espera a placa ser lida com certeza e o veículo inteiro no
+# quadro — no máximo isto. Vencido, vai o melhor quadro e a melhor leitura.
+PRAZO_DA_FOTO_DO_VEICULO_S = 6.0
+# O OCR da placa: uma leitura a cada 0,25 s (~100 ms de CPU cada, na thread
+# dele). Por veículo, até `LEITURAS_POR_VEICULO`; com a placa certa, para em
+# `LEITURAS_DEPOIS_DE_CERTA` — o carro estacionado não lê a placa o dia todo.
+INTERVALO_DE_PLACA_S = 0.25
+LEITURAS_POR_VEICULO = 60
+LEITURAS_DEPOIS_DE_CERTA = 6
 
 # O chão junto à grade da varanda (`protocolo.ZONA_DA_PORTA_PADRAO`): quem
 # chega nele vindo da rua faz o Zelo tocar a campainha. Vazio desliga.
@@ -301,12 +327,17 @@ class Transmissao:
         device_id: str,
         nome: str,
         rtsp_url: str = RTSP_URL,
-        zona: str = "",
+        zona: str | None = None,
         abaixar: bool = False,
         chave: str = "padrao",
         zona_de_invasao: str = "",
+        pessoas: bool = True,
+        veiculos: bool = True,
     ) -> None:
         self._obter_credencial = obter_credencial
+        # O que esta câmera vigia — escolha do dono, por câmera (2026-10-02).
+        self._vigiar_pessoas = pessoas
+        self._vigiar_veiculos = veiculos
         self._device_id = device_id
         self._nome = nome
         self._rtsp_url = rtsp_url
@@ -323,6 +354,13 @@ class Transmissao:
 
         self._pessoas: list[Pessoa] = []
         self._vigia = VigiaDePessoa()
+        # Veículos: uma passagem por veículo (`VigiaDeVeiculos`), o OCR da
+        # placa numa thread só dele, e o que o overlay escreve em cada um.
+        self._veiculos: list[Pessoa] = []
+        self._vigia_de_veiculos = VigiaDeVeiculos()
+        self._leitor: LeitorDePlacas | None = None
+        self._ultima_placa_pedida = 0.0
+        self._rotulos_de_veiculos: dict[int, protocolo.RotuloDeVeiculo] = {}
         self._rostos = None  # carregado junto com o YOLO, em _detectar
         self._espera = EsperaDaFoto()
         self._candidato: tuple[float, object, list[Pessoa]] | None = None
@@ -343,7 +381,8 @@ class Transmissao:
         self._rostos_das_fotos = None
         self._trava_das_fotos = threading.Lock()
         self._seguidor = Seguidor()
-        zona_da_camera = ler_zona(zona) if zona else ZONA_DA_PORTA
+        # `None`: a do `.env` (a fonte sem painel). Vazia: nenhuma — apagada.
+        zona_da_camera = ZONA_DA_PORTA if zona is None else ler_zona(zona) if zona else None
         self._porta = VigiaDaPorta(zona_da_camera) if zona_da_camera else None
         # A zona de invasão (2026-10-02): mesma regra de "pisou", outro aviso —
         # sirene em vez de campainha, e um intervalo maior entre dois.
@@ -396,6 +435,15 @@ class Transmissao:
         for thread in self._threads:
             if thread is not threading.current_thread():
                 thread.join(timeout=5)
+        self._esvaziar_filas()
+        # O lixo desta sessão (YOLO, quadros, o rastreador) é coletado agora,
+        # nesta thread e com a sessão parada — e não no meio do carregamento
+        # do YOLO da sessão seguinte, onde a ponte caía.
+        self._pessoas = []
+        self._veiculos = []
+        self._vigia_de_veiculos.esquecer()
+        self._candidato = None
+        gc.collect()
         canal = self._canal
         self._canal = None
         if canal is not None:
@@ -409,7 +457,17 @@ class Transmissao:
         for espectador in espectadores:
             espectador.encerrar()
         self.fase = "parada"
+        if self._leitor is not None:
+            self._leitor.colher(self)  # descarta o que sobrou desta sessão
         _soltar_gpu()
+
+    def _esvaziar_filas(self) -> None:
+        for fila in (self._fila_de_deteccao, self._fila_de_decode):
+            while True:
+                try:
+                    fila.get_nowait()
+                except queue.Empty:
+                    break
 
     def _nova_thread(self, alvo: Callable[[], None], nome: str) -> None:
         def protegida() -> None:
@@ -596,9 +654,34 @@ class Transmissao:
             print("[camera] parou de seguir")
         self._publicar_estado()
 
+    def definir_alvos(self, pessoas: bool, veiculos: bool) -> None:
+        """Pessoas, veículos ou os dois — na hora, sem reabrir a câmera."""
+        if (pessoas, veiculos) == (self._vigiar_pessoas, self._vigiar_veiculos):
+            return
+        self._vigiar_pessoas = pessoas
+        self._vigiar_veiculos = veiculos
+        alvos = [n for n, sim in (("pessoas", pessoas), ("veículos", veiculos)) if sim]
+        print(f"[camera] {self._nome}: vigiando {' e '.join(alvos) or 'nada'}")
+        if not pessoas:
+            self._pessoas = []
+        if not veiculos:
+            self._veiculos = []
+            self._vigia_de_veiculos.esquecer()
+            self._rotulos_de_veiculos = {}
+        self._publicar_estado()
+
+    def rotular_veiculo(self, passagem: int, rotulo: dict[str, str]) -> None:
+        """A API identificou o veículo pela placa: nome, modelo, ano, cor e
+        situação no overlay. Soma ao que já havia — não apaga a placa lida."""
+        atual = self._vigia_de_veiculos.passagens.get(passagem)
+        if atual is None:
+            return
+        base = atual.rotulo or ({"o": atual.cor} if atual.cor else {})
+        atual.rotulo = {**base, **{k: v for k, v in rotulo.items() if v}}
+
     def definir_zona(self, texto: str, qual: str = "porta") -> None:
-        """A zona desenhada no painel, na hora. Vazia: a da porta volta à do
-        `.env`; a de invasão deixa de existir.
+        """A zona desenhada no painel, na hora. Vazia: a zona deixa de existir
+        — as duas. (A da porta voltava à do `.env`, e apagar não apagava.)
 
         Desenhada agora, sobre o vídeo de agora: esta é a posição dela — das
         duas, que dividem a mesma câmera. A referência sai do próximo quadro.
@@ -611,7 +694,7 @@ class Transmissao:
                 else None
             )
         else:
-            zona = ler_zona(texto) if texto else ZONA_DA_PORTA
+            zona = ler_zona(texto) if texto else None
             self._porta = VigiaDaPorta(zona) if zona else None
         self._ancora.esquecer()
         alguma = (self._porta or self._invasao) is not None
@@ -864,6 +947,13 @@ class Transmissao:
             "descartados": self._descartados,
             "inferenciaMs": round(self._inferencia_ms, 1),
             "seguindo": self._seguidor.ligado,
+            "vigiaPessoas": self._vigiar_pessoas,
+            "vigiaVeiculos": self._vigiar_veiculos,
+            "leitorDePlacas": (
+                None
+                if self._leitor is None
+                else ("erro" if self._leitor.erro else "pronto")
+            ),
             "fonte": "rtsp" if self._rtsp_url else "yoosee",
             # O painel desenha a zona por cima do vídeo: é como o dono confere
             # se ela ainda cai na grade.
@@ -948,71 +1038,81 @@ class Transmissao:
         ultimo_estado = 0.0
         ultimo_quadro = time.monotonic()
 
-        while self._rodando:
-            try:
-                payload = self._fila_de_decode.get(timeout=0.5)
-            except queue.Empty:
-                if time.monotonic() - ultimo_quadro > 15 and self.fase == "ao_vivo":
-                    self._falhar("a câmera parou de mandar vídeo")
-                    return
-                continue
-
-            # Nada entra no decodificador antes do primeiro VPS. Fatia que
-            # chega antes dele deixava o parser num estado de onde o IDR
-            # seguinte já não o tirava (medido no SAFE_HOUSE).
-            if not sincronizado:
-                if tipo_nal_hevc(payload) != 32:
-                    continue
-                sincronizado = True
-
-            try:
-                quadros = [q for p in decodificador.parse(payload) for q in decodificador.decode(p)]
-            except Exception:  # noqa: BLE001 — um pacote ruim não derruba o fluxo
-                continue
-
-            for quadro in quadros:
-                if quadro.is_corrupt:
-                    continue
-                ultimo_quadro = time.monotonic()
-
-                if codificador is None:
-                    try:
-                        codificador, nome_enc, formato = _criar_codificador(
-                            quadro.width, quadro.height
-                        )
-                    except Exception as erro:  # noqa: BLE001
-                        self._falhar(str(erro))
-                        return
-                    self.codificador = nome_enc
-                    self.resolucao = f"{quadro.width}x{quadro.height}"
-                    self.fase = "ao_vivo"
-                    self.mensagem = "ao vivo"
-                    print(
-                        f"[camera] encode H.264: {nome_enc}"
-                        f"{'' if nome_enc != 'libx264' else ' (SOFTWARE)'} · {self.resolucao}"
-                    )
-                    self._publicar_estado()
-
-                self._codificar(codificador, quadro, formato)
-                self._quadros.append(ultimo_quadro)
-
-                # Fila de 1: a detecção sempre pega o quadro mais novo.
+        try:
+            while self._rodando:
                 try:
-                    self._fila_de_deteccao.put_nowait(quadro)
-                except queue.Full:
-                    try:
-                        self._fila_de_deteccao.get_nowait()
-                    except queue.Empty:
-                        pass
+                    payload = self._fila_de_decode.get(timeout=0.5)
+                except queue.Empty:
+                    if time.monotonic() - ultimo_quadro > 15 and self.fase == "ao_vivo":
+                        self._falhar("a câmera parou de mandar vídeo")
+                        return
+                    continue
+
+                # Nada entra no decodificador antes do primeiro VPS. Fatia que
+                # chega antes dele deixava o parser num estado de onde o IDR
+                # seguinte já não o tirava (medido no SAFE_HOUSE).
+                if not sincronizado:
+                    if tipo_nal_hevc(payload) != 32:
+                        continue
+                    sincronizado = True
+
+                try:
+                    quadros = [q for p in decodificador.parse(payload) for q in decodificador.decode(p)]
+                except Exception:  # noqa: BLE001 — um pacote ruim não derruba o fluxo
+                    continue
+
+                for quadro in quadros:
+                    if quadro.is_corrupt:
+                        continue
+                    ultimo_quadro = time.monotonic()
+
+                    if codificador is None:
+                        try:
+                            codificador, nome_enc, formato = _criar_codificador(
+                                quadro.width, quadro.height
+                            )
+                        except Exception as erro:  # noqa: BLE001
+                            self._falhar(str(erro))
+                            return
+                        self.codificador = nome_enc
+                        self.resolucao = f"{quadro.width}x{quadro.height}"
+                        self.fase = "ao_vivo"
+                        self.mensagem = "ao vivo"
+                        print(
+                            f"[camera] encode H.264: {nome_enc}"
+                            f"{'' if nome_enc != 'libx264' else ' (SOFTWARE)'} · {self.resolucao}"
+                        )
+                        self._publicar_estado()
+
+                    self._codificar(codificador, quadro, formato)
+                    self._quadros.append(ultimo_quadro)
+
+                    # Fila de 1: a detecção sempre pega o quadro mais novo.
                     try:
                         self._fila_de_deteccao.put_nowait(quadro)
                     except queue.Full:
-                        pass
+                        try:
+                            self._fila_de_deteccao.get_nowait()
+                        except queue.Empty:
+                            pass
+                        try:
+                            self._fila_de_deteccao.put_nowait(quadro)
+                        except queue.Full:
+                            pass
 
-            agora = time.monotonic()
-            if agora - ultimo_estado >= 2.0:
-                ultimo_estado = agora
-                self._publicar_estado()
+                agora = time.monotonic()
+                if agora - ultimo_estado >= 2.0:
+                    ultimo_estado = agora
+                    self._publicar_estado()
+        finally:
+            # Os quadros da GPU (NVDEC) que sobraram nas filas morrem **aqui**,
+            # antes do decodificador: soltos depois, pela coleta de lixo de
+            # outra thread, apontavam para memória de vídeo já liberada — o
+            # access violation que derrubava a ponte inteira ao reabrir uma
+            # câmera (ponte-crash.log, 2026-10-02: 6 quedas, todas em
+            # "Garbage-collecting").
+            self._esvaziar_filas()
+            quadros = quadro = None  # noqa: F841 — soltos antes do decodificador
 
     def _codificar(self, codificador: av.CodecContext, quadro: av.VideoFrame, formato: str) -> None:
         if quadro.format.name != formato:
@@ -1036,11 +1136,13 @@ class Transmissao:
 
         pessoas = self._pessoas
         identidades = self._identidades
+        veiculos = self._veiculos
+        rotulos = self._rotulos_de_veiculos
         for pacote in codificador.encode(quadro):
             chave = bool(pacote.is_keyframe)
             self._transmitir(
                 protocolo.quadro_de_video(
-                    bytes(pacote), instante, chave, pessoas, identidades
+                    bytes(pacote), instante, chave, pessoas, identidades, veiculos, rotulos
                 ),
                 video=True,
                 chave=chave,
@@ -1079,7 +1181,10 @@ class Transmissao:
                     continue
                 try:
                     bgr = quadro.to_ndarray(format="bgr24")
-                    self._pessoas = self._inferir(modelo, bgr)
+                    # A cópia em `bgr` é tudo o que a detecção usa: o quadro da
+                    # GPU sai agora, na thread em que o decodificador vive.
+                    quadro = None
+                    self._pessoas, self._veiculos = self._inferir(modelo, bgr)
                 except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
                     print(f"[camera] detecção falhou num quadro: {erro}")
                     continue
@@ -1094,6 +1199,7 @@ class Transmissao:
                         traceback.print_exc()
         finally:
             self._pessoas = []
+            self._veiculos = []
             del modelo
 
     def _depois_da_deteccao(self, bgr, agora: float) -> None:  # noqa: ANN001
@@ -1142,6 +1248,207 @@ class Transmissao:
                     {"tipo": "pessoa_saiu", "duracaoS": round(mudanca.duracao_s, 1)}
                 )
             )
+
+        self._acompanhar_veiculos(bgr, agora)
+
+    # --- veículos -----------------------------------------------------------
+
+    def _acompanhar_veiculos(self, bgr, agora: float) -> None:  # noqa: ANN001
+        """Chegada, placa, foto e saída de cada veículo — a cada quadro detectado.
+
+        1. **Chegou** (`veiculo`): o push sai na hora, sem placa.
+        2. **Foto** (`veiculo_foto`): quando a placa foi lida com certeza e o
+           veículo está inteiro no quadro, ou no prazo com o melhor que houve.
+           Leva a foto, a placa ampliada, a placa lida e a cor.
+        3. **Placa depois da foto** (`veiculo_placa`): o carro que entra de
+           lado e só mostra a placa depois.
+        4. **Saiu** (`veiculo_saiu`), com quanto tempo ficou.
+        """
+        if not self._vigiar_veiculos:
+            return
+        if self._leitor is None:
+            self._leitor = LeitorDePlacas.do_processo()
+        vigia = self._vigia_de_veiculos
+
+        for leitura, veiculo, quadro in self._leitor.colher(self):
+            passagem = vigia.da_trilha(veiculo.id)
+            if passagem is None or leitura is None:
+                continue
+            passagem.votacao.votar(leitura)
+            vencedora = passagem.votacao.vencedora()
+            melhor = passagem.melhor_leitura
+            if (
+                vencedora is not None
+                and leitura.placa == vencedora[0]
+                and (
+                    melhor is None
+                    or melhor[0].placa != vencedora[0]
+                    or leitura.confianca > melhor[0].confianca
+                )
+            ):
+                passagem.melhor_leitura = (leitura, quadro)
+
+        chegadas, saidas = vigia.observar(self._veiculos, agora)
+        for passagem in chegadas:
+            caixa = passagem.caixa
+            print(f"[camera] {rotulo_do_veiculo(caixa)} identificado — lendo a placa")
+            self._transmitir(
+                protocolo.evento(
+                    {
+                        "tipo": "veiculo",
+                        "passagem": passagem.numero,
+                        "classe": caixa.classe,
+                        "confianca": round(caixa.confianca, 3),
+                        "trilha": caixa.id,
+                    }
+                )
+            )
+
+        presentes: dict[int, Pessoa] = {v.id: v for v in self._veiculos if v.id is not None}
+        rotulos: dict[int, protocolo.RotuloDeVeiculo] = {}
+        pedir: list[tuple[PassagemDeVeiculo, Pessoa]] = []
+        for passagem in list(vigia.passagens.values()):
+            if not passagem.confirmada:
+                continue
+            caixa = next((presentes[t] for t in passagem.trilhas if t in presentes), None)
+            if caixa is not None:
+                nota = qualidade_da_foto(caixa)
+                if passagem.candidato is None or nota > passagem.candidato[0]:
+                    passagem.candidato = (nota, bgr, self._veiculos, caixa)
+                certa = passagem.votacao.certa()
+                limite = LEITURAS_DEPOIS_DE_CERTA if certa else LEITURAS_POR_VEICULO
+                if passagem.leituras_pedidas < limite:
+                    pedir.append((passagem, caixa))
+                if passagem.rotulo is not None and caixa.id is not None:
+                    rotulos[caixa.id] = passagem.rotulo
+            if not passagem.fotografada:
+                pronta = (
+                    caixa is not None
+                    and passagem.votacao.certa()
+                    and pessoa_inteira(caixa)
+                )
+                if pronta or agora - passagem.inicio >= PRAZO_DA_FOTO_DO_VEICULO_S:
+                    self._fotografar_veiculo(passagem)
+            elif passagem.votacao.certa():
+                vencedora = passagem.votacao.vencedora()
+                if vencedora is not None and vencedora[0] != passagem.placa_avisada:
+                    self._avisar_placa(passagem)
+        self._rotulos_de_veiculos = rotulos
+
+        # Um pedido de OCR por vez, para o veículo esperando há mais tempo.
+        if pedir and agora - self._ultima_placa_pedida >= INTERVALO_DE_PLACA_S:
+            passagem, caixa = min(pedir, key=lambda par: par[0].ultima_leitura_pedida)
+            self._ultima_placa_pedida = agora
+            passagem.ultima_leitura_pedida = agora
+            passagem.leituras_pedidas += 1
+            self._leitor.pedir(self, bgr, caixa)
+
+        for passagem, duracao in saidas:
+            if not passagem.fotografada:
+                self._fotografar_veiculo(passagem)
+            vencedora = passagem.votacao.vencedora()
+            print(f"[camera] o veículo {passagem.numero} saiu depois de {duracao:.0f}s")
+            self._transmitir(
+                protocolo.evento(
+                    {
+                        "tipo": "veiculo_saiu",
+                        "passagem": passagem.numero,
+                        "duracaoS": round(duracao, 1),
+                        "placa": vencedora[0] if vencedora else None,
+                    }
+                )
+            )
+
+    def _fotografar_veiculo(self, passagem: PassagemDeVeiculo) -> None:
+        """As duas fotos do veículo — **uma vez** — com a placa e a cor."""
+        passagem.fotografada = True
+        if passagem.candidato is None:
+            return
+        _, bgr, veiculos, alvo = passagem.candidato
+        foto = ampliada = None
+        ampliada_e_placa = False
+        try:
+            foto = base64.b64encode(fotografar(bgr, list(veiculos))).decode("ascii")
+        except Exception as erro:  # noqa: BLE001 — sem foto o aviso ainda sai
+            print(f"[camera] a foto do veículo falhou: {erro}")
+        try:
+            if passagem.melhor_leitura is not None:
+                leitura, quadro = passagem.melhor_leitura
+                ampliada = _b64(ampliar_placa(quadro, leitura.caixa))
+                ampliada_e_placa = True
+            else:
+                ampliada = _b64(ampliar_veiculo(bgr, alvo))
+        except Exception as erro:  # noqa: BLE001
+            print(f"[camera] a ampliada do veículo falhou: {erro}")
+        try:
+            cor = cor_do_veiculo(bgr, alvo)
+        except Exception:  # noqa: BLE001 — a cor é descrição, não pode derrubar o aviso
+            cor = None
+        vencedora = passagem.votacao.vencedora()
+        certa = passagem.votacao.certa()
+        passagem.cor = cor
+        if certa and vencedora is not None:
+            passagem.placa_avisada = vencedora[0]
+            passagem.rotulo = {
+                **(passagem.rotulo or {}),
+                "p": vencedora[0],
+                **({"o": cor} if cor else {}),
+            }
+        print(
+            f"[camera] foto do veículo {passagem.numero}: "
+            f"{vencedora[0] if vencedora else 'placa ilegível'}"
+            f"{'' if certa or vencedora is None else ' (incerta)'}, {cor or 'cor ?'}"
+        )
+        self._transmitir(
+            protocolo.evento(
+                {
+                    "tipo": "veiculo_foto",
+                    "passagem": passagem.numero,
+                    "classe": alvo.classe,
+                    "confianca": round(alvo.confianca, 3),
+                    "trilha": alvo.id,
+                    "foto": foto,
+                    "ampliada": ampliada,
+                    "ampliadaEPlaca": ampliada_e_placa,
+                    "placa": vencedora[0] if vencedora else None,
+                    "placaCerta": certa,
+                    "certezaDaPlaca": vencedora[1] if vencedora else None,
+                    "leituras": vencedora[2] if vencedora else 0,
+                    "cor": cor,
+                }
+            )
+        )
+
+    def _avisar_placa(self, passagem: PassagemDeVeiculo) -> None:
+        """A placa ficou certa depois da foto: vai à API com a ampliada dela."""
+        vencedora = passagem.votacao.vencedora()
+        if vencedora is None:
+            return
+        passagem.placa_avisada = vencedora[0]
+        passagem.rotulo = {
+            **(passagem.rotulo or ({"o": passagem.cor} if passagem.cor else {})),
+            "p": vencedora[0],
+        }
+        ampliada = None
+        if passagem.melhor_leitura is not None:
+            leitura, quadro = passagem.melhor_leitura
+            try:
+                ampliada = _b64(ampliar_placa(quadro, leitura.caixa))
+            except Exception:  # noqa: BLE001
+                ampliada = None
+        print(f"[camera] placa do veículo {passagem.numero} lida depois da foto: {vencedora[0]}")
+        self._transmitir(
+            protocolo.evento(
+                {
+                    "tipo": "veiculo_placa",
+                    "passagem": passagem.numero,
+                    "placa": vencedora[0],
+                    "certezaDaPlaca": vencedora[1],
+                    "leituras": vencedora[2],
+                    "ampliada": ampliada,
+                }
+            )
+        )
 
     def _seguir(self, pessoas: list[Pessoa], agora: float) -> None:
         decisao = self._seguidor.decidir(pessoas, agora)
@@ -1317,13 +1624,23 @@ class Transmissao:
             )
         )
 
-    def _inferir(self, modelo, bgr) -> list[Pessoa]:  # noqa: ANN001
+    def _inferir(self, modelo, bgr) -> tuple[list[Pessoa], list[Pessoa]]:  # noqa: ANN001
+        """As pessoas e os veículos do quadro — a mesma inferência para os dois.
+
+        Um rastreador só para todas as classes: os ids não se repetem entre
+        pessoa e carro, e o BoT-SORT compensa o giro da câmera para os dois.
+        """
+        classes = ([PESSOA_COCO] if self._vigiar_pessoas else []) + (
+            list(CLASSES_DE_VEICULO) if self._vigiar_veiculos else []
+        )
+        if not classes:
+            return [], []
         inicio = time.monotonic()
         resultado = modelo.track(
             bgr,
             persist=True,
             tracker=RASTREADOR,
-            classes=[PESSOA_COCO],
+            classes=classes,
             conf=CONFIANCA_DO_RASTREADOR,
             imgsz=TAMANHO_DE_ENTRADA,
             verbose=False,
@@ -1332,27 +1649,30 @@ class Transmissao:
 
         caixas = resultado.boxes
         if caixas is None or len(caixas) == 0:
-            return []
+            return [], []
         altura, largura = resultado.orig_shape
         ids = caixas.id.tolist() if caixas.id is not None else [None] * len(caixas)
 
-        pessoas = []
-        for (x1, y1, x2, y2), confianca, id_ in zip(
-            caixas.xyxy.tolist(), caixas.conf.tolist(), ids, strict=False
+        pessoas: list[Pessoa] = []
+        veiculos: list[Pessoa] = []
+        for (x1, y1, x2, y2), confianca, classe, id_ in zip(
+            caixas.xyxy.tolist(), caixas.conf.tolist(), caixas.cls.tolist(), ids, strict=False
         ):
-            if confianca < CONFIANCA_MINIMA:
+            classe = int(classe)
+            veiculo = classe in CLASSES_DE_VEICULO
+            if confianca < (CONFIANCA_DO_VEICULO if veiculo else CONFIANCA_MINIMA):
                 continue
-            pessoas.append(
-                Pessoa(
-                    x=x1 / largura,
-                    y=y1 / altura,
-                    w=(x2 - x1) / largura,
-                    h=(y2 - y1) / altura,
-                    confianca=float(confianca),
-                    id=int(id_) if id_ is not None else None,
-                )
+            caixa = Pessoa(
+                x=x1 / largura,
+                y=y1 / altura,
+                w=(x2 - x1) / largura,
+                h=(y2 - y1) / altura,
+                confianca=float(confianca),
+                id=int(id_) if id_ is not None else None,
+                classe=TIPO_DA_CLASSE[classe] if veiculo else "pessoa",
             )
-        return pessoas
+            (veiculos if veiculo else pessoas).append(caixa)
+        return pessoas, veiculos
 
 
 def _b64(dados: bytes | None) -> str | None:
@@ -1390,7 +1710,11 @@ def fotografar(bgr, pessoas: list[Pessoa]) -> bytes:  # noqa: ANN001
         x1, y1 = int(pessoa.x * largura), int(pessoa.y * altura)
         x2, y2 = int((pessoa.x + pessoa.w) * largura), int((pessoa.y + pessoa.h) * altura)
         cv2.rectangle(imagem, (x1, y1), (x2, y2), AZUL_BGR, max(2, int(2 * escala)))
-        rotulo = f"Pessoa {pessoa.confianca:.0%}"
+        rotulo = (
+            f"Pessoa {pessoa.confianca:.0%}"
+            if pessoa.classe == "pessoa"
+            else rotulo_do_veiculo(pessoa)
+        )
         fonte = cv2.FONT_HERSHEY_SIMPLEX
         tamanho = 0.55 * escala
         espessura = max(1, int(1.2 * escala))

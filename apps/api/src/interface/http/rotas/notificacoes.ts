@@ -22,6 +22,12 @@ import type {
   Passagem,
 } from '../../../infrastructure/camera/arquivo-de-passagens.js'
 import type { RostosConhecidos } from '../../../infrastructure/camera/rostos-conhecidos.js'
+import type { VeiculosConhecidos } from '../../../infrastructure/camera/veiculos-conhecidos.js'
+import {
+  caracteristicas,
+  marcaEModelo,
+  type DadosDaPlaca,
+} from '../../../domain/services/veiculo.js'
 import type { AvisoPorPush } from '../../../infrastructure/notificacao/aviso-por-push.js'
 import type { AvisoPorWhatsApp } from '../../../infrastructure/notificacao/aviso-por-whatsapp.js'
 import type { CampainhaDaAlexa } from '../../../infrastructure/notificacao/campainha-da-alexa.js'
@@ -36,6 +42,7 @@ interface SocketDeNotificacoes {
 export const VIGILANCIA = 'camera.vigilancia'
 export const CANAIS_DA_CAMPAINHA = 'campainha.canais'
 export const CANAIS_DA_INVASAO = 'invasao.canais'
+export const CANAIS_DO_VEICULO = 'veiculo.canais'
 
 export interface DependenciasDeNotificacoes {
   readonly push: AvisoPorPush
@@ -51,6 +58,15 @@ export interface DependenciasDeNotificacoes {
   /** Onde a campainha toca — lido das preferências a cada toque. */
   readonly canais: () => CanaisDaCampainha
   readonly canaisDaInvasao: () => CanaisDaCampainha
+  /** Os veículos conhecidos pela placa, e onde o aviso deles sai. */
+  readonly veiculos?: {
+    readonly repositorio: VeiculosConhecidos
+    readonly canais: () => CanaisDaCampainha
+    /** O nome de uma placa pela tela "Veículos" — devolve a confirmação. */
+    renomear(placa: string, nome: string | null): string
+    /** A consulta de novo — devolve o que achou, ou por que não achou. */
+    consultar(placa: string): Promise<string>
+  }
   /** Toca a campainha como se alguém tivesse chegado à porta agora. */
   readonly testarCampainha: () => Promise<void>
   readonly testarSirene: () => Promise<void>
@@ -90,6 +106,7 @@ export function registrarRotasDeNotificacoes(
     testarCampainha,
     testarSirene,
     biometria,
+    veiculos,
   }: DependenciasDeNotificacoes,
 ): void {
   const sockets = new Set<SocketDeNotificacoes>()
@@ -110,6 +127,27 @@ export function registrarRotasDeNotificacoes(
       alexa: alexa.retrato(),
       campainha: canais(),
       invasao: canaisDaInvasao(),
+      veiculo: veiculos?.canais() ?? canaisDaInvasao(),
+      veiculos: (veiculos?.repositorio.listar() ?? []).map((veiculo) => {
+        const consulta = daConsulta(veiculo.dados)
+        return {
+          placa: veiculo.placa,
+          ...(veiculo.nome === undefined ? {} : { nome: veiculo.nome }),
+          tipo: veiculo.tipo,
+          ...(veiculo.cor === undefined ? {} : { cor: veiculo.cor }),
+          ...consulta,
+          avistamentos: veiculo.avistamentos,
+          confirmacoes: veiculo.confirmacoes,
+          primeiraVez: new Date(veiculo.primeiraVez).toISOString(),
+          ultimaVez: new Date(veiculo.ultimaVez).toISOString(),
+          ...(veiculo.ultimaCamera === undefined
+            ? {}
+            : { ultimaCamera: veiculo.ultimaCamera }),
+          passagens: [...veiculo.passagens]
+            .reverse()
+            .filter((id) => passagens.ler(id)?.temFoto === true),
+        }
+      }),
       vigilancia: camera.vigiando,
       conhecidos: rostos.listar().map((pessoa) => ({
         nome: pessoa.nome,
@@ -153,6 +191,25 @@ export function registrarRotasDeNotificacoes(
       reconhecivel: lida.assinatura !== null || lida.aparencia !== null,
       reconhecida: lida.reconhecida,
       ...(lida.nome === undefined ? {} : { nome: lida.nome }),
+      ...(lida.veiculo === undefined
+        ? {}
+        : {
+            veiculo: {
+              tipo: lida.veiculo.tipo,
+              placaCerta: lida.veiculo.placaCerta,
+              ampliadaEPlaca: lida.veiculo.ampliadaEPlaca,
+              ...(lida.veiculo.placa === undefined
+                ? {}
+                : { placa: lida.veiculo.placa }),
+              ...(lida.veiculo.cor === undefined
+                ? {}
+                : { cor: lida.veiculo.cor }),
+              ...(lida.veiculo.conhecido === undefined
+                ? {}
+                : { conhecido: lida.veiculo.conhecido }),
+              ...daConsulta(lida.veiculo.dados),
+            },
+          }),
       amostras: {
         rostos:
           amostras.filter((amostra) => amostra.rosto !== undefined).length +
@@ -214,6 +271,14 @@ export function registrarRotasDeNotificacoes(
   })
   alexa.on('mudou', () => {
     transmitir()
+  })
+  // A lista de veículos muda a cada placa vista — junta num envio só.
+  let estadoAgendado: ReturnType<typeof setTimeout> | undefined
+  veiculos?.repositorio.aoMudar(() => {
+    estadoAgendado ??= setTimeout(() => {
+      estadoAgendado = undefined
+      transmitir()
+    }, 500)
   })
   // A foto chega depois da detecção: a tela aberta num push atualiza sozinha.
   passagens.aoMudar((mudada) => {
@@ -339,6 +404,20 @@ export function registrarRotasDeNotificacoes(
       case 'invasao.canais':
         preferencias.gravar(CANAIS_DA_INVASAO, JSON.stringify(pedido.canais))
         break
+      case 'veiculo.canais':
+        preferencias.gravar(CANAIS_DO_VEICULO, JSON.stringify(pedido.canais))
+        break
+      case 'veiculo.renomear':
+        if (veiculos === undefined) return
+        responder(socket, true, veiculos.renomear(pedido.placa, pedido.nome))
+        break
+      case 'veiculo.esquecer':
+        veiculos?.repositorio.esquecer(pedido.placa)
+        break
+      case 'veiculo.consultar':
+        if (veiculos === undefined) return
+        responder(socket, true, await veiculos.consultar(pedido.placa))
+        break
       case 'campainha.canais':
         preferencias.gravar(CANAIS_DA_CAMPAINHA, JSON.stringify(pedido.canais))
         break
@@ -437,6 +516,25 @@ export function registrarRotasDeNotificacoes(
       socket.on('error', sair)
     },
   )
+}
+
+/** A consulta da placa nos campos do painel — o que houver. */
+function daConsulta(dados: DadosDaPlaca | undefined): {
+  modelo?: string
+  caracteristicas?: string
+  fipe?: string
+  fonte?: string
+} {
+  if (dados === undefined) return {}
+  const modelo = marcaEModelo(dados)
+  const linha = caracteristicas(dados)
+  const fipe = dados.fipe?.[0]
+  return {
+    ...(modelo === undefined ? {} : { modelo }),
+    ...(linha === undefined ? {} : { caracteristicas: linha }),
+    ...(fipe === undefined ? {} : { fipe: `${fipe.modelo}: ${fipe.valor}` }),
+    fonte: dados.fonte,
+  }
 }
 
 /** Um aviso de mentira pelos canais de verdade — sem a voz, que não é teste. */

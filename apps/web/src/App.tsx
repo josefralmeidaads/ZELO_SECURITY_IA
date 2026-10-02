@@ -45,6 +45,7 @@ import { aoPedirFoto, aoPedirReinicioDasCameras } from './foto-pendente.js'
 import { FotoDaPassagem } from './FotoDaPassagem.js'
 import { Memoria } from './Memoria.js'
 import { Biometria } from './Biometria.js'
+import { Veiculos } from './Veiculos.js'
 import { ConfigCamera } from './ConfigCamera.js'
 import { Notificacoes } from './Notificacoes.js'
 import { Rotinas } from './Rotinas.js'
@@ -63,6 +64,7 @@ type NomeDeCamada =
   | 'cameras'
   | 'biometria'
   | 'chamada'
+  | 'veiculos'
 
 const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
   [
@@ -77,6 +79,7 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'cameras', rotulo: 'config. câmera', atalho: '9' },
     { id: 'biometria', rotulo: 'biometria', atalho: '0' },
     { id: 'chamada', rotulo: 'chamada', atalho: 'c' },
+    { id: 'veiculos', rotulo: 'veículos', atalho: 'v' },
   ]
 
 const CHAVE_DA_MOLDURA = 'iron:moldura'
@@ -232,7 +235,7 @@ export function App(): React.JSX.Element {
     [abrirCamada],
   )
 
-  // Atalhos `1` a `0`, e `c` para a Chamada. Ignorados enquanto se digita, senão escrever "1" numa
+  // Atalhos `1` a `0`, `c` para a Chamada e `v` para os Veículos. Ignorados enquanto se digita, senão escrever "1" numa
   // frase abriria o histórico no meio da palavra.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent): void => {
@@ -541,6 +544,17 @@ export function App(): React.JSX.Element {
         largura="tela"
       >
         {camada === 'chamada' && <Chamada />}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'veiculos'}
+        titulo="Veículos"
+        descricao="Carros e motos que passaram, pela placa. Dê o nome, renomeie ou esqueça; o Zelo só reconhece um veículo pela placa — nunca pela cor ou pelo modelo."
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="tela"
+      >
+        {camada === 'veiculos' && <Veiculos />}
       </Camada>
 
       {/* A foto de uma passagem: é onde o push abre quando é tocado. */}

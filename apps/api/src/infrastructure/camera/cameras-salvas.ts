@@ -26,6 +26,9 @@ export type FonteDaCamera = (
   zonaDaPorta?: string
   zonaDeInvasao?: string
   abaixar?: boolean
+  /** Só quando `false`: ausente, a ponte vigia. */
+  vigiarPessoas?: boolean
+  vigiarVeiculos?: boolean
 }
 
 /**
@@ -107,15 +110,27 @@ export class CamerasSalvas {
   }
 
   fonte(camera: CameraSalva = this.ativa()): FonteDaCamera {
+    // Sempre explícitas: vazia é "sem zona" na ponte. Ausente, ela usaria a
+    // do `.env` — e apagar a zona no painel não apagava (2026-10-02).
     const extras = {
       id: camera.id,
-      ...(camera.zonaDaPorta === undefined
-        ? {}
-        : { zonaDaPorta: camera.zonaDaPorta }),
-      ...(camera.zonaDeInvasao === undefined
-        ? {}
-        : { zonaDeInvasao: camera.zonaDeInvasao }),
+      // A Entrada sem desenho segue com a zona do `.env`, que foi medida
+      // nela (ausente, a ponte usa a do `.env`). Nas outras, sem desenho é sem
+      // zona — a do `.env` caía no chão errado.
+      ...(camera.zonaDaPortaDesligada === true
+        ? { zonaDaPorta: '' }
+        : camera.zonaDaPorta !== undefined
+          ? { zonaDaPorta: camera.zonaDaPorta }
+          : camera.id === ENTRADA.id
+            ? {}
+            : { zonaDaPorta: '' }),
+      zonaDeInvasao:
+        camera.zonaDeInvasaoDesligada === true
+          ? ''
+          : (camera.zonaDeInvasao ?? ''),
       ...(camera.abaixar === true ? { abaixar: true } : {}),
+      ...(camera.vigiarPessoas === false ? { vigiarPessoas: false } : {}),
+      ...(camera.vigiarVeiculos === false ? { vigiarVeiculos: false } : {}),
     }
     const url = urlRtsp(camera)
     if (url !== undefined) {

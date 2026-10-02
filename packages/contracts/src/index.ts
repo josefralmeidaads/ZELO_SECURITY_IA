@@ -720,6 +720,55 @@ export const AmostraDaBiometriaSchema = z.object({
   temFoto: z.boolean(),
 })
 
+export const TipoDeVeiculoSchema = z.enum(['carro', 'moto', 'veiculo'])
+
+/**
+ * Um veículo que já passou, conhecido **só pela placa** (2026-10-02) — a tela
+ * "Veículos" lista, renomeia e esquece.
+ */
+export const VeiculoConhecidoSchema = z.object({
+  placa: z.string(),
+  /** O nome que o dono deu. Ausente: passou, ninguém disse quem é. */
+  nome: z.string().optional(),
+  tipo: TipoDeVeiculoSchema,
+  cor: z.string().optional(),
+  /** Marca e modelo da consulta: "Fiat Palio Elx Flex". */
+  modelo: z.string().optional(),
+  /** Ano, motor, combustível, cidade — a linha da consulta. */
+  caracteristicas: z.string().optional(),
+  /** A primeira versão da FIPE que bate, com o valor. */
+  fipe: z.string().optional(),
+  /** De onde veio a consulta. */
+  fonte: z.string().optional(),
+  avistamentos: z.number(),
+  /** Quantas vezes o dono confirmou o nome — a confiabilidade. */
+  confirmacoes: z.number(),
+  primeiraVez: z.string(),
+  ultimaVez: z.string(),
+  ultimaCamera: z.string().optional(),
+  /** As passagens desta placa que ainda têm foto, da mais nova à mais velha. */
+  passagens: z.array(z.string()),
+})
+
+export type VeiculoConhecidoDoPainel = z.infer<typeof VeiculoConhecidoSchema>
+
+/** O veículo de uma passagem — a tela da foto e a "Chamada". */
+export const VeiculoDaPassagemSchema = z.object({
+  tipo: TipoDeVeiculoSchema,
+  placa: z.string().optional(),
+  /** Só a placa lida com certeza nomeia e é consultada. */
+  placaCerta: z.boolean(),
+  cor: z.string().optional(),
+  modelo: z.string().optional(),
+  caracteristicas: z.string().optional(),
+  fipe: z.string().optional(),
+  fonte: z.string().optional(),
+  /** O nome que a placa tinha quando passou; `null`: sem nome. */
+  conhecido: z.string().nullable().optional(),
+  /** A segunda foto é a placa — ou o veículo inteiro, sem placa legível. */
+  ampliadaEPlaca: z.boolean(),
+})
+
 /**
  * Tudo o que a camada de notificações mostra. Empurrado inteiro a cada
  * mudança — é pouco, e mandar o todo evita dois lados discordando do estado.
@@ -752,6 +801,8 @@ export const PassagemDaCameraSchema = z.object({
   nome: z.string().nullable().optional(),
   /** Quantos rostos e roupas a passagem guardou — o que nomear ensina. */
   amostras: z.object({ rostos: z.number(), roupas: z.number() }).optional(),
+  /** Passagem de veículo; ausente, é de gente. */
+  veiculo: VeiculoDaPassagemSchema.optional(),
 })
 
 export type PassagemDaCamera = z.infer<typeof PassagemDaCameraSchema>
@@ -785,6 +836,10 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     campainha: CanaisDaCampainhaSchema,
     /** Onde a sirene da zona de invasão toca — os mesmos canais. */
     invasao: CanaisDaCampainhaSchema,
+    /** Onde o aviso de veículo sai: Zelo, Alexa, push, WhatsApp. */
+    veiculo: CanaisDaCampainhaSchema,
+    /** Os veículos que já passaram, conhecidos pela placa. */
+    veiculos: z.array(VeiculoConhecidoSchema),
     /** Câmera e YOLO rodando mesmo com o painel fechado. */
     vigilancia: z.boolean(),
     /** A biometria: quem o dono já nomeou, e cada amostra guardada. */
@@ -874,6 +929,20 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('invasao.canais'),
     canais: CanaisDaCampainhaSchema,
   }),
+  z.object({
+    tipo: z.literal('veiculo.canais'),
+    canais: CanaisDaCampainhaSchema,
+  }),
+  /** O nome de uma placa, na tela "Veículos"; `null` tira o nome. */
+  z.object({
+    tipo: z.literal('veiculo.renomear'),
+    placa: z.string().min(7).max(7),
+    nome: z.string().trim().min(1).max(40).nullable(),
+  }),
+  /** Esquecer a placa de vez: nome, consulta e contagem. */
+  z.object({ tipo: z.literal('veiculo.esquecer'), placa: z.string() }),
+  /** Consultar a placa de novo (a consulta pode ter falhado na passagem). */
+  z.object({ tipo: z.literal('veiculo.consultar'), placa: z.string() }),
   z.object({ tipo: z.literal('passagem.ler'), id: z.string() }),
   /** A lista da "Chamada" — vem de novo sozinha a cada mudança. */
   z.object({ tipo: z.literal('chamada.ler') }),
@@ -949,8 +1018,14 @@ export const CameraConfiguradaSchema = z.object({
   zonaDaPorta: z.string().optional(),
   /** A zona de invasão, no mesmo formato: quem pisa nela dispara a sirene. */
   zonaDeInvasao: z.string().optional(),
+  /** Desenhada e guardada, mas fora da vigia — o dono desligou. */
+  zonaDaPortaDesligada: z.boolean().optional(),
+  zonaDeInvasaoDesligada: z.boolean().optional(),
   /** Abaixar a câmera até o fim ao abrir, para a zona cair sempre no mesmo chão. */
   abaixar: z.boolean().optional(),
+  /** O que esta câmera vigia. Ausente: vigia (pessoas e veículos). */
+  vigiarPessoas: z.boolean().optional(),
+  vigiarVeiculos: z.boolean().optional(),
 })
 
 /** O que a busca achou na rede. */
@@ -1026,14 +1101,31 @@ export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
   /** O botão "reiniciar": a ponte fecha e reabre a câmera (todas, sem id). */
   z.object({ tipo: z.literal('reiniciar'), id: z.string().optional() }),
   /**
-   * A zona desenhada no vídeo. `qual`: a da campainha (`porta`, o padrão) ou
-   * a de invasão. Vazia: a da porta volta à do `.env`; a de invasão some.
+   * A zona desenhada no vídeo. `qual`: a da campainha (`porta`, o padrão), a
+   * de invasão, ou `todas` (só para apagar). Vazia: a zona some.
    */
   z.object({
     tipo: z.literal('zona'),
     id: z.string(),
     zonaDaPorta: z.string(),
-    qual: z.enum(['porta', 'invasao']).optional(),
+    qual: z.enum(['porta', 'invasao', 'todas']).optional(),
+  }),
+  /** Ligar ou desligar uma zona sem apagar o desenho. */
+  z.object({
+    tipo: z.literal('zonaLigada'),
+    id: z.string(),
+    qual: z.enum(['porta', 'invasao']),
+    ligada: z.boolean(),
+  }),
+  /**
+   * O que a câmera vigia: pessoas, veículos, os dois — ou nenhum, e aí ela só
+   * transmite o vídeo (pedido do Jose em 2026-10-02).
+   */
+  z.object({
+    tipo: z.literal('alvos'),
+    id: z.string(),
+    pessoas: z.boolean(),
+    veiculos: z.boolean(),
   }),
 ])
 

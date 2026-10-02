@@ -91,6 +91,8 @@ interface Conversa {
   estado: 'conhece' | 'confirma' | 'nome'
   readonly hora: string
   readonly sugestao?: string
+  /** Passagem de veículo: a descrição ("Carro Fiat Palio, cinza, placa …"). */
+  readonly veiculo?: string
   readonly ate: number
 }
 
@@ -185,21 +187,28 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   }
 
   async enviar(aviso: AvisoDaCamera): Promise<void> {
-    const texto = `*Zelo · Câmera da Entrada*\n${aviso.titulo}\n${aviso.texto}`
+    // O título já diz qual câmera ("na câmera do quintal").
+    const texto = `*Zelo*\n${aviso.titulo}\n${aviso.texto}`
     const fotos = aviso.fotos
     if (fotos === undefined) {
       await this.#mandar(texto)
       return
     }
-    // A foto inteira leva o texto; o rosto vai logo atrás, com a legenda dele.
-    await this.#mandar(texto, fotos.original, `pessoa-${fotos.passagemId}.jpg`)
+    const veiculo = aviso.tipo === 'veiculo'
+    // A foto inteira leva o texto; o recorte vai logo atrás, com a legenda dele.
+    await this.#mandar(
+      texto,
+      fotos.original,
+      `${veiculo ? 'veiculo' : 'pessoa'}-${fotos.passagemId}.jpg`,
+    )
     if (fotos.rosto !== undefined) {
       await this.#mandar(
-        fotos.rostoVisivel === true
-          ? 'Rosto ampliado'
-          : 'Pessoa ampliada — o rosto não estava de frente',
+        fotos.legendaDoRecorte ??
+          (fotos.rostoVisivel === true
+            ? 'Rosto ampliado'
+            : 'Pessoa ampliada — o rosto não estava de frente'),
         fotos.rosto,
-        `rosto-${fotos.passagemId}.jpg`,
+        `${veiculo ? 'placa' : 'rosto'}-${fotos.passagemId}.jpg`,
       )
     }
   }
@@ -239,11 +248,18 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     passagemId: string,
     hora: string,
     sugestao?: string,
+    veiculo?: string,
   ): Promise<void> {
+    // Veículo (2026-10-02): os dados da consulta já vão escritos — o dono só
+    // confirma. Conhecido pela placa: confirmar soma confiabilidade a ela.
     const texto =
-      sugestao === undefined
-        ? `*Zelo*\nVocê conhece essa pessoa (passagem das ${hora})? Responda *SIM* ou *NÃO*.`
-        : `*Zelo*\nParece ser *${sugestao}* (passagem das ${hora}). É essa pessoa? Responda *SIM* ou *NÃO*.`
+      veiculo !== undefined
+        ? sugestao === undefined
+          ? `*Zelo*\nVocê conhece este veículo (${veiculo}, passagem das ${hora})? Responda *SIM* ou *NÃO*.`
+          : `*Zelo*\nÉ o veículo *${sugestao}* (${veiculo}, passagem das ${hora})? Responda *SIM* para confirmar e guardar a foto, ou *NÃO*.`
+        : sugestao === undefined
+          ? `*Zelo*\nVocê conhece essa pessoa (passagem das ${hora})? Responda *SIM* ou *NÃO*.`
+          : `*Zelo*\nParece ser *${sugestao}* (passagem das ${hora}). É essa pessoa? Responda *SIM* ou *NÃO*.`
     const id = await this.#mandar(texto)
     if (id !== undefined) this.#perguntas.set(id, passagemId)
     this.#conversas.delete(passagemId)
@@ -251,6 +267,7 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
       estado: sugestao === undefined ? 'conhece' : 'confirma',
       hora,
       ...(sugestao === undefined ? {} : { sugestao }),
+      ...(veiculo === undefined ? {} : { veiculo }),
       ate: Date.now() + PRAZO_DA_RESPOSTA_MS,
     })
     while (this.#conversas.size > CONVERSAS_ABERTAS) {
@@ -352,7 +369,9 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
       } else if (resposta === 'nao') {
         conversa.estado = 'nome'
         await this.#mandar(
-          '*Zelo*\nEntão quem é? Responda o nome, ou *NÃO* para deixar como desconhecida.',
+          conversa.veiculo === undefined
+            ? '*Zelo*\nEntão quem é? Responda o nome, ou *NÃO* para deixar como desconhecida.'
+            : '*Zelo*\nEntão que nome dou a este veículo? Responda o nome, ou *NÃO* para deixar sem nome.',
         )
       } else if (typeof nome === 'string') {
         this.#concluir(passagemId, nome)
@@ -363,7 +382,9 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     if (conversa.estado === 'conhece' && resposta === 'sim') {
       conversa.estado = 'nome'
       await this.#mandar(
-        `*Zelo*\nQual é o nome da pessoa da passagem das ${conversa.hora}?`,
+        conversa.veiculo === undefined
+          ? `*Zelo*\nQual é o nome da pessoa da passagem das ${conversa.hora}?`
+          : `*Zelo*\nQue nome dou ao veículo (${conversa.veiculo})? Ex.: "Palio do José".`,
       )
       return
     }

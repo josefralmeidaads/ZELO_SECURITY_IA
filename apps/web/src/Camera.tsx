@@ -28,6 +28,16 @@ export function Camera(): React.JSX.Element {
     mensagem: 'conectando à câmera da entrada…',
   })
   const [pessoas, setPessoas] = useState(0)
+  // Os veículos em cena e o tipo do primeiro — o selo de cima diz "Carro".
+  const [veiculos, setVeiculos] = useState<
+    | {
+        quantos: number
+        tipo: TipoDeVeiculo
+        nome: string | undefined
+        identificado: boolean
+      }
+    | undefined
+  >()
   const [nomeEmCena, setNomeEmCena] = useState<string | undefined>()
   const [semWebCodecs] = useState(() => typeof VideoDecoder === 'undefined')
   const som = useSom()
@@ -128,6 +138,7 @@ export function Camera(): React.JSX.Element {
     const leitor = new TextDecoder()
     let decodificador: VideoDecoder | undefined
     let vistas = 0
+    let veiculosVistos = ''
     let nomeVisto: string | undefined
     let encerrado = false
     // A zona da porta e se a câmera está na posição dela — chegam no `estado`.
@@ -200,11 +211,36 @@ export function Camera(): React.JSX.Element {
       }
       desenharPessoas(contexto, daqui, largura, altura, cores)
 
-      if (daqui.length !== vistas) {
-        vistas = daqui.length
+      const soPessoas = daqui.filter((caixa) => caixa.k === undefined)
+      if (soPessoas.length !== vistas) {
+        vistas = soPessoas.length
         setPessoas(vistas)
       }
-      const nome = daqui.find((pessoa) => pessoa.n !== undefined)?.n
+      const carros = daqui.filter((caixa) => caixa.k !== undefined)
+      const primeiro = carros[0]
+      const resumo =
+        primeiro === undefined
+          ? ''
+          : `${String(carros.length)}|${primeiro.k ?? ''}|${primeiro.n ?? ''}|${primeiro.p ?? ''}`
+      if (resumo !== veiculosVistos) {
+        veiculosVistos = resumo
+        setVeiculos(
+          primeiro?.k === undefined
+            ? undefined
+            : {
+                quantos: carros.length,
+                tipo: primeiro.k,
+                nome:
+                  primeiro.p === undefined
+                    ? undefined
+                    : [primeiro.n ?? primeiro.m, primeiro.p]
+                        .filter(Boolean)
+                        .join(' · '),
+                identificado: primeiro.p !== undefined,
+              },
+        )
+      }
+      const nome = soPessoas.find((pessoa) => pessoa.n !== undefined)?.n
       if (nome !== nomeVisto) {
         nomeVisto = nome
         setNomeEmCena(nome)
@@ -308,6 +344,19 @@ export function Camera(): React.JSX.Element {
   }, [semWebCodecs, aoAudio, alvoId, carregouLista, tentativa])
 
   const aoVivo = estado.fase === 'ao_vivo'
+
+  // O que esta câmera vigia: pessoas, veículos, os dois ou nenhum.
+  const vigiaPessoas = ativa?.vigiarPessoas !== false
+  const vigiaVeiculos = ativa?.vigiarVeiculos !== false
+  const vigiar = (pessoasLigadas: boolean, veiculosLigados: boolean): void => {
+    if (ativa === undefined) return
+    pedirAsCameras({
+      tipo: 'alvos',
+      id: ativa.id,
+      pessoas: pessoasLigadas,
+      veiculos: veiculosLigados,
+    })
+  }
 
   const lista = cameras.estado?.cameras ?? []
 
@@ -480,11 +529,25 @@ export function Camera(): React.JSX.Element {
               rotulo="apagar"
               titulo={
                 tipoDaZona === 'invasao'
-                  ? 'Apagar a zona de invasão'
-                  : 'Voltar à zona padrão do .env'
+                  ? 'Apagar a zona de invasão desta câmera'
+                  : 'Apagar a zona da porta desta câmera'
               }
               aoClicar={() => {
                 salvarZona([])
+              }}
+            />
+            <Controle
+              rotulo="apagar todas"
+              titulo="Apagar a zona da porta e a de invasão desta câmera"
+              aoClicar={() => {
+                if (ativa === undefined) return
+                pedirAsCameras({
+                  tipo: 'zona',
+                  id: ativa.id,
+                  qual: 'todas',
+                  zonaDaPorta: '',
+                })
+                setRascunho(undefined)
               }}
             />
             <Controle
@@ -526,6 +589,22 @@ export function Camera(): React.JSX.Element {
           </span>
         )}
 
+        {veiculos !== undefined && (
+          <span
+            className="font-semibold absolute left-3 px-3 py-1.5 text-base"
+            style={{
+              background: veiculos.identificado ? VERDE : '#ffffff',
+              color: veiculos.identificado ? '#ffffff' : '#111827',
+              top: pessoas > 0 ? '3.25rem' : '0.75rem',
+            }}
+            aria-live="assertive"
+          >
+            {veiculos.quantos > 1
+              ? `${String(veiculos.quantos)} veículos identificados`
+              : `${ROTULO_DO_VEICULO[veiculos.tipo]}${veiculos.nome === undefined ? '' : ` ${veiculos.nome}`} ${veiculos.tipo === 'moto' ? 'identificada' : 'identificado'}`}
+          </span>
+        )}
+
         {estado.zonaNoLugar === false && (
           <span
             className="rotulo-hud absolute top-3 left-1/2 -translate-x-1/2 bg-background/85 px-2 py-1 text-state-warn"
@@ -559,6 +638,31 @@ export function Camera(): React.JSX.Element {
           />
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
+            rotulo="pessoas"
+            titulo={
+              vigiaPessoas
+                ? 'Parar de reconhecer pessoas nesta câmera'
+                : 'Reconhecer pessoas nesta câmera'
+            }
+            ativo={vigiaPessoas}
+            aoClicar={() => {
+              vigiar(!vigiaPessoas, vigiaVeiculos)
+            }}
+          />
+          <Controle
+            rotulo="veículos"
+            titulo={
+              vigiaVeiculos
+                ? 'Parar de reconhecer veículos nesta câmera'
+                : 'Reconhecer carros e motos nesta câmera, com a placa'
+            }
+            ativo={vigiaVeiculos}
+            aoClicar={() => {
+              vigiar(vigiaPessoas, !vigiaVeiculos)
+            }}
+          />
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+          <Controle
             rotulo="zona"
             titulo="Desenhar uma zona: a da campainha (âmbar) ou a de invasão (vermelha, sirene)"
             ativo={rascunho !== undefined}
@@ -566,6 +670,44 @@ export function Camera(): React.JSX.Element {
               setRascunho((atual) => (atual === undefined ? [] : undefined))
             }}
           />
+          {/* Cada zona desenhada liga e desliga sem perder o desenho: vigiar
+              só a porta, só a invasão, ou as duas (2026-10-02). */}
+          {(['porta', 'invasao'] as const).map((qual) => {
+            const desenho =
+              qual === 'porta' ? ativa?.zonaDaPorta : ativa?.zonaDeInvasao
+            if (
+              ativa === undefined ||
+              desenho === undefined ||
+              desenho === ''
+            ) {
+              return null
+            }
+            const ligada =
+              qual === 'porta'
+                ? ativa.zonaDaPortaDesligada !== true
+                : ativa.zonaDeInvasaoDesligada !== true
+            const nome = qual === 'porta' ? 'porta' : 'invasão'
+            return (
+              <Controle
+                key={qual}
+                rotulo={nome}
+                titulo={
+                  ligada
+                    ? `Desligar a zona ${qual === 'porta' ? 'da porta' : 'de invasão'} (o desenho fica salvo)`
+                    : `Ligar a zona ${qual === 'porta' ? 'da porta' : 'de invasão'}`
+                }
+                ativo={ligada}
+                aoClicar={() => {
+                  pedirAsCameras({
+                    tipo: 'zonaLigada',
+                    id: ativa.id,
+                    qual,
+                    ligada: !ligada,
+                  })
+                }}
+              />
+            )
+          })}
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo="seguir"
@@ -639,7 +781,12 @@ export function Camera(): React.JSX.Element {
         )}
         {estado.modelo != null && (
           <span>
-            {estado.modelo} · só pessoa
+            {estado.modelo} ·{' '}
+            {[
+              ...(estado.vigiaPessoas === false ? [] : ['pessoas']),
+              ...(estado.vigiaVeiculos === false ? [] : ['veículos']),
+            ].join(' e ') || 'sem reconhecimento'}
+            {estado.leitorDePlacas === 'erro' ? ' (placa indisponível)' : ''}
             {estado.inferenciaMs
               ? ` · ${estado.inferenciaMs.toFixed(0)}ms`
               : ''}
@@ -1161,6 +1308,18 @@ interface EstadoDaCamera {
   zonaNoLugar?: boolean | null
   /** Quanto a cena andou desde o desenho, de 0 a 1 — a zona acompanha. */
   zonaDeslocamento?: number[]
+  vigiaPessoas?: boolean
+  vigiaVeiculos?: boolean
+  /** O OCR da placa: `null` antes do primeiro veículo. */
+  leitorDePlacas?: 'pronto' | 'erro' | null
+}
+
+type TipoDeVeiculo = 'carro' | 'moto' | 'veiculo'
+
+const ROTULO_DO_VEICULO: Record<TipoDeVeiculo, string> = {
+  carro: 'Carro',
+  moto: 'Moto',
+  veiculo: 'Veículo',
 }
 
 type EventoDaCamera =
@@ -1182,6 +1341,16 @@ interface PessoaVista {
   id: number | null
   n?: string
   s?: number
+  /** Veículo: o tipo. Ausente, é pessoa. */
+  k?: TipoDeVeiculo
+  /** Veículo: a placa lida com certeza — com ela, o veículo está identificado. */
+  p?: string
+  /** Veículo: marca e modelo da consulta, ano, cor. */
+  m?: string
+  a?: string
+  o?: string
+  /** Veículo: situação, só quando uma fonte disse. */
+  r?: 'regular' | 'irregular'
 }
 
 interface Cores {
@@ -1373,6 +1542,12 @@ function desenharPessoas(
   contexto.textBaseline = 'top'
 
   for (const pessoa of pessoas) {
+    if (pessoa.k !== undefined) {
+      desenharVeiculo(contexto, pessoa, pessoa.k, largura, altura, escala)
+      contexto.font = `600 ${String(tamanho)}px ${cores.fonte}`
+      contexto.lineWidth = 2.5 * escala
+      continue
+    }
     const x = pessoa.x * largura
     const y = pessoa.y * altura
     const w = pessoa.w * largura
@@ -1413,6 +1588,107 @@ function desenharPessoas(
       contexto.fillText(nome, esquerdaDoNome + margem, baixo + margem)
     }
   }
+}
+
+/**
+ * O veículo, pedido do Jose em 2026-10-02: caixa **branca** enquanto a placa
+ * não foi lida com certeza, **verde** quando foi — e, identificado, um cartão
+ * com tipo e placa, o nome que o dono deu, modelo e ano, cor e a situação.
+ *
+ * A situação é verde ("regular") ou vermelha ("irregular") só quando uma
+ * fonte disse; a consulta gratuita não diz, e aí ela aparece em âmbar como
+ * "situação não consultada" — nunca verde por omissão.
+ */
+function desenharVeiculo(
+  contexto: CanvasRenderingContext2D,
+  veiculo: PessoaVista,
+  tipo: TipoDeVeiculo,
+  largura: number,
+  altura: number,
+  escala: number,
+): void {
+  const x = veiculo.x * largura
+  const y = veiculo.y * altura
+  const w = veiculo.w * largura
+  const h = veiculo.h * altura
+  const identificado = veiculo.p !== undefined
+  const cor = identificado ? VERDE : '#ffffff'
+  const corDoTexto = identificado ? '#ffffff' : '#111827'
+
+  contexto.lineWidth = (identificado ? 3.5 : 2.5) * escala
+  contexto.strokeStyle = cor
+  contexto.strokeRect(x, y, w, h)
+
+  // Em cima: "Carro 98%", ou "Carro · HEO2C84" quando identificado.
+  const tamanho = Math.round(17 * escala)
+  contexto.font = `700 ${String(tamanho)}px ${lerCores().fonte}`
+  const margem = 5 * escala
+  const topoDoTitulo = identificado
+    ? `${ROTULO_DO_VEICULO[tipo]} · ${veiculo.p ?? ''}`
+    : `${ROTULO_DO_VEICULO[tipo]} ${String(Math.round(veiculo.c * 100))}%`
+  const alturaDoRotulo = tamanho + margem * 2
+  const larguraDoRotulo = contexto.measureText(topoDoTitulo).width + margem * 2
+  const topo = y - alturaDoRotulo >= 0 ? y - alturaDoRotulo : y
+  const esquerda = Math.max(
+    0,
+    Math.min(x - contexto.lineWidth / 2, largura - larguraDoRotulo),
+  )
+  contexto.fillStyle = cor
+  contexto.fillRect(esquerda, topo, larguraDoRotulo, alturaDoRotulo)
+  contexto.fillStyle = corDoTexto
+  contexto.fillText(topoDoTitulo, esquerda + margem, topo + margem)
+  if (!identificado) return
+
+  // O cartão, dentro da caixa, no canto de baixo: nome, modelo e ano, cor,
+  // situação. Fundo escuro para ler sobre qualquer lataria.
+  const linhas: { texto: string; cor: string; negrito?: boolean }[] = []
+  if (veiculo.n !== undefined) {
+    linhas.push({ texto: veiculo.n, cor: '#ffffff', negrito: true })
+  }
+  const modelo = [veiculo.m, veiculo.a].filter(Boolean).join(' · ')
+  if (modelo !== '') linhas.push({ texto: modelo, cor: '#e5e7eb' })
+  if (veiculo.o !== undefined) {
+    linhas.push({ texto: `cor ${veiculo.o}`, cor: '#e5e7eb' })
+  }
+  linhas.push(
+    veiculo.r === 'regular'
+      ? { texto: '● Regular', cor: '#4ade80', negrito: true }
+      : veiculo.r === 'irregular'
+        ? { texto: '● Irregular', cor: '#f87171', negrito: true }
+        : { texto: '● situação não consultada', cor: AMBAR },
+  )
+
+  const tamanhoDoCartao = Math.round(15 * escala)
+  const entrelinha = tamanhoDoCartao * 1.35
+  const fonte = lerCores().fonte
+  let maior = 0
+  for (const linha of linhas) {
+    contexto.font = `${linha.negrito === true ? '700' : '500'} ${String(tamanhoDoCartao)}px ${fonte}`
+    maior = Math.max(maior, contexto.measureText(linha.texto).width)
+  }
+  const larguraDoCartao = maior + margem * 4
+  const alturaDoCartao = linhas.length * entrelinha + margem * 2
+  const cartaoX = Math.max(
+    0,
+    Math.min(x + contexto.lineWidth, largura - larguraDoCartao),
+  )
+  const cartaoY = Math.min(
+    altura - alturaDoCartao,
+    Math.max(0, y + h - alturaDoCartao - contexto.lineWidth),
+  )
+  contexto.fillStyle = 'rgba(3, 7, 18, 0.78)'
+  contexto.fillRect(cartaoX, cartaoY, larguraDoCartao, alturaDoCartao)
+  contexto.fillStyle = cor
+  contexto.fillRect(cartaoX, cartaoY, 4 * escala, alturaDoCartao)
+  linhas.forEach((linha, indice) => {
+    contexto.font = `${linha.negrito === true ? '700' : '500'} ${String(tamanhoDoCartao)}px ${fonte}`
+    contexto.fillStyle = linha.cor
+    contexto.fillText(
+      linha.texto,
+      cartaoX + margem * 2.5,
+      cartaoY + margem + indice * entrelinha,
+    )
+  })
 }
 
 /**

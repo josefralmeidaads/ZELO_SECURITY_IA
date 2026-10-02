@@ -214,23 +214,88 @@ export function registrarRotasDeCameras(
         const salva = cameras.listar().find((item) => item.id === pedido.id)
         if (salva === undefined) return
         const qual = pedido.qual ?? 'porta'
+        if (qual === 'todas') {
+          // As duas de uma vez — e desenhar de novo começa ligada.
+          const {
+            zonaDaPortaDesligada: _p,
+            zonaDeInvasaoDesligada: _i,
+            ...resto
+          } = salva
+          cameras.trocar({ ...resto, zonaDaPorta: '', zonaDeInvasao: '' })
+          aoVivo.ponte(salva.id)?.definirZona('', 'porta')
+          aoVivo.ponte(salva.id)?.definirZona('', 'invasao')
+          responder(
+            true,
+            `Zonas da ${salva.nome} apagadas: nada de campainha nem sirene nela.`,
+          )
+          break
+        }
         const campo = qual === 'invasao' ? 'zonaDeInvasao' : 'zonaDaPorta'
-        const { [campo]: _antiga, ...resto } = salva
-        cameras.trocar(
-          pedido.zonaDaPorta === ''
-            ? resto
-            : { ...resto, [campo]: pedido.zonaDaPorta },
-        )
+        const desligada =
+          qual === 'invasao' ? 'zonaDeInvasaoDesligada' : 'zonaDaPortaDesligada'
+        // Vazia fica salva **vazia**: ausente, a ponte usava a do `.env`, e a
+        // zona apagada voltava (2026-10-02). Desenhada de novo, nasce ligada.
+        const { [desligada]: _desligada, ...resto } = salva
+        cameras.trocar({ ...resto, [campo]: pedido.zonaDaPorta })
         aoVivo.ponte(salva.id)?.definirZona(pedido.zonaDaPorta, qual)
         responder(
           true,
-          qual === 'invasao'
-            ? pedido.zonaDaPorta === ''
-              ? `Zona de invasão da ${salva.nome} apagada.`
-              : `Zona de invasão da ${salva.nome} salva: quem pisar nela dispara a sirene.`
-            : pedido.zonaDaPorta === ''
-              ? 'Zona apagada: vale a do .env.'
+          pedido.zonaDaPorta === ''
+            ? `Zona ${qual === 'invasao' ? 'de invasão' : 'da porta'} da ${salva.nome} apagada.`
+            : qual === 'invasao'
+              ? `Zona de invasão da ${salva.nome} salva: quem pisar nela dispara a sirene.`
               : `Zona da porta da ${salva.nome} salva.`,
+        )
+        break
+      }
+      case 'zonaLigada': {
+        const salva = cameras.listar().find((item) => item.id === pedido.id)
+        if (salva === undefined) return
+        const campo =
+          pedido.qual === 'invasao'
+            ? 'zonaDeInvasaoDesligada'
+            : 'zonaDaPortaDesligada'
+        const { [campo]: _antiga, ...resto } = salva
+        cameras.trocar(pedido.ligada ? resto : { ...resto, [campo]: true })
+        const desenho =
+          (pedido.qual === 'invasao'
+            ? salva.zonaDeInvasao
+            : salva.zonaDaPorta) ?? ''
+        aoVivo
+          .ponte(salva.id)
+          ?.definirZona(pedido.ligada ? desenho : '', pedido.qual)
+        const nome = pedido.qual === 'invasao' ? 'de invasão' : 'da porta'
+        responder(
+          true,
+          pedido.ligada
+            ? `Zona ${nome} da ${salva.nome} ligada.`
+            : `Zona ${nome} da ${salva.nome} desligada — o desenho fica salvo.`,
+        )
+        break
+      }
+      case 'alvos': {
+        const salva = cameras.listar().find((item) => item.id === pedido.id)
+        if (salva === undefined) return
+        const {
+          vigiarPessoas: _pessoas,
+          vigiarVeiculos: _veiculos,
+          ...resto
+        } = salva
+        cameras.trocar({
+          ...resto,
+          ...(pedido.pessoas ? {} : { vigiarPessoas: false }),
+          ...(pedido.veiculos ? {} : { vigiarVeiculos: false }),
+        })
+        aoVivo.ponte(salva.id)?.definirAlvos(pedido.pessoas, pedido.veiculos)
+        const alvos = [
+          ...(pedido.pessoas ? ['pessoas'] : []),
+          ...(pedido.veiculos ? ['veículos'] : []),
+        ].join(' e ')
+        responder(
+          true,
+          alvos === ''
+            ? `${salva.nome}: reconhecimento desligado — só o vídeo.`
+            : `${salva.nome}: vigiando ${alvos}.`,
         )
         break
       }

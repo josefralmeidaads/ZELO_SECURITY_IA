@@ -12,7 +12,10 @@ para poder ser testado em qualquer máquina.
   `flags` bit 0 = quadro-chave; bit 1 = **áudio**. No vídeo, o JSON é a lista
   de pessoas vistas naquele quadro (coordenadas normalizadas) e o dado é
   H.264 Annex-B, uma unidade de acesso por mensagem, com SPS/PPS em todo IDR.
-  No áudio o JSON vem vazio e o dado é **um** quadro AAC-LC com cabeçalho
+  Veículos vêm na mesma lista, com `k` (`carro`, `moto`, `veiculo`)
+  e, com a placa lida, `p` (placa), `o` (cor), `m` (modelo), `a` (ano),
+  `r` (situação) e `n` (o nome que o dono deu) — o painel pinta de verde o
+  que tem placa. No áudio o JSON vem vazio e o dado é **um** quadro AAC-LC com cabeçalho
   ADTS, 16 kHz mono — o que a câmera manda, sem transcodificar.
 
 - **texto** — evento em JSON: `estado` (fase da conexão), `pessoa` (alguém
@@ -55,6 +58,9 @@ class Pessoa:
     h: float
     confianca: float
     id: int | None = None
+    # `pessoa`, ou o veículo: `carro`, `moto`, `veiculo` (ônibus, caminhão).
+    # O nome da classe ficou `Pessoa` por história: a caixa é a mesma.
+    classe: str = "pessoa"
 
     def para_json(
         self, identidade: Identidade | None = None
@@ -67,10 +73,31 @@ class Pessoa:
             "c": round(self.confianca, 3),
             "id": self.id,
         }
+        if self.classe != "pessoa":
+            dado["k"] = self.classe
         if identidade is not None:
             dado["n"] = identidade[0]
             dado["s"] = round(identidade[1], 3)
         return dado
+
+
+# O que o overlay escreve num veículo, já com as chaves curtas do quadro:
+# `p` placa, `n` nome dado pelo dono, `m` modelo, `a` ano, `o` cor, `r`
+# situação (`regular`/`irregular`, só com fonte que diga). O nome é só da
+# placa — sem placa, sem nome.
+RotuloDeVeiculo = dict[str, str]
+CHAVES_DO_ROTULO = ("p", "n", "m", "a", "o", "r")
+
+
+def veiculo_para_json(
+    veiculo: Pessoa, rotulo: RotuloDeVeiculo | None = None
+) -> dict[str, float | int | str | None]:
+    dado = veiculo.para_json()
+    if rotulo is not None:
+        for chave in CHAVES_DO_ROTULO:
+            if rotulo.get(chave):
+                dado[chave] = rotulo[chave]
+    return dado
 
 
 # Quem a API reconheceu numa trilha: (nome, semelhança de 0 a 1).
@@ -83,12 +110,19 @@ def quadro_de_video(
     chave: bool,
     pessoas: list[Pessoa],
     identidades: dict[int, Identidade] | None = None,
+    veiculos: list[Pessoa] | None = None,
+    rotulos_de_veiculos: dict[int, RotuloDeVeiculo] | None = None,
 ) -> bytes:
     rotulos = identidades or {}
+    dos_veiculos = rotulos_de_veiculos or {}
     deteccoes = json.dumps(
         [
             p.para_json(rotulos.get(p.id) if p.id is not None else None)
             for p in pessoas
+        ]
+        + [
+            veiculo_para_json(v, dos_veiculos.get(v.id) if v.id is not None else None)
+            for v in veiculos or []
         ],
         separators=(",", ":"),
     ).encode("utf-8")

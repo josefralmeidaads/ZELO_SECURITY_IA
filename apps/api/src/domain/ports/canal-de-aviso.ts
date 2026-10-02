@@ -16,6 +16,7 @@ import type {
  * - `porta` — chegou à grade da varanda vindo da rua: a campainha.
  * - `saida` — quando foi embora, com quanto tempo ficou.
  * - `invasao` — pisou na zona de invasão: a sirene.
+ * - `veiculo` — carro ou moto, com a placa, a cor e o que a consulta trouxe.
  *
  * E os da conexão, que não são de passagem:
  *
@@ -31,6 +32,7 @@ export interface AvisoDaCamera {
     | 'fora_do_ar'
     | 'de_volta'
     | 'invasao'
+    | 'veiculo'
   readonly titulo: string
   readonly texto: string
   /** A passagem, para o push abrir a foto quando for tocado. */
@@ -46,6 +48,8 @@ export interface FotosDaPassagem {
   readonly rosto?: Uint8Array
   /** O recorte é um rosto de frente — ou, sem isso, a pessoa inteira ampliada. */
   readonly rostoVisivel?: boolean
+  /** A legenda do recorte quando não é gente: "Placa ampliada". */
+  readonly legendaDoRecorte?: string
 }
 
 /** Push, WhatsApp — cada canal é um adapter, e um canal fora do ar não cala os outros. */

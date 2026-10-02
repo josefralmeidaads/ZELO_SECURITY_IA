@@ -200,7 +200,8 @@ export function nomeRespondido(texto: string): string | null | undefined {
   const limpo = texto.trim().replace(/\s+/g, ' ')
   if (/^an[oô]nim[oa]$/i.test(limpo)) return null
   if (limpo.length === 0 || limpo.length > 40) return undefined
-  if (!/^[\p{L}][\p{L} '.-]*$/u.test(limpo)) return undefined
+  // Número depois da primeira letra: "Gol 2015" é nome de veículo (2026-10-02).
+  if (!/^[\p{L}][\p{L}\d '.-]*$/u.test(limpo)) return undefined
   if (simOuNao(limpo) !== undefined) return undefined
   return limpo
 }

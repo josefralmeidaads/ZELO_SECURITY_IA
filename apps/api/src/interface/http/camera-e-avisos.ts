@@ -7,7 +7,12 @@ import {
   AvisarPassagemNaCamera,
   type CanaisLigados,
 } from '../../application/use-cases/avisar-passagem-na-camera.js'
+import {
+  AvisarVeiculoNaCamera,
+  type RotuloDoVeiculo,
+} from '../../application/use-cases/avisar-veiculo-na-camera.js'
 import type { FotosDaPassagem } from '../../domain/ports/canal-de-aviso.js'
+import { marcaEModelo } from '../../domain/services/veiculo.js'
 import {
   avisoDeQueda,
   avisoDeVolta,
@@ -18,6 +23,8 @@ import { LinkPublico } from '../../infrastructure/camera/link-publico.js'
 import { CamerasAoVivo } from '../../infrastructure/camera/cameras-ao-vivo.js'
 import type { PonteDaCamera } from '../../infrastructure/camera/ponte-da-camera.js'
 import { RostosConhecidos } from '../../infrastructure/camera/rostos-conhecidos.js'
+import { VeiculosConhecidos } from '../../infrastructure/camera/veiculos-conhecidos.js'
+import { ConsultaDePlacaNaWeb } from '../../infrastructure/veiculo/consulta-de-placa-na-web.js'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { AvisoPorPush } from '../../infrastructure/notificacao/aviso-por-push.js'
 import { AvisoPorWhatsApp } from '../../infrastructure/notificacao/aviso-por-whatsapp.js'
@@ -32,6 +39,7 @@ import { registrarRotasDeCameras } from './rotas/cameras.js'
 import {
   CANAIS_DA_CAMPAINHA,
   CANAIS_DA_INVASAO,
+  CANAIS_DO_VEICULO,
   registrarRotasDeNotificacoes,
   VIGILANCIA,
 } from './rotas/notificacoes.js'
@@ -69,6 +77,15 @@ export function montarCameraEAvisos(
   const canais = (): CanaisLigados => lerCanais(CANAIS_DA_CAMPAINHA)
   // A invasão tem os próprios: o dono pode querer a sirene só no celular.
   const canaisDaInvasao = (): CanaisLigados => lerCanais(CANAIS_DA_INVASAO)
+  // E os do veículo: carro na garagem não precisa tocar na Alexa, se o dono
+  // não quiser.
+  const canaisDoVeiculo = (): CanaisLigados => lerCanais(CANAIS_DO_VEICULO)
+  // Os veículos que passaram, pela placa, e a consulta dela (2026-10-02).
+  const veiculos = new VeiculosConhecidos(
+    join(dados, 'camera', 'veiculos.json'),
+  )
+  const consulta =
+    ambiente.PLACA_CONSULTA === 'web' ? new ConsultaDePlacaNaWeb() : undefined
   function lerCanais(chave: string): CanaisLigados {
     const salvos = preferencias.ler(chave)
     if (salvos === null) {
@@ -213,6 +230,82 @@ export function montarCameraEAvisos(
   const avisos = new Map<string, AvisarPassagemNaCamera>()
 
   /**
+   * Passagem de veículo → em qual câmera e com que número a ponte a conhece:
+   * é por ele que o overlay fica verde e ganha nome, modelo e cor.
+   */
+  const veiculosEmCena = new Map<
+    string,
+    {
+      readonly ponte: PonteDaCamera
+      readonly numero: number
+      readonly camera: string
+    }
+  >()
+  const rotularVeiculo = (
+    passagemId: string,
+    rotulo: RotuloDoVeiculo,
+  ): void => {
+    const cena = veiculosEmCena.get(passagemId)
+    if (cena === undefined || rotulo.placa === undefined) return
+    cena.ponte.rotularVeiculo(cena.numero, rotulo)
+  }
+
+  /** Um caso de uso de veículo por câmera, como o de pessoa. */
+  const novoAvisoDeVeiculo = (id: string): AvisarVeiculoNaCamera =>
+    new AvisarVeiculoNaCamera({
+      imediatos: [push],
+      comFoto: [whatsapp],
+      voz: {
+        dizer: (texto) => {
+          painel.mandarAoPipeline({ tipo: 'falar', texto })
+        },
+      },
+      campainhas,
+      camera: () =>
+        cameras.listar().find((camera) => camera.id === id)?.nome ?? 'Entrada',
+      canais: canaisDoVeiculo,
+      relogio,
+      veiculos,
+      passagens,
+      ...(consulta === undefined ? {} : { consulta }),
+      perguntar: (passagemId, hora, pergunta) =>
+        whatsapp.perguntar(
+          passagemId,
+          hora,
+          pergunta.sugestao,
+          pergunta.veiculo,
+        ),
+      aoRotular: rotularVeiculo,
+      aoRegistrar: (registro) => {
+        try {
+          appendFileSync(
+            join(dados, 'camera', 'veiculos.log'),
+            `${JSON.stringify({ em: new Date().toISOString(), camera: id, ...registro })}
+`,
+          )
+        } catch {
+          // Sem o arquivo o aviso saiu do mesmo jeito.
+        }
+        servidor.log.info(registro, 'câmera: aviso de veículo')
+      },
+      aoFalhar: (canal, erro) => {
+        servidor.log.warn(
+          { canal, erro: erro instanceof Error ? erro.message : String(erro) },
+          'câmera: aviso de veículo não entregue',
+        )
+      },
+    })
+  const avisosDeVeiculo = new Map<string, AvisarVeiculoNaCamera>()
+  const avisoDeVeiculo = (id: string): AvisarVeiculoNaCamera => {
+    let aviso = avisosDeVeiculo.get(id)
+    if (aviso === undefined) {
+      aviso = novoAvisoDeVeiculo(id)
+      avisosDeVeiculo.set(id, aviso)
+    }
+    return aviso
+  }
+
+  /**
    * Passagem → em qual câmera e trilha ela está: é onde o nome dado pelo dono
    * pendura no overlay. Sai quando a pessoa vai embora.
    */
@@ -224,6 +317,14 @@ export function montarCameraEAvisos(
    * Nomear é igual em toda câmera (os rostos são da casa, não da câmera).
    */
   const nomear = (id: string, nome: string | null): string => {
+    // Passagem de veículo: o nome vai para a placa.
+    if (passagens.ler(id)?.veiculo !== undefined) {
+      const camera =
+        veiculosEmCena.get(id)?.camera ??
+        avisosDeVeiculo.keys().next().value ??
+        cameras.ativa().id
+      return avisoDeVeiculo(camera).nomear(id, nome)
+    }
     const aviso = avisos.values().next().value ?? novoAviso('entrada')
     const confirmacao = aviso.nomear(id, nome)
     const cena = emCena.get(id)
@@ -259,6 +360,26 @@ export function montarCameraEAvisos(
     // A passagem em andamento: a foto chega da ponte sem id — ela só sabe
     // que é a da pessoa que acabou de chegar.
     let atual: string | undefined
+    // Veículos: cada um com a sua passagem, pelo número que a ponte deu.
+    const avisarVeiculo = avisoDeVeiculo(cameraId)
+    const passagemDoVeiculo = new Map<number, string>()
+    const abrirVeiculo = (
+      numero: number,
+      tipo: 'carro' | 'moto' | 'veiculo',
+      confianca: number,
+    ): string => {
+      const ja = passagemDoVeiculo.get(numero)
+      if (ja !== undefined) return ja
+      const passagem = passagens.abrirVeiculo({
+        tipo,
+        confianca,
+        camera: nome(),
+      })
+      passagemDoVeiculo.set(numero, passagem.id)
+      veiculosEmCena.set(passagem.id, { ponte, numero, camera: cameraId })
+      avisarVeiculo.chegou(passagem.id, tipo)
+      return passagem.id
+    }
 
     ponte.ouvir({
       aoDetectar: (deteccao) => {
@@ -454,6 +575,83 @@ export function montarCameraEAvisos(
         atual = undefined
         void avisar.saiu(duracaoS)
       },
+      aoVerVeiculo: (veiculo) => {
+        const id = abrirVeiculo(
+          veiculo.passagem,
+          veiculo.tipo,
+          veiculo.confianca,
+        )
+        servidor.log.info(
+          { camera: nome(), passagem: id, tipo: veiculo.tipo },
+          'câmera: veículo detectado',
+        )
+      },
+      aoFotografarVeiculo: (foto) => {
+        const id = abrirVeiculo(foto.passagem, foto.tipo, foto.confianca)
+        servidor.log.info(
+          {
+            camera: nome(),
+            passagem: id,
+            tipo: foto.tipo,
+            placa: foto.placa,
+            placaCerta: foto.placaCerta,
+            cor: foto.cor,
+          },
+          'câmera: foto do veículo',
+        )
+        void avisarVeiculo
+          .fotografou({
+            passagemId: id,
+            tipo: foto.tipo,
+            ...(foto.original === undefined ? {} : { original: foto.original }),
+            ...(foto.ampliada === undefined ? {} : { ampliada: foto.ampliada }),
+            ampliadaEPlaca: foto.ampliadaEPlaca,
+            ...(foto.placa === undefined ? {} : { placa: foto.placa }),
+            placaCerta: foto.placaCerta,
+            ...(foto.certezaDaPlaca === undefined
+              ? {}
+              : { certezaDaPlaca: foto.certezaDaPlaca }),
+            leituras: foto.leituras,
+            ...(foto.cor === undefined ? {} : { cor: foto.cor }),
+          })
+          .then((rotulo) => {
+            rotularVeiculo(id, rotulo)
+          })
+          .catch((erro: unknown) => {
+            servidor.log.warn({ erro }, 'câmera: aviso do veículo falhou')
+          })
+      },
+      aoLerPlaca: (lida) => {
+        const id = passagemDoVeiculo.get(lida.passagem)
+        if (id === undefined) return
+        servidor.log.info(
+          { camera: nome(), passagem: id, placa: lida.placa },
+          'câmera: placa lida depois da foto',
+        )
+        void avisarVeiculo
+          .placaDepois({
+            passagemId: id,
+            placa: lida.placa,
+            ...(lida.ampliada === undefined ? {} : { ampliada: lida.ampliada }),
+          })
+          .then((rotulo) => {
+            rotularVeiculo(id, rotulo)
+          })
+          .catch((erro: unknown) => {
+            servidor.log.warn({ erro }, 'câmera: aviso da placa falhou')
+          })
+      },
+      aoSairVeiculo: (saida) => {
+        const id = passagemDoVeiculo.get(saida.passagem)
+        passagemDoVeiculo.delete(saida.passagem)
+        if (id === undefined) return
+        veiculosEmCena.delete(id)
+        servidor.log.info(
+          { camera: nome(), passagem: id, duracaoS: saida.duracaoS },
+          'câmera: o veículo saiu',
+        )
+        void avisarVeiculo.saiu(id, saida.duracaoS)
+      },
       aoColetar: (amostra) => {
         cadastro.receber(amostra)
       },
@@ -510,6 +708,36 @@ export function montarCameraEAvisos(
     nomear,
     canais,
     canaisDaInvasao,
+    veiculos: {
+      repositorio: veiculos,
+      canais: canaisDoVeiculo,
+      renomear: (placa, nome) => {
+        const veiculo = veiculos.nomear(placa, nome)
+        if (veiculo === undefined) return `A placa ${placa} não está na lista.`
+        // Em cena agora: o overlay troca o nome na hora.
+        for (const [passagemId, cena] of veiculosEmCena) {
+          if (passagens.ler(passagemId)?.veiculo?.placa !== placa) continue
+          cena.ponte.rotularVeiculo(cena.numero, {
+            placa,
+            ...(nome === null ? {} : { nome }),
+          })
+        }
+        return nome === null
+          ? `Placa ${placa} sem nome.`
+          : `Placa ${placa} agora é ${nome}.`
+      },
+      consultar: async (placa) => {
+        if (consulta === undefined) {
+          return 'A consulta de placa está desligada (PLACA_CONSULTA=desligada).'
+        }
+        const dadosDaPlaca = await consulta.consultar(placa)
+        if (dadosDaPlaca === undefined) {
+          return `${placa}: a consulta não achou a placa.`
+        }
+        veiculos.guardarDados(placa, dadosDaPlaca, Date.now())
+        return `${placa}: ${marcaEModelo(dadosDaPlaca) ?? 'sem modelo'} (${dadosDaPlaca.fonte}).`
+      },
+    },
     // Como se alguém tivesse chegado agora à principal, com a foto da última
     // passagem.
     testarCampainha: async () => {

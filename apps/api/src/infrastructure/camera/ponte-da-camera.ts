@@ -66,6 +66,30 @@ export interface RostoNaCamera {
   readonly corpo?: Uint8Array
 }
 
+/** O tipo que o YOLO deu ao veículo. */
+export type TipoDoVeiculoNaCamera = 'carro' | 'moto' | 'veiculo'
+
+/**
+ * Um veículo na câmera (2026-10-02). `passagem` é o número que a ponte dá a
+ * cada veículo em cena — é por ele que a foto, a placa e a saída se encontram.
+ */
+export interface VeiculoNaCamera {
+  readonly passagem: number
+  readonly tipo: TipoDoVeiculoNaCamera
+  readonly confianca: number
+}
+
+export interface FotoDoVeiculoNaCamera extends VeiculoNaCamera {
+  readonly original?: Uint8Array
+  readonly ampliada?: Uint8Array
+  readonly ampliadaEPlaca: boolean
+  readonly placa?: string
+  readonly placaCerta: boolean
+  readonly certezaDaPlaca?: number
+  readonly leituras: number
+  readonly cor?: string
+}
+
 /** Uma amostra do cadastro da Biometria, vinda da ponte. */
 export interface AmostraDaPonte {
   readonly tipo: 'rosto' | 'roupa'
@@ -89,6 +113,19 @@ export interface OuvintesDaCamera {
   /** Alguém pisou na zona de invasão — a sirene. */
   aoInvadir?(chegada: ChegadaNaPortaDaCamera): void
   aoSair(duracaoS: number): void
+  /** Um veículo chegou: a placa ainda está sendo lida. */
+  aoVerVeiculo?(veiculo: VeiculoNaCamera): void
+  aoFotografarVeiculo?(foto: FotoDoVeiculoNaCamera): void
+  /** A placa ficou certa depois da foto. */
+  aoLerPlaca?(lida: {
+    readonly passagem: number
+    readonly placa: string
+    readonly ampliada?: Uint8Array
+  }): void
+  aoSairVeiculo?(saida: {
+    readonly passagem: number
+    readonly duracaoS: number
+  }): void
   /** O modo de seguir desligou sozinho (a pessoa sumiu). */
   aoPararDeSeguir?(motivo: string): void
 }
@@ -240,11 +277,31 @@ export class PonteDaCamera implements ControleDaCamera {
    */
   definirZona(zona: string, qual: 'porta' | 'invasao' = 'porta'): void {
     const campo = qual === 'invasao' ? 'zonaDeInvasao' : 'zonaDaPorta'
-    if (this.#fonte !== undefined) {
-      const { [campo]: _antiga, ...resto } = this.#fonte
-      this.#fonte = zona === '' ? resto : { ...resto, [campo]: zona }
-    }
+    // Vazia continua no campo: sem ele, a próxima conexão com a ponte caía na
+    // zona do `.env`, e a zona apagada voltava (2026-10-02).
+    if (this.#fonte !== undefined)
+      this.#fonte = { ...this.#fonte, [campo]: zona }
     this.#mandar({ tipo: 'zona', zona, qual })
+  }
+
+  /**
+   * O que vigiar — pessoas, veículos ou os dois — aplicado na hora: a ponte
+   * troca as classes do YOLO sem reabrir a câmera.
+   */
+  definirAlvos(pessoas: boolean, veiculos: boolean): void {
+    if (this.#fonte !== undefined) {
+      const {
+        vigiarPessoas: _pessoas,
+        vigiarVeiculos: _veiculos,
+        ...resto
+      } = this.#fonte
+      this.#fonte = {
+        ...resto,
+        ...(pessoas ? {} : { vigiarPessoas: false }),
+        ...(veiculos ? {} : { vigiarVeiculos: false }),
+      }
+    }
+    this.#mandar({ tipo: 'alvos', pessoas, veiculos })
   }
 
   /**
@@ -352,6 +409,24 @@ export class PonteDaCamera implements ControleDaCamera {
     por: 'rosto' | 'aparencia',
   ): void {
     this.#mandar({ tipo: 'identidade', trilha, nome, semelhanca, por })
+  }
+
+  /**
+   * O veículo desta passagem foi identificado pela placa: o overlay fica
+   * verde e escreve placa, nome, modelo e cor.
+   */
+  rotularVeiculo(
+    passagem: number,
+    rotulo: {
+      readonly nome?: string
+      readonly placa?: string
+      readonly modelo?: string
+      readonly ano?: string
+      readonly cor?: string
+      readonly situacao?: 'regular' | 'irregular'
+    },
+  ): void {
+    this.#mandar({ tipo: 'identidade_veiculo', passagem, ...rotulo })
   }
 
   /** O cadastro da Biometria: a ponte junta a pessoa à frente por `segundos`. */
@@ -492,6 +567,15 @@ export class PonteDaCamera implements ControleDaCamera {
       ligado?: unknown
       motivo?: unknown
       nome?: unknown
+      passagem?: unknown
+      classe?: unknown
+      ampliada?: unknown
+      ampliadaEPlaca?: unknown
+      placa?: unknown
+      placaCerta?: unknown
+      certezaDaPlaca?: unknown
+      leituras?: unknown
+      cor?: unknown
     }
     try {
       evento = JSON.parse(texto) as typeof evento
@@ -607,6 +691,68 @@ export class PonteDaCamera implements ControleDaCamera {
       return
     }
 
+    if (evento.tipo === 'veiculo' && typeof evento.passagem === 'number') {
+      this.#ouvintes?.aoVerVeiculo?.({
+        passagem: evento.passagem,
+        tipo: tipoDoVeiculo(evento.classe),
+        confianca: typeof evento.confianca === 'number' ? evento.confianca : 0,
+      })
+      this.#repassar(texto)
+      return
+    }
+
+    if (evento.tipo === 'veiculo_foto' && typeof evento.passagem === 'number') {
+      this.#ouvintes?.aoFotografarVeiculo?.({
+        passagem: evento.passagem,
+        tipo: tipoDoVeiculo(evento.classe),
+        confianca: typeof evento.confianca === 'number' ? evento.confianca : 0,
+        ...(typeof evento.foto === 'string'
+          ? { original: Buffer.from(evento.foto, 'base64') }
+          : {}),
+        ...(typeof evento.ampliada === 'string'
+          ? { ampliada: Buffer.from(evento.ampliada, 'base64') }
+          : {}),
+        ampliadaEPlaca: evento.ampliadaEPlaca === true,
+        ...(typeof evento.placa === 'string' ? { placa: evento.placa } : {}),
+        placaCerta: evento.placaCerta === true,
+        ...(typeof evento.certezaDaPlaca === 'number'
+          ? { certezaDaPlaca: evento.certezaDaPlaca }
+          : {}),
+        leituras: typeof evento.leituras === 'number' ? evento.leituras : 0,
+        ...(typeof evento.cor === 'string' ? { cor: evento.cor } : {}),
+      })
+      // Não repassado: as fotos pesam, e o painel já está vendo a câmera.
+      return
+    }
+
+    if (
+      evento.tipo === 'veiculo_placa' &&
+      typeof evento.passagem === 'number' &&
+      typeof evento.placa === 'string'
+    ) {
+      this.#ouvintes?.aoLerPlaca?.({
+        passagem: evento.passagem,
+        placa: evento.placa,
+        ...(typeof evento.ampliada === 'string'
+          ? { ampliada: Buffer.from(evento.ampliada, 'base64') }
+          : {}),
+      })
+      return
+    }
+
+    if (
+      evento.tipo === 'veiculo_saiu' &&
+      typeof evento.passagem === 'number' &&
+      typeof evento.duracaoS === 'number'
+    ) {
+      this.#ouvintes?.aoSairVeiculo?.({
+        passagem: evento.passagem,
+        duracaoS: evento.duracaoS,
+      })
+      this.#repassar(texto)
+      return
+    }
+
     if (evento.tipo === 'seguindo' && evento.ligado === false) {
       this.#seguindo = false
       this.#segurar(SEGURAR_DEPOIS_DO_GIRO_MS)
@@ -641,6 +787,10 @@ export class PonteDaCamera implements ControleDaCamera {
       espectador.video(quadro, chave)
     }
   }
+}
+
+function tipoDoVeiculo(classe: unknown): TipoDoVeiculoNaCamera {
+  return classe === 'carro' || classe === 'moto' ? classe : 'veiculo'
 }
 
 function numeros(valor: unknown): valor is number[] {

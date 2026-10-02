@@ -31,6 +31,8 @@ test('sem nada salvo, a Entrada pela Yoosee é a ativa', () => {
     camera: 'yoosee',
     nome: 'Entrada',
     id: 'entrada',
+    // Sem desenho, a Entrada fica com a zona da porta do `.env` (ausente).
+    zonaDeInvasao: '',
   })
 })
 
@@ -59,7 +61,28 @@ test('a senha fica guardada, nunca vai ao painel, e edição vazia a mantém', (
     nome: 'Garagem',
     url: 'rtsp://admin:a%40b@192.168.2.51:554/onvif1',
     id: nova.id,
+    // Fora da Entrada, sem desenho é sem zona — explícito, para a ponte não
+    // usar a do `.env`.
+    zonaDaPorta: '',
+    zonaDeInvasao: '',
   })
+})
+
+test('zona apagada vai vazia à ponte; desligada também, mas o desenho fica salvo', () => {
+  const cameras = new CamerasSalvas(memoria())
+  const quintal = cameras.salvar({
+    nome: 'Quintal',
+    tipo: 'yoosee',
+    dispositivo: '5500253166',
+    zonaDaPorta: '0.1,0.1;0.2,0.1;0.2,0.2',
+    zonaDeInvasao: '0.5,0.5;0.6,0.5;0.6,0.6',
+  })
+  cameras.trocar({ ...quintal, zonaDaPorta: '', zonaDeInvasaoDesligada: true })
+  const fonte = cameras.fonte(cameras.ativar(quintal.id))
+  assert.equal(fonte.zonaDaPorta, '')
+  assert.equal(fonte.zonaDeInvasao, '')
+  const salva = cameras.listar().find((camera) => camera.id === quintal.id)
+  assert.equal(salva?.zonaDeInvasao, '0.5,0.5;0.6,0.5;0.6,0.6')
 })
 
 test('a câmera ativa não pode ser removida', () => {

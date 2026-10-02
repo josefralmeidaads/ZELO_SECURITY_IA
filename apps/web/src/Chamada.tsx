@@ -63,7 +63,7 @@ export function Chamada(): React.JSX.Element {
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         {pendentes.length === 0
-          ? 'Ninguém esperando nome. Quem passar sem ser reconhecido pelo rosto aparece aqui.'
+          ? 'Ninguém esperando nome. Quem passar sem ser reconhecido pelo rosto aparece aqui. Carros e motos ficam na tela Veículos (atalho v).'
           : `${String(pendentes.length)} ${pendentes.length === 1 ? 'passagem espera' : 'passagens esperam'} nome. Ensinar guarda todos os rostos e roupas da passagem — nada substitui o que já está na biometria.`}
       </p>
       {resultado !== undefined && (

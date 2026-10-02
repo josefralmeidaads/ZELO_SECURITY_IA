@@ -131,7 +131,9 @@ export function registrarRotaDaCamera(
     (requisicao, resposta) => {
       const pedida = requisicao.params.qual
       const qual: QualFoto =
-        pedida === 'rosto' || pedida === 'rosto-ia' ? pedida : 'original'
+        pedida === 'rosto' || pedida === 'rosto-ia' || pedida === 'placa'
+          ? pedida
+          : 'original'
       const jpeg = passagens.foto(requisicao.params.id, qual)
       if (jpeg === undefined) {
         return resposta

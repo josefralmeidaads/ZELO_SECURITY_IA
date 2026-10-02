@@ -306,7 +306,10 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
           echo.serialNumber,
           [
             ...(som === undefined ? [] : [{ command: 'sound', value: som }]),
-            { command: 'speak', value: frase },
+            ...partesDaFala(frase).map((parte) => ({
+              command: 'speak',
+              value: parte,
+            })),
           ],
           'SerialNode',
         ),
@@ -338,4 +341,49 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
     this.#estado = estado
     this.emit('mudou', this.retrato())
   }
+}
+
+/** O teto de uma fala da Alexa por rotina — a lib recusa acima disto. */
+const LIMITE_DA_FALA = 250
+
+/**
+ * A frase em pedaços de até 250 caracteres, cortados no fim de uma frase ou
+ * numa vírgula — falados em sequência na mesma rotina.
+ *
+ * A do veículo com a consulta da placa passa de 300 (2026-10-02), e a lib
+ * (`alexa-remote2`) recusava a rotina inteira: o Echo só apitava.
+ */
+export function partesDaFala(frase: string, limite = LIMITE_DA_FALA): string[] {
+  const pedacos = frase
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .flatMap((sentenca) =>
+      sentenca.length <= limite ? [sentenca] : sentenca.split(/(?<=,)\s+/),
+    )
+    .flatMap((pedaco) => {
+      // Sem vírgula que salve: corta por palavra.
+      if (pedaco.length <= limite) return [pedaco]
+      const palavras: string[] = []
+      let atual = ''
+      for (const palavra of pedaco.split(' ')) {
+        if (atual !== '' && atual.length + palavra.length + 1 > limite) {
+          palavras.push(atual)
+          atual = palavra
+        } else {
+          atual = atual === '' ? palavra : `${atual} ${palavra}`
+        }
+      }
+      return atual === '' ? palavras : [...palavras, atual]
+    })
+  const partes: string[] = []
+  for (const pedaco of pedacos) {
+    const ultima = partes.at(-1)
+    if (ultima !== undefined && ultima.length + pedaco.length + 1 <= limite) {
+      partes[partes.length - 1] = `${ultima} ${pedaco}`
+    } else {
+      partes.push(pedaco)
+    }
+  }
+  return partes
 }

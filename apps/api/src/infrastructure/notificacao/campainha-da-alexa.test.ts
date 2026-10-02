@@ -5,6 +5,7 @@ import type { Serial } from 'alexa-remote2'
 
 import {
   escolherDispositivos,
+  partesDaFala,
   rotinaDaCampainha,
   urlDeLogin,
 } from './campainha-da-alexa.js'
@@ -61,4 +62,19 @@ test('o endereço do login sai da mensagem da lib', () => {
     'http://127.0.0.1:3456/',
   )
   assert.equal(urlDeLogin('401 Unauthorized'), undefined)
+})
+
+test('a frase do veículo cabe no teto da Alexa, em ordem e sem perder nada', () => {
+  const frase =
+    'Senhor, um carro foi identificado passando na câmera do quintal, placa agá, é, ó, dois, cê, oito, quatro, cor cinza. É um Fiat Palio Elx Flex, ano dois mil e oito, modelo dois mil e oito, motor um ponto quatro, oitenta cavalos, gasolina, de Muriae, MG.'
+  const partes = partesDaFala(frase)
+  assert.ok(partes.length > 1)
+  assert.ok(partes.every((parte) => parte.length <= 250))
+  assert.equal(partes.join(' '), frase)
+})
+
+test('frase curta vai inteira à Alexa', () => {
+  assert.deepEqual(partesDaFala('Senhor, alguém está na entrada.'), [
+    'Senhor, alguém está na entrada.',
+  ])
 })
