@@ -146,8 +146,13 @@ export function App(): React.JSX.Element {
   const [foto, setFoto] = useState<string | undefined>(
     () => new URLSearchParams(window.location.search).get('foto') ?? undefined,
   )
+  // O que a passagem aberta pelo push é: o título da camada diz.
+  const [oQueE, setOQueE] = useState<
+    'pessoa' | 'carro' | 'moto' | 'veiculo' | undefined
+  >()
   const fecharFoto = useCallback(() => {
     setFoto(undefined)
+    setOQueE(undefined)
     window.history.replaceState(null, '', window.location.pathname)
   }, [])
 
@@ -560,11 +565,31 @@ export function App(): React.JSX.Element {
       {/* A foto de uma passagem: é onde o push abre quando é tocado. */}
       <Camada
         aberta={foto !== undefined}
-        titulo="Pessoa na câmera"
+        titulo={
+          oQueE === 'carro'
+            ? 'Carro na câmera'
+            : oQueE === 'moto'
+              ? 'Moto na câmera'
+              : oQueE === 'veiculo'
+                ? 'Veículo na câmera'
+                : oQueE === 'pessoa'
+                  ? 'Pessoa na câmera'
+                  : 'Na câmera'
+        }
         aoFechar={fecharFoto}
         largura="tela"
       >
-        {foto !== undefined && <FotoDaPassagem key={foto} id={foto} />}
+        {foto !== undefined && (
+          <FotoDaPassagem
+            key={foto}
+            id={foto}
+            aoSaberOQueE={setOQueE}
+            aoAbrirVeiculos={() => {
+              fecharFoto()
+              abrir('veiculos')
+            }}
+          />
+        )}
       </Camada>
 
       <Camada

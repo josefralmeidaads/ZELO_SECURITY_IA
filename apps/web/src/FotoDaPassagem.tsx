@@ -6,6 +6,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket, enderecoHttp } from './api.js'
+import { VeiculoDaPassagem } from './VeiculoDaPassagem.js'
 
 type Passagem = Extract<EventoDeNotificacao, { tipo: 'passagem' }>
 
@@ -21,18 +22,24 @@ type Passagem = Extract<EventoDeNotificacao, { tipo: 'passagem' }>
  * caminho só, `nomear` na API. Com nome, o Zelo aprende: pelo rosto, para
  * sempre; pela roupa, por algumas horas.
  */
-export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
+export function FotoDaPassagem({
+  id,
+  aoSaberOQueE,
+  aoAbrirVeiculos,
+}: {
+  id: string
+  /**
+   * Pessoa ou veículo — o título da camada muda junto ("Carro na câmera").
+   * O push é o mesmo `?foto=`; quem decide a tela é a passagem.
+   */
+  aoSaberOQueE?: (tipo: 'pessoa' | 'carro' | 'moto' | 'veiculo') => void
+  aoAbrirVeiculos?: () => void
+}): React.JSX.Element {
   const socket = useRef<WebSocket | undefined>(undefined)
   const [passagem, setPassagem] = useState<Passagem | undefined>()
   const [aviso, setAviso] = useState<{ texto: string; ok: boolean }>()
   const [conhece, setConhece] = useState<'' | 'sim' | 'nao'>('')
   const [nome, setNome] = useState('')
-  // Passagem de carro ou moto: a mesma tela, com placa no lugar do rosto.
-  const veiculo = passagem?.veiculo
-  const tipo =
-    veiculo === undefined
-      ? undefined
-      : { carro: 'carro', moto: 'moto', veiculo: 'veículo' }[veiculo.tipo]
 
   useEffect(() => {
     const aberto = new WebSocket(enderecoDoSocket('/notificacoes'))
@@ -52,6 +59,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
       if (!evento.success) return
       if (evento.data.tipo === 'passagem' && evento.data.id === id) {
         setPassagem(evento.data)
+        aoSaberOQueE?.(evento.data.veiculo?.tipo ?? 'pessoa')
       } else if (evento.data.tipo === 'resultado') {
         setAviso({ texto: evento.data.mensagem, ok: evento.data.ok })
       }
@@ -60,7 +68,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
       socket.current = undefined
       aberto.close()
     }
-  }, [id])
+  }, [id, aoSaberOQueE])
 
   const responder = useCallback(() => {
     if (conhece === '') {
@@ -82,13 +90,24 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
     return `${base}${base.includes('?') ? '&' : '?'}v=${versao}`
   }
 
+  // Carro ou moto: a tela do veículo — nada de "pessoa" nem de rosto.
+  if (passagem?.veiculo !== undefined) {
+    return (
+      <VeiculoDaPassagem
+        passagem={passagem}
+        veiculo={passagem.veiculo}
+        pedir={(pedido) => socket.current?.send(JSON.stringify(pedido))}
+        aviso={aviso}
+        {...(aoAbrirVeiculos === undefined ? {} : { aoAbrirVeiculos })}
+      />
+    )
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {passagem !== undefined && !passagem.temFoto ? (
         <p className="text-sm text-muted-foreground">
-          {tipo === undefined
-            ? 'Pessoa detectada — a foto sai quando ela entrar inteira no quadro…'
-            : `${tipo.charAt(0).toUpperCase()}${tipo.slice(1)} detectado — a foto sai quando a placa for lida…`}
+          Pessoa detectada — a foto sai quando ela entrar inteira no quadro…
         </p>
       ) : (
         <div
@@ -105,22 +124,14 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
           {passagem?.temRecorte !== false && (
             <figure className="flex flex-col gap-1">
               <img
-                src={foto(veiculo === undefined ? '/rosto' : '/placa')}
-                alt={
-                  veiculo === undefined
-                    ? 'A pessoa de perto'
-                    : 'A placa de perto'
-                }
+                src={foto('/rosto')}
+                alt="A pessoa de perto"
                 className="w-full border border-border"
               />
               <figcaption className="rotulo-hud">
-                {veiculo !== undefined
-                  ? veiculo.ampliadaEPlaca
-                    ? `placa ampliada${veiculo.placa === undefined ? '' : ` — lida: ${veiculo.placa}`}`
-                    : `${tipo ?? 'veículo'} ampliado — a placa não estava legível`
-                  : passagem?.rostoVisivel === true
-                    ? 'rosto ampliado'
-                    : 'pessoa ampliada — o rosto não estava de frente'}
+                {passagem?.rostoVisivel === true
+                  ? 'rosto ampliado'
+                  : 'pessoa ampliada — o rosto não estava de frente'}
               </figcaption>
             </figure>
           )}
@@ -137,33 +148,6 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
               </figcaption>
             </figure>
           )}
-        </div>
-      )}
-
-      {veiculo !== undefined && (
-        <div className="flex flex-col gap-0.5 text-sm">
-          <p className="font-semibold text-base">
-            {tipo === undefined
-              ? ''
-              : `${tipo.charAt(0).toUpperCase()}${tipo.slice(1)}`}
-            {veiculo.placa === undefined
-              ? ' · placa não legível'
-              : ` · ${veiculo.placa}${veiculo.placaCerta ? '' : ' (incerta)'}`}
-            {veiculo.conhecido == null ? '' : ` · ${veiculo.conhecido}`}
-          </p>
-          <p>{[veiculo.modelo, veiculo.cor].filter(Boolean).join(' · ')}</p>
-          {veiculo.caracteristicas !== undefined && (
-            <p className="text-xs text-muted-foreground">
-              {veiculo.caracteristicas}
-            </p>
-          )}
-          {veiculo.fipe !== undefined && (
-            <p className="text-xs text-muted-foreground">FIPE {veiculo.fipe}</p>
-          )}
-          <p className="text-xs text-state-warn">
-            ● situação não consultada — a fonte gratuita não diz roubo, furto
-            nem licenciamento
-          </p>
         </div>
       )}
 
@@ -199,9 +183,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
           )}
           <label className="flex flex-col gap-1">
             <span className="rotulo-hud text-accent">
-              {tipo === undefined
-                ? 'você conhece esta pessoa?'
-                : `você conhece est${tipo === 'moto' ? 'a moto' : `e ${tipo}`}?`}
+              você conhece esta pessoa?
             </span>
             <select
               value={conhece}
@@ -211,10 +193,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
                 // Já tem nome — dado antes pelo dono, ou reconhecido, mesmo
                 // com semelhança baixa ou só pela roupa: o Sim vem com ele
                 // escrito. Do zero, só para quem o Zelo não conhece.
-                const conhecido =
-                  passagem.nome ??
-                  passagem.veiculo?.conhecido ??
-                  passagem.reconhecida?.nome
+                const conhecido = passagem.nome ?? passagem.reconhecida?.nome
                 if (escolha === 'sim' && nome === '' && conhecido) {
                   setNome(conhecido)
                 }
@@ -235,28 +214,18 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
                   setNome(evento.target.value)
                 }}
                 maxLength={40}
-                placeholder={
-                  veiculo === undefined ? 'ex.: José' : 'ex.: Palio do José'
-                }
+                placeholder="ex.: José"
                 // 16px: abaixo disso o Safari do iPhone dá zoom ao focar.
                 className="w-72 border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
               />
             </label>
           )}
-          {veiculo !== undefined && !veiculo.placaCerta && (
+          {!passagem.reconhecivel && passagem.temFoto && (
             <p className="text-xs text-muted-foreground">
-              A placa não foi lida com certeza: o nome fica só nesta passagem. O
-              Zelo só reconhece veículo pela placa.
+              Esta foto não serve para reconhecer depois; o nome fica só nesta
+              passagem.
             </p>
           )}
-          {veiculo === undefined &&
-            !passagem.reconhecivel &&
-            passagem.temFoto && (
-              <p className="text-xs text-muted-foreground">
-                Esta foto não serve para reconhecer depois; o nome fica só nesta
-                passagem.
-              </p>
-            )}
           <button
             type="submit"
             className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent"
