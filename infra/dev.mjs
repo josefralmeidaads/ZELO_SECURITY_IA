@@ -541,7 +541,10 @@ async function principal() {
   // Por último: ele reporta a voz carregada para a API assim que sobe, e
   // precisa dela de pé para o painel mostrar a voz ativa em vez de "offline".
   log('voz', 'subindo…')
-  subir('voz', PYTHON, ['-u', '-m', 'voice.principal'])
+  // Volta sozinha se cair, como a câmera: assim uma correção na voz entra
+  // derrubando só ela, sem parar o resto (2026-10-02). Caindo em laço, para
+  // — e aí o agente fica sem voz, mas com o motivo na saída acima.
+  subir('voz', PYTHON, ['-u', '-m', 'voice.principal'], { ressubir: true })
 
   process.stdout.write(
     `\n${CORES.ok}Tudo no ar.${CORES.fim} ${CORES.fraco}Diga "${FRASE_DE_ATIVACAO}", espere o bipe e fale. Ctrl+C encerra tudo.${CORES.fim}\n\n`,
