@@ -548,7 +548,9 @@ def _tocar_campainha(
     """O "dim-dom" e a frase de quem chegou à porta — aqui e nos navegadores.
 
     Com `som_do_aviso="sirene"`, é a sirene da zona de invasão no lugar do
-    "dim-dom".
+    "dim-dom"; com `""`, só a frase — os avisos de pessoa e de veículo na
+    câmera, que antes saíam só nas caixas do PC e o celular com o painel
+    aberto ficava calado (2026-10-02).
 
     O mesmo áudio vai à placa da máquina e, pelo `FalanteRemoto` sem destino,
     a todo painel aberto: o celular na Tela de Início, o notebook. A campainha
@@ -556,13 +558,14 @@ def _tocar_campainha(
     nem por cima dela.
     """
     remoto = FalanteRemoto(cerebro, sintetizador.taxa_de_amostragem, aviso=True)
-    som = (
-        sirene(sintetizador.taxa_de_amostragem)
-        if som_do_aviso == "sirene"
-        else campainha(sintetizador.taxa_de_amostragem)
-    )
-    falante.enfileirar(som)
-    remoto.enfileirar(som)
+    if som_do_aviso:
+        som = (
+            sirene(sintetizador.taxa_de_amostragem)
+            if som_do_aviso == "sirene"
+            else campainha(sintetizador.taxa_de_amostragem)
+        )
+        falante.enfileirar(som)
+        remoto.enfileirar(som)
     for pedaco in sintetizador.sintetizar_em_pedacos(texto):
         falante.enfileirar(pedaco)
         remoto.enfileirar(pedaco)
@@ -1275,12 +1278,11 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                         aviso.som, "AVISO"
                     )
                     print(f"{AMBAR}● {rotulo}{FIM}  {aviso.texto}")
-                    if aviso.som:
-                        _tocar_campainha(
-                            cerebro, falante, sintetizador, aviso.texto, aviso.som
-                        )
-                    else:
-                        _falar(falante, sintetizador, aviso.texto)
+                    # Todo aviso sai aqui e em todo painel aberto (o celular),
+                    # com ou sem campainha antes.
+                    _tocar_campainha(
+                        cerebro, falante, sintetizador, aviso.texto, aviso.som
+                    )
                     # A própria fala volta pela caixa: sem descartar, o "senhor"
                     # do aviso chegaria ao detector de wake word.
                     microfone.descartar_acumulado()

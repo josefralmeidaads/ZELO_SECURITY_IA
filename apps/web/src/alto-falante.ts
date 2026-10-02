@@ -36,7 +36,17 @@ export class AltoFalante {
    */
   preparar(): void {
     this.#contexto ??= new AudioContext()
-    void this.#contexto.resume()
+    // "interrupted" é o estado do Safari depois de uma ligação ou do app ir
+    // para segundo plano; o `resume` dentro de um toque o traz de volta.
+    if (this.#contexto.state !== 'running') void this.#contexto.resume()
+  }
+
+  /**
+   * Som liberado neste aparelho? No iPhone, só depois do primeiro toque na
+   * tela — o painel mostra um aviso até lá.
+   */
+  get liberado(): boolean {
+    return this.#contexto?.state === 'running'
   }
 
   /** O pipeline vai começar a falar, nesta taxa. */

@@ -170,6 +170,11 @@ export interface EstadoDoPainel {
    * microfone sem gesto na primeira vez. Depois disso a escuta sobe sozinha.
    */
   readonly precisaDeToque: boolean
+  /**
+   * Chegou fala do Zelo, mas o navegador ainda não liberou o som (o iPhone
+   * só libera depois de um toque). O painel pede o toque.
+   */
+  readonly somBloqueado: boolean
 }
 
 /**
@@ -277,9 +282,39 @@ export function usePainel(): EstadoDoPainel {
    * guardada para a origem, e as próximas aberturas são automáticas.
    */
   const [precisaDeToque, setPrecisaDeToque] = useState(false)
+  const [somBloqueado, setSomBloqueado] = useState(false)
 
   const expiracao = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const ligacao = useRef<Ligacao | undefined>(undefined)
+
+  /**
+   * Qualquer toque na tela libera o som — não só o botão do microfone.
+   *
+   * O iPhone só deixa o áudio sair depois de um gesto. Com o painel aberto
+   * pelo push (ou só olhando a câmera), ninguém tocava no microfone, e os
+   * avisos do Zelo chegavam ao celular e saíam mudos (2026-10-02). Também
+   * volta da Tela de Início: o iOS suspende o áudio do app em segundo plano.
+   */
+  useEffect(() => {
+    const liberar = (): void => {
+      altoFalante.current.preparar()
+      setSomBloqueado(false)
+    }
+    const aoVoltar = (): void => {
+      if (document.visibilityState === 'visible') liberar()
+    }
+    const opcoes = { capture: true, passive: true } as const
+    document.addEventListener('pointerdown', liberar, opcoes)
+    document.addEventListener('touchend', liberar, opcoes)
+    document.addEventListener('keydown', liberar, opcoes)
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => {
+      document.removeEventListener('pointerdown', liberar, opcoes)
+      document.removeEventListener('touchend', liberar, opcoes)
+      document.removeEventListener('keydown', liberar, opcoes)
+      document.removeEventListener('visibilitychange', aoVoltar)
+    }
+  }, [])
 
   useEffect(() => {
     const atual = ligar(
@@ -430,6 +465,9 @@ export function usePainel(): EstadoDoPainel {
           captura.current?.silenciar(true)
         } else if (pipeline.tipo === 'fala.pedaco') {
           altoFalante.current.tocar(pipeline.pcm)
+          // Tocou para o vazio: o iPhone ainda não liberou o som. O painel
+          // mostra o "toque para ouvir" — o próximo aviso já sai.
+          if (!altoFalante.current.liberado) setSomBloqueado(true)
         } else if (pipeline.tipo === 'ocioso') {
           // O pipeline terminou. Mas o áudio dele pode ainda estar tocando
           // AQUI: `fala.fim` diz que pararam de mandar, não que parou de sair
@@ -794,5 +832,6 @@ export function usePainel(): EstadoDoPainel {
     escutandoSempre,
     alternarEscutaContinua,
     precisaDeToque,
+    somBloqueado,
   }
 }

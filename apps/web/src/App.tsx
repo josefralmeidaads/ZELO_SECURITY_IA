@@ -562,6 +562,17 @@ export function App(): React.JSX.Element {
         {camada === 'veiculos' && <Veiculos />}
       </Camada>
 
+      {painel.somBloqueado && (
+        // O iPhone só deixa o som sair depois de um toque. Qualquer toque
+        // libera (use-painel.ts); este é o que diz por quê.
+        <button
+          type="button"
+          className="rotulo-hud fixed bottom-4 left-1/2 z-50 -translate-x-1/2 cursor-pointer border border-accent bg-background/95 px-4 py-3 text-accent"
+        >
+          o Zelo falou e o som está bloqueado · toque para ouvir
+        </button>
+      )}
+
       {/* A foto de uma passagem: é onde o push abre quando é tocado. */}
       <Camada
         aberta={foto !== undefined}
