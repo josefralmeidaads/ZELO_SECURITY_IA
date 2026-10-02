@@ -27,18 +27,23 @@ export function Camera(): React.JSX.Element {
     fase: 'conectando',
     mensagem: 'conectando à câmera da entrada…',
   })
-  const [pessoas, setPessoas] = useState(0)
-  // Os veículos em cena e o tipo do primeiro — o selo de cima diz "Carro".
-  const [veiculos, setVeiculos] = useState<
-    | {
-        quantos: number
-        tipo: TipoDeVeiculo
-        nome: string | undefined
-        identificado: boolean
-      }
-    | undefined
-  >()
-  const [nomeEmCena, setNomeEmCena] = useState<string | undefined>()
+  // Os selos de cima — pessoas, o nome em cena, os veículos —, cada um com a
+  // conexão de onde veio. Selo de outra conexão não aparece: trocar do
+  // Quintal para a Entrada deixava o "Carro … identificado" na tela, porque
+  // nenhum quadro da Entrada tinha carro para mandar apagá-lo (2026-10-02).
+  const [selos, setSelos] = useState<{
+    conexao: string
+    pessoas: number
+    nomeEmCena: string | undefined
+    veiculos:
+      | {
+          quantos: number
+          tipo: TipoDeVeiculo
+          nome: string | undefined
+          identificado: boolean
+        }
+      | undefined
+  }>({ conexao: '', pessoas: 0, nomeEmCena: undefined, veiculos: undefined })
   const [semWebCodecs] = useState(() => typeof VideoDecoder === 'undefined')
   const som = useSom()
   const zoom = useZoom(moldura)
@@ -61,6 +66,11 @@ export function Camera(): React.JSX.Element {
   // Cada nova tentativa reabre o socket com a API: a queda (a API reiniciando
   // a cada arquivo salvo) se resolve sozinha em dois segundos.
   const [tentativa, setTentativa] = useState(0)
+  const conexao = `${alvoId ?? ''}|${String(tentativa)}`
+  const daqui = selos.conexao === conexao
+  const pessoas = daqui ? selos.pessoas : 0
+  const nomeEmCena = daqui ? selos.nomeEmCena : undefined
+  const veiculos = daqui ? selos.veiculos : undefined
 
   /** O botão "reiniciar": a ponte fecha e reabre esta câmera. */
   const pedirAsCamerasReinicio = cameras.pedir
@@ -141,6 +151,23 @@ export function Camera(): React.JSX.Element {
     let veiculosVistos = ''
     let nomeVisto: string | undefined
     let encerrado = false
+    // Os selos desta conexão: os de antes ficam escondidos pela `conexao`.
+    const minha = `${alvoId ?? ''}|${String(tentativa)}`
+    const vazios: typeof selos = {
+      conexao: minha,
+      pessoas: 0,
+      nomeEmCena: undefined,
+      veiculos: undefined,
+    }
+    const mudarSelos = (
+      mudanca: Partial<Omit<typeof selos, 'conexao'>>,
+    ): void => {
+      setSelos((atual) => ({
+        ...(atual.conexao === minha ? atual : vazios),
+        ...mudanca,
+        conexao: minha,
+      }))
+    }
     // A zona da porta e se a câmera está na posição dela — chegam no `estado`.
     let zona: readonly (readonly number[])[] | null = null
     let zonaDeInvasao: readonly (readonly number[])[] | null = null
@@ -214,7 +241,7 @@ export function Camera(): React.JSX.Element {
       const soPessoas = daqui.filter((caixa) => caixa.k === undefined)
       if (soPessoas.length !== vistas) {
         vistas = soPessoas.length
-        setPessoas(vistas)
+        mudarSelos({ pessoas: vistas })
       }
       const carros = daqui.filter((caixa) => caixa.k !== undefined)
       const primeiro = carros[0]
@@ -224,26 +251,27 @@ export function Camera(): React.JSX.Element {
           : `${String(carros.length)}|${primeiro.k ?? ''}|${primeiro.n ?? ''}|${primeiro.p ?? ''}`
       if (resumo !== veiculosVistos) {
         veiculosVistos = resumo
-        setVeiculos(
-          primeiro?.k === undefined
-            ? undefined
-            : {
-                quantos: carros.length,
-                tipo: primeiro.k,
-                nome:
-                  primeiro.p === undefined
-                    ? undefined
-                    : [primeiro.n ?? primeiro.m, primeiro.p]
-                        .filter(Boolean)
-                        .join(' · '),
-                identificado: primeiro.p !== undefined,
-              },
-        )
+        mudarSelos({
+          veiculos:
+            primeiro?.k === undefined
+              ? undefined
+              : {
+                  quantos: carros.length,
+                  tipo: primeiro.k,
+                  nome:
+                    primeiro.p === undefined
+                      ? undefined
+                      : [primeiro.n ?? primeiro.m, primeiro.p]
+                          .filter(Boolean)
+                          .join(' · '),
+                  identificado: primeiro.p !== undefined,
+                },
+        })
       }
       const nome = soPessoas.find((pessoa) => pessoa.n !== undefined)?.n
       if (nome !== nomeVisto) {
         nomeVisto = nome
-        setNomeEmCena(nome)
+        mudarSelos({ nomeEmCena: nome })
       }
     }
 
