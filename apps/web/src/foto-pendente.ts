@@ -12,10 +12,14 @@
  * qualquer outra coisa (ver `public/sw.js`), e a página o retira na carga, ao
  * voltar para a frente e ao receber a mensagem — o que chegar primeiro.
  * Retirar apaga: a mesma foto não reabre duas vezes.
+ *
+ * O aviso de **câmera fora do ar** usa o mesmo caminho, com outra chave: tocar
+ * nele (ou no botão "Reiniciar câmeras") pede o reinício de todas.
  */
 
 const CAIXA = 'zelo-push'
 const CHAVE = '/__foto-pendente'
+const CHAVE_DAS_CAMERAS = '/__cameras-pendente'
 /** Um toque de minutos atrás não é pedido para agora. */
 const VALIDADE_MS = 2 * 60_000
 /**
@@ -24,17 +28,20 @@ const VALIDADE_MS = 2 * 60_000
  */
 const CARENCIA_MS = 1500
 
-let pelaNotificacao = new URLSearchParams(window.location.search).has('foto')
+const NA_URL = new URLSearchParams(window.location.search)
+let pelaNotificacao = NA_URL.has('foto') || NA_URL.has('cameras')
 let naoEntregue: string | undefined
 const ouvintes = new Set<(id: string) => void>()
+let reinicioNaoEntregue = NA_URL.get('cameras') === 'reiniciar'
+const ouvintesDoReinicio = new Set<() => void>()
 
-async function retirar(): Promise<string | undefined> {
+async function retirar(chave = CHAVE): Promise<string | undefined> {
   if (!('caches' in window)) return undefined
   try {
     const caixa = await caches.open(CAIXA)
-    const resposta = await caixa.match(CHAVE)
+    const resposta = await caixa.match(chave)
     if (resposta === undefined) return undefined
-    await caixa.delete(CHAVE)
+    await caixa.delete(chave)
     const dado = (await resposta.json()) as { id?: unknown; em?: unknown }
     if (typeof dado.id !== 'string' || typeof dado.em !== 'number') {
       return undefined
@@ -54,9 +61,19 @@ function pedir(id: string): void {
   for (const ouvinte of ouvintes) ouvinte(id)
 }
 
+function pedirReinicio(): void {
+  pelaNotificacao = true
+  if (ouvintesDoReinicio.size === 0) {
+    reinicioNaoEntregue = true
+    return
+  }
+  for (const ouvinte of ouvintesDoReinicio) ouvinte()
+}
+
 async function conferir(): Promise<void> {
   const id = await retirar()
   if (id !== undefined) pedir(id)
+  if ((await retirar(CHAVE_DAS_CAMERAS)) !== undefined) pedirReinicio()
 }
 
 if ('serviceWorker' in navigator) {
@@ -64,6 +81,11 @@ if ('serviceWorker' in navigator) {
     'message',
     (evento: MessageEvent<unknown>) => {
       const dado = evento.data as { tipo?: unknown; id?: unknown } | null
+      if (dado?.tipo === 'reiniciar-cameras') {
+        void retirar(CHAVE_DAS_CAMERAS)
+        pedirReinicio()
+        return
+      }
       if (dado?.tipo !== 'abrir-foto' || typeof dado.id !== 'string') return
       // Chegou pela mensagem: o id guardado já foi atendido.
       void retirar()
@@ -101,5 +123,20 @@ export function aoPedirFoto(ouvinte: (id: string) => void): () => void {
   }
   return () => {
     ouvintes.delete(ouvinte)
+  }
+}
+
+/**
+ * Avisa a cada "reiniciar câmeras" pedido pelo push — inclusive um pedido
+ * antes de assinar (o iPhone abrindo o painel a frio).
+ */
+export function aoPedirReinicioDasCameras(ouvinte: () => void): () => void {
+  ouvintesDoReinicio.add(ouvinte)
+  if (reinicioNaoEntregue) {
+    reinicioNaoEntregue = false
+    ouvinte()
+  }
+  return () => {
+    ouvintesDoReinicio.delete(ouvinte)
   }
 }

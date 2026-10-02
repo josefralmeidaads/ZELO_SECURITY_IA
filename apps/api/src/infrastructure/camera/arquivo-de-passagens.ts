@@ -9,17 +9,45 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-import type { RegistroDePassagens } from '../../domain/ports/canal-de-aviso.js'
 import type {
-  Assinaturas,
-  Reconhecimento,
+  AmostraDaPassagem,
+  RegistroDePassagens,
+} from '../../domain/ports/canal-de-aviso.js'
+import {
+  semelhanca,
+  type Assinaturas,
+  type Reconhecimento,
 } from '../../domain/services/reconhecer-rosto.js'
+
+/** Uma amostra guardada na passagem — o vetor fica no JSON, a foto ao lado. */
+interface AmostraGuardada {
+  readonly i: number
+  readonly trilha?: number
+  readonly rosto?: readonly number[]
+  readonly aparencia?: readonly number[]
+  readonly qualidade?: number
+  readonly temMiniatura: boolean
+  readonly temCorpo: boolean
+}
+
+/** Amostras por passagem: o bastante para um rosto de vários ângulos. */
+const AMOSTRAS_POR_PASSAGEM = 30
+/** Duas amostras assim parecidas são a mesma — a segunda não acrescenta nada. */
+const AMOSTRA_REPETIDA = 0.97
+/**
+ * Quanto uma passagem sem nome espera o dono na "Chamada" antes de sair. As
+ * nomeadas e as reconhecidas seguem o teto de sempre.
+ */
+const PRAZO_DA_PENDENTE_MS = 7 * 24 * 60 * 60 * 1000
+const PENDENTES_NO_MAXIMO = 200
 
 export interface Passagem {
   readonly id: string
   readonly em: string
   readonly confianca: number
   readonly quantidade: number
+  /** Em qual câmera — "Quintal", "Entrada". Ausente nas passagens antigas. */
+  readonly camera?: string
   /** A foto sai depois da detecção, quando a pessoa entra inteira no quadro. */
   readonly temFoto: boolean
   readonly temRecorte: boolean
@@ -33,6 +61,13 @@ export interface Passagem {
   readonly reconhecida: Reconhecimento | null
   /** O que o dono respondeu: um nome, `null` para desconhecida, ausente se não respondeu. */
   readonly nome?: string | null
+  /** A trilha do fotografado — as amostras dela são as desta pessoa. */
+  readonly trilha?: number
+  /**
+   * Todo rosto e roupa revistos durante a passagem, além da foto (2026-10-02:
+   * "cada foto registrada não deve sobrescrever a outra"). Nomear ensina todas.
+   */
+  readonly amostras?: readonly AmostraGuardada[]
 }
 
 export type QualFoto = 'original' | 'rosto' | 'rosto-ia'
@@ -51,6 +86,10 @@ const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
  * para sempre seria montar um arquivo de vigilância que ninguém pediu. Ficam as
  * 50 últimas; a cópia que dura é a do WhatsApp do dono. `dados/` está fora do
  * Git.
+ *
+ * **Menos as pendentes:** passagem sem nome e sem rosto reconhecido espera o
+ * dono na "Chamada" por até 7 dias (no máximo 200) — o teto de 50 apagava
+ * quem ainda não tinha sido nomeado.
  */
 export class ArquivoDePassagens implements RegistroDePassagens {
   readonly #ouvintes = new Set<(passagem: Passagem) => void>()
@@ -68,7 +107,11 @@ export class ArquivoDePassagens implements RegistroDePassagens {
   }
 
   /** A detecção: a passagem nasce aqui, ainda sem foto. */
-  abrir(dados: { confianca: number; quantidade: number }): Passagem {
+  abrir(dados: {
+    confianca: number
+    quantidade: number
+    camera?: string
+  }): Passagem {
     const id = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
     mkdirSync(join(this.pasta, id), { recursive: true })
     const passagem: Passagem = {
@@ -76,6 +119,7 @@ export class ArquivoDePassagens implements RegistroDePassagens {
       em: new Date().toISOString(),
       confianca: dados.confianca,
       quantidade: dados.quantidade,
+      ...(dados.camera === undefined ? {} : { camera: dados.camera }),
       temFoto: false,
       temRecorte: false,
       assinatura: null,
@@ -96,6 +140,7 @@ export class ArquivoDePassagens implements RegistroDePassagens {
       assinaturas: Assinaturas
       miniatura?: Uint8Array
       corpo?: Uint8Array
+      trilha?: number
     },
   ): Passagem | undefined {
     const passagem = this.ler(id)
@@ -120,9 +165,142 @@ export class ArquivoDePassagens implements RegistroDePassagens {
       assinatura: dados.assinaturas.rosto ?? null,
       aparencia: dados.assinaturas.aparencia ?? null,
       qualidade: dados.assinaturas.qualidade ?? null,
+      ...(dados.trilha === undefined ? {} : { trilha: dados.trilha }),
     }
     this.#gravar(atualizada)
     return atualizada
+  }
+
+  /**
+   * Um rosto ou uma roupa vistos de novo no meio da passagem: **somam**, nunca
+   * substituem a foto nem as outras. Repetida (quase igual a uma já guardada)
+   * não entra, e há teto por passagem.
+   */
+  guardarAmostra(
+    id: string,
+    dados: {
+      trilha: number
+      assinaturas: Assinaturas
+      miniatura?: Uint8Array
+      corpo?: Uint8Array
+    },
+  ): void {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return
+    const { rosto, aparencia, qualidade } = dados.assinaturas
+    if (rosto === undefined && aparencia === undefined) return
+    const guardadas = passagem.amostras ?? []
+    if (guardadas.length >= AMOSTRAS_POR_PASSAGEM) return
+    const repetida = (
+      vetor: readonly number[] | undefined,
+      campo: 'rosto' | 'aparencia',
+    ): boolean =>
+      vetor === undefined ||
+      guardadas.some((outra) => {
+        const ja = outra[campo]
+        return ja !== undefined && semelhanca(vetor, ja) >= AMOSTRA_REPETIDA
+      })
+    if (repetida(rosto, 'rosto') && repetida(aparencia, 'aparencia')) return
+
+    const i =
+      guardadas.reduce((maior, outra) => Math.max(maior, outra.i), 0) + 1
+    const pasta = join(this.pasta, id)
+    if (dados.miniatura !== undefined) {
+      writeFileSync(
+        join(pasta, `amostra-${String(i)}-rosto.jpg`),
+        dados.miniatura,
+      )
+    }
+    if (dados.corpo !== undefined) {
+      writeFileSync(join(pasta, `amostra-${String(i)}-corpo.jpg`), dados.corpo)
+    }
+    const nova: AmostraGuardada = {
+      i,
+      trilha: dados.trilha,
+      ...(rosto === undefined ? {} : { rosto }),
+      ...(aparencia === undefined ? {} : { aparencia }),
+      ...(qualidade === undefined ? {} : { qualidade }),
+      temMiniatura: dados.miniatura !== undefined,
+      temCorpo: dados.corpo !== undefined,
+    }
+    this.#gravar({ ...passagem, amostras: [...guardadas, nova] })
+  }
+
+  /**
+   * O que nomear esta passagem ensina: a foto e cada amostra **da pessoa
+   * fotografada** — a trilha da foto. Sem trilha na foto, ou com amostras de
+   * uma trilha só, todas: é uma pessoa só.
+   */
+  amostrasDe(id: string): AmostraDaPassagem[] {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return []
+    const da = this.miniaturasDe(id)
+    const foto: AmostraDaPassagem = {
+      assinaturas: {
+        ...(passagem.assinatura === null ? {} : { rosto: passagem.assinatura }),
+        ...(passagem.aparencia === null
+          ? {}
+          : { aparencia: passagem.aparencia }),
+        ...(passagem.qualidade == null
+          ? {}
+          : { qualidade: passagem.qualidade }),
+      },
+      ...da,
+    }
+    const guardadas = passagem.amostras ?? []
+    const trilhas = new Set(guardadas.map((amostra) => amostra.trilha))
+    const daPessoa = guardadas.filter(
+      (amostra) =>
+        passagem.trilha === undefined ||
+        trilhas.size <= 1 ||
+        amostra.trilha === passagem.trilha,
+    )
+    const ler = (nome: string): Uint8Array | undefined => {
+      const arquivo = join(this.pasta, id, nome)
+      return existsSync(arquivo) ? readFileSync(arquivo) : undefined
+    }
+    return [
+      ...(foto.assinaturas.rosto === undefined &&
+      foto.assinaturas.aparencia === undefined
+        ? []
+        : [foto]),
+      ...daPessoa.map((amostra): AmostraDaPassagem => {
+        const miniatura = amostra.temMiniatura
+          ? ler(`amostra-${String(amostra.i)}-rosto.jpg`)
+          : undefined
+        const corpo = amostra.temCorpo
+          ? ler(`amostra-${String(amostra.i)}-corpo.jpg`)
+          : undefined
+        return {
+          assinaturas: {
+            ...(amostra.rosto === undefined ? {} : { rosto: amostra.rosto }),
+            ...(amostra.aparencia === undefined
+              ? {}
+              : { aparencia: amostra.aparencia }),
+            ...(amostra.qualidade === undefined
+              ? {}
+              : { qualidade: amostra.qualidade }),
+          },
+          ...(miniatura === undefined ? {} : { miniatura }),
+          ...(corpo === undefined ? {} : { corpo }),
+        }
+      }),
+    ]
+  }
+
+  /**
+   * A "Chamada": quem passou e ainda não tem nome — nem dado pelo dono, nem
+   * reconhecido pelo rosto. Pela roupa ainda é pendente: é só sugestão. Da
+   * mais nova para a mais velha.
+   */
+  pendentes(): Passagem[] {
+    return this.#ids()
+      .reverse()
+      .map((id) => this.ler(id))
+      .filter(
+        (passagem): passagem is Passagem =>
+          passagem !== undefined && pendente(passagem),
+      )
   }
 
   /** O rosto ampliado refeito pelo GFPGAN — chega ~1s depois da foto. */
@@ -227,9 +405,44 @@ export class ArquivoDePassagens implements RegistroDePassagens {
   }
 
   #podar(): void {
-    const ids = this.#ids()
-    for (const velho of ids.slice(0, Math.max(0, ids.length - this.limite))) {
-      rmSync(join(this.pasta, velho), { recursive: true, force: true })
+    const agora = Date.now()
+    const resolvidas: string[] = []
+    const pendentesNovas: string[] = []
+    for (const id of this.#ids()) {
+      const passagem = this.ler(id)
+      if (passagem === undefined) continue
+      if (!pendente(passagem)) {
+        resolvidas.push(id)
+      } else if (agora - Date.parse(passagem.em) <= PRAZO_DA_PENDENTE_MS) {
+        pendentesNovas.push(id)
+      } else {
+        this.#apagar(id)
+      }
+    }
+    for (const velho of resolvidas.slice(
+      0,
+      Math.max(0, resolvidas.length - this.limite),
+    )) {
+      this.#apagar(velho)
+    }
+    for (const velho of pendentesNovas.slice(
+      0,
+      Math.max(0, pendentesNovas.length - PENDENTES_NO_MAXIMO),
+    )) {
+      this.#apagar(velho)
     }
   }
+
+  #apagar(id: string): void {
+    rmSync(join(this.pasta, id), { recursive: true, force: true })
+  }
+}
+
+/** Sem nome do dono e sem rosto reconhecido — espera na "Chamada". */
+function pendente(passagem: Passagem): boolean {
+  return (
+    passagem.nome === undefined &&
+    passagem.reconhecida?.por !== 'rosto' &&
+    (passagem.temFoto || (passagem.amostras?.length ?? 0) > 0)
+  )
 }

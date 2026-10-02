@@ -134,3 +134,26 @@ conhece?".
   girada: a zona some e a campainha cala; de volta, a zona reaparece e
   acompanha o pequeno desvio do motor. Referências em
   `apps/api/dados/camera/zonas/` (fora do Git).
+
+### Zonas, invasão e depuração por vídeo (2026-10-02)
+
+- **Qualquer parte do corpo** na zona conta (`encosta`: grade 5x5 da caixa +
+  a base). A regra dos pés falhava no Quintal, que olha de cima com a imagem
+  girada — a base da caixa era a cabeça.
+- **Duas zonas por câmera:** a da campainha (âmbar, `zonaDaPorta`) e a de
+  invasão (vermelha, `zonaDeInvasao`, sirene). O editor desenha por retas
+  (com prévia) ou retângulo.
+- **A âncora só aceita "girou" até 15 s depois de um PTZ.** Sem PTZ, cena
+  diferente é gente na frente: uma pessoa de perto derrubava a correlação e a
+  zona sumia bem quando ela pisava.
+- Referência da âncora lida com `cv2.imdecode`: o ultralytics troca o
+  `cv2.imread` do processo e a leitura vinha (A, L, 1).
+- **Relato de erro com vídeo? Rode a depuração antes de ler código:**
+
+      py -V:3.12 -m integrations.camera.depurar_video ERRO.mp4 --camera Quintal
+
+  Mesmo YOLO, rastreador, campainha, invasão e âncora da ponte sobre cada
+  quadro → `apps/api/dados/depuracao/<vídeo>/index.html` (← → quadro a
+  quadro, eventos clicáveis). Acha sozinho o vídeo dentro da gravação da
+  tela do painel. Para o que o Zelo **falou**, transcreva o áudio com o
+  faster-whisper do `voice/.venv` e alinhe com `dados/camera/campainha.log`.

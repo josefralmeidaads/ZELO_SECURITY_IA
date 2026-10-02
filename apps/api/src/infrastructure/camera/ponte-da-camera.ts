@@ -86,6 +86,8 @@ export interface OuvintesDaCamera {
   /** A foto do navegador analisada: a amostra, ou por que não serviu. */
   aoAnalisar?(id: string, resultado: AmostraDaPonte | string): void
   aoChegarNaPorta?(chegada: ChegadaNaPortaDaCamera): void
+  /** Alguém pisou na zona de invasão — a sirene. */
+  aoInvadir?(chegada: ChegadaNaPortaDaCamera): void
   aoSair(duracaoS: number): void
   /** O modo de seguir desligou sozinho (a pessoa sumiu). */
   aoPararDeSeguir?(motivo: string): void
@@ -207,6 +209,22 @@ export class PonteDaCamera implements ControleDaCamera {
     }
   }
 
+  /**
+   * Alguém conta com esta câmera agora — o painel, a vigilância ou um pedido
+   * por voz. Sem ninguém, ela fica parada de propósito.
+   */
+  get esperada(): boolean {
+    return this.#espectadores.size > 0
+  }
+
+  /** Socket aberto e a ponte dizendo "ao vivo" — com vídeo chegando. */
+  get noAr(): boolean {
+    return (
+      this.#socket?.readyState === WebSocket.OPEN &&
+      this.situacao?.fase === 'ao_vivo'
+    )
+  }
+
   /** A câmera saiu da lista: solta a sessão, a vigilância e os pedidos. */
   encerrar(): void {
     this.vigiar(false)
@@ -220,12 +238,13 @@ export class PonteDaCamera implements ControleDaCamera {
    * A zona da porta desenhada no painel, aplicada na hora: a ponte troca a
    * vigia sem reabrir a câmera.
    */
-  definirZona(zonaDaPorta: string): void {
+  definirZona(zona: string, qual: 'porta' | 'invasao' = 'porta'): void {
+    const campo = qual === 'invasao' ? 'zonaDeInvasao' : 'zonaDaPorta'
     if (this.#fonte !== undefined) {
-      const { zonaDaPorta: _antiga, ...resto } = this.#fonte
-      this.#fonte = zonaDaPorta === '' ? resto : { ...resto, zonaDaPorta }
+      const { [campo]: _antiga, ...resto } = this.#fonte
+      this.#fonte = zona === '' ? resto : { ...resto, [campo]: zona }
     }
-    this.#mandar({ tipo: 'zona', zona: zonaDaPorta })
+    this.#mandar({ tipo: 'zona', zona, qual })
   }
 
   /**
@@ -564,6 +583,16 @@ export class PonteDaCamera implements ControleDaCamera {
 
     if (evento.tipo === 'pessoa_na_porta') {
       this.#ouvintes?.aoChegarNaPorta?.({
+        motivo: typeof evento.motivo === 'string' ? evento.motivo : 'entrou',
+        ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
+        ...(typeof evento.nome === 'string' ? { nome: evento.nome } : {}),
+      })
+      this.#repassar(texto)
+      return
+    }
+
+    if (evento.tipo === 'pessoa_invadiu') {
+      this.#ouvintes?.aoInvadir?.({
         motivo: typeof evento.motivo === 'string' ? evento.motivo : 'entrou',
         ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
         ...(typeof evento.nome === 'string' ? { nome: evento.nome } : {}),

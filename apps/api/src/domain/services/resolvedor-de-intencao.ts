@@ -608,9 +608,12 @@ const VERBOS_DE_TROCAR_CAMERA: readonly string[] = [
 const PROBLEMA_NA_CAMERA =
   /\b(erro|errada|errado|problema|travad\w*|travou|travaram|caiu|cairam|parou|pararam|quebrad\w*|falhando|offline|fora do ar|nao (?:abre|abrem|funciona|funcionam|conecta|conectam|carrega|carregam|liga|ligam|aparece|aparecem|mostra|mostram))\b/
 
-/** O que manda consertar: "reinicie as câmeras", "corrija a câmera". */
+/**
+ * O que manda consertar: "reinicie as câmeras", "corrija a câmera", "resete
+ * as câmeras" — o verbo do pedido do aviso de câmera fora do ar (2026-10-02).
+ */
 const CONSERTO_DA_CAMERA =
-  /\b(reinici\w*|consert\w*|corrij\w*|corrig\w*|arrum\w*|repar\w*|reconect\w*|religu\w*|religa\w*)\b/
+  /\b(reinici\w*|consert\w*|corrij\w*|corrig\w*|arrum\w*|repar\w*|reconect\w*|religu\w*|religa\w*|res+et\w*)\b/
 
 /**
  * "As câmeras estão com erro", "reinicie as câmeras", "a câmera não abre" —

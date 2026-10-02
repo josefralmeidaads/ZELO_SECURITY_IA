@@ -15,13 +15,22 @@ import {
 import { FUSO_DA_CASA } from '../../domain/services/hora-por-extenso.js'
 import {
   daCamera,
+  fraseDaInvasao,
   fraseDaPorta,
+  fraseDeIdentificado,
+  fraseDeIdentificadoDepois,
+  fraseDePessoaNaCamera,
+  fraseDoNomeDepois,
+  identificad,
+  naCamera,
+  naEntrada,
 } from '../../domain/services/lugar-da-camera.js'
 import {
   reconhecer,
   rostoServe,
   serveParaAprender,
   type Assinaturas,
+  type Genero,
   type Reconhecimento,
 } from '../../domain/services/reconhecer-rosto.js'
 
@@ -79,6 +88,11 @@ export interface Revista {
 const REANUNCIAR_MS = 8_000
 /** Pela roupa, o mesmo nome só volta a ser dito depois de um minuto. */
 const REANUNCIAR_PELA_ROUPA_MS = 60_000
+/**
+ * Até quando o nome que chega depois da campainha ainda corrige o "alguém"
+ * dela. No ERROS.mp4 (2026-10-02) o rosto veio 4 a 8 s depois do toque.
+ */
+const CORRIGIR_CAMPAINHA_MS = 60_000
 
 /**
  * Alguém passou pela câmera da Entrada.
@@ -108,6 +122,13 @@ export class AvisarPassagemNaCamera {
   #confianca = 0
   #quantidade = 1
   #trilhaDaFoto: number | undefined
+  #passagemId: string | undefined
+  /** A campainha tocou dizendo "alguém" — quando. O nome que vier depois corrige. */
+  #campainhaSemNome: number | undefined
+  /** O push com o nome desta passagem já saiu. */
+  #nomeAvisado = false
+  /** O Zelo já disse "pessoa identificada" sem nome nesta passagem. */
+  #falouSemNome = false
   /** Último anúncio de cada nome: quando, e se foi pelo rosto ou pela roupa. */
   readonly #anunciados = new Map<
     string,
@@ -127,6 +148,8 @@ export class AvisarPassagemNaCamera {
       readonly camera?: () => string
       /** Onde a campainha toca. Ausente: em todos. */
       readonly canais?: () => CanaisLigados
+      /** Onde a sirene da invasão toca. Ausente: nos mesmos da campainha. */
+      readonly canaisDaInvasao?: () => CanaisLigados
       /** As fotos guardadas da passagem, para o aviso da porta. */
       readonly fotosDa?: (passagemId: string) => FotosDaPassagem | undefined
       readonly relogio: Relogio
@@ -150,7 +173,7 @@ export class AvisarPassagemNaCamera {
        */
       readonly aoTocarCampainha?: (registro: {
         readonly quem: string
-        readonly motivo: 'entrou' | 'parada'
+        readonly motivo: 'entrou' | 'parada' | 'invasao'
         readonly camera: string
         readonly canais: Readonly<Record<string, string>>
       }) => void
@@ -164,6 +187,10 @@ export class AvisarPassagemNaCamera {
     this.#confianca = deteccao.confianca
     this.#quantidade = deteccao.quantidade
     this.#trilhaDaFoto = undefined
+    this.#passagemId = deteccao.passagemId
+    this.#campainhaSemNome = undefined
+    this.#nomeAvisado = false
+    this.#falouSemNome = false
 
     const quem =
       deteccao.quantidade > 1
@@ -196,14 +223,23 @@ export class AvisarPassagemNaCamera {
 
     // As frases são as do Jose, ditadas em 2026-09-30. Pela roupa, o ", pela
     // roupa" no fim é o que separa certeza de sugestão: o rosto afirma, a
-    // aparência só aponta.
-    this.deps.voz.dizer(
-      reconhecida === undefined
-        ? 'Senhor, pessoa identificada passando na câmera.'
-        : reconhecida.por === 'rosto'
-          ? `Senhor, pessoa ${reconhecida.nome} identificado na câmera.`
-          : `Senhor, pessoa ${reconhecida.nome} identificado na câmera, pela roupa.`,
-    )
+    // aparência só aponta. A campainha que já tocou com "alguém" é corrigida
+    // em vez disso ("era José na porta do quintal").
+    const corrigiu =
+      reconhecida !== undefined && this.#corrigirCampainha(reconhecida)
+    if (!corrigiu) {
+      // A primeira frase da passagem vai também à Alexa (pedido do Jose em
+      // 2026-10-02: "a Alexa deve dizer pessoa identificada junto com o
+      // Zelo"). As seguintes ficam no Zelo e no push.
+      const frase =
+        reconhecida === undefined
+          ? fraseDePessoaNaCamera(this.#camera())
+          : this.#fraseDeIdentificado(reconhecida)
+      this.deps.voz.dizer(frase)
+      this.#anunciarNaAlexa(frase)
+      if (reconhecida === undefined) this.#falouSemNome = true
+    }
+    if (reconhecida !== undefined) this.#nomeAvisado = true
 
     const quem =
       reconhecida === undefined
@@ -237,8 +273,9 @@ export class AvisarPassagemNaCamera {
     }
     // Conhecida ganha um segundo push, agora com o nome — o primeiro só dizia
     // "pessoa". Desconhecida não: o push já saiu, e a conversa é no WhatsApp.
+    // Nem quando a correção da campainha já levou o nome ao celular.
     await this.#enviar(
-      reconhecida === undefined
+      reconhecida === undefined || corrigiu
         ? this.deps.comFoto
         : [...this.deps.imediatos, ...this.deps.comFoto],
       aviso,
@@ -292,16 +329,13 @@ export class AvisarPassagemNaCamera {
       this.#quem = reconhecida
       this.#trilhaDaFoto = revista.trilha
     }
+    // O nome dito pela roupa segundos antes não é dito de novo pelo rosto:
+    // no ERROS.mp4 o Zelo falou "José, pela roupa" e, 4 s depois, "José" —
+    // duas frases para a mesma pessoa (2026-10-02).
     const anterior = this.#anunciados.get(reconhecida.nome)
-    if (
-      anterior === undefined ||
-      anterior.por === 'aparencia' ||
-      agora - anterior.em >= REANUNCIAR_MS
-    ) {
+    if (anterior === undefined || agora - anterior.em >= REANUNCIAR_MS) {
       this.#anunciados.set(reconhecida.nome, { em: agora, por: 'rosto' })
-      this.deps.voz.dizer(
-        `Senhor, pessoa ${reconhecida.nome} identificado na câmera.`,
-      )
+      this.#anunciarNome(reconhecida)
     }
     return reconhecida
   }
@@ -333,9 +367,7 @@ export class AvisarPassagemNaCamera {
       agora - anterior.em >= REANUNCIAR_PELA_ROUPA_MS
     ) {
       this.#anunciados.set(reconhecida.nome, { em: agora, por: 'aparencia' })
-      this.deps.voz.dizer(
-        `Senhor, pessoa ${reconhecida.nome} identificado na câmera, pela roupa.`,
-      )
+      this.#anunciarNome(reconhecida)
     }
     return reconhecida
   }
@@ -379,14 +411,15 @@ export class AvisarPassagemNaCamera {
     const quem = this.#quem?.nome
     this.deps.voz.dizer(
       quem === undefined
-        ? `Senhor, a pessoa identificada anteriormente permaneceu por ${duracaoFalada(duracaoS)} na câmera.`
-        : `Senhor, pessoa ${quem} permaneceu por ${duracaoFalada(duracaoS)} na câmera.`,
+        ? `Senhor, a pessoa identificada anteriormente permaneceu por ${duracaoFalada(duracaoS)} na câmera ${this.#daCamera()}.`
+        : `Senhor, pessoa ${quem} permaneceu por ${duracaoFalada(duracaoS)} na câmera ${this.#daCamera()}.`,
     )
 
     const chegada =
       this.#chegouAs === undefined ? '' : ` Chegou às ${this.#chegouAs}.`
     this.#chegouAs = undefined
     this.#quem = undefined
+    this.#campainhaSemNome = undefined
     await this.#enviar([...this.deps.imediatos, ...this.deps.comFoto], {
       tipo: 'saida',
       titulo:
@@ -413,8 +446,8 @@ export class AvisarPassagemNaCamera {
     const camera = this.deps.camera?.() ?? 'Entrada'
     const motivo = porta.motivo ?? 'parada'
     const pelaRoupa = quem?.por === 'aparencia' ? ', pela roupa' : ''
-    const frase = `Senhor, ${fraseDaPorta(nome ?? 'alguém', camera, motivo)}${pelaRoupa}.`
-    const ondeEsta = fraseDaPorta(nome ?? 'Alguém', camera, motivo)
+    const frase = `Senhor, ${fraseDaPorta(nome ?? 'pessoa identificada', camera)}${pelaRoupa}.`
+    const ondeEsta = fraseDaPorta(nome ?? 'Pessoa identificada', camera)
 
     const fotos =
       porta.passagemId === undefined
@@ -422,7 +455,7 @@ export class AvisarPassagemNaCamera {
         : this.deps.fotosDa?.(porta.passagemId)
     const aviso: AvisoDaCamera = {
       tipo: 'porta',
-      titulo: `🔔 ${nome ?? 'Alguém'} na porta ${daCamera(camera)}`,
+      titulo: `🔔 ${ondeEsta}`,
       texto:
         nome === undefined
           ? `${ondeEsta} às ${hora}. Toque para ver a foto e dizer se conhece.`
@@ -433,13 +466,11 @@ export class AvisarPassagemNaCamera {
       ...(fotos === undefined ? {} : { fotos }),
     }
 
-    // Canal que não está na lista (um adaptador novo) toca: desligar é ato do
-    // dono, e ele só desliga o que vê no painel.
-    const canais = new Map<string, boolean>(
-      Object.entries(this.deps.canais?.() ?? {}),
-    )
-    const ligado = (nomeDoCanal: string): boolean =>
-      canais.get(nomeDoCanal) ?? true
+    // Sem nome agora: o rosto que vier depois corrige o "alguém".
+    this.#campainhaSemNome =
+      nome === undefined ? this.deps.relogio.agora().getTime() : undefined
+    if (nome !== undefined) this.#nomeAvisado = true
+    const ligado = this.#ligado()
     const [tocadas, enviados] = await Promise.all([
       this.#tocar(frase, ligado),
       this.#enviar(
@@ -499,8 +530,197 @@ export class AvisarPassagemNaCamera {
       : { nome: porta.nome, por: 'rosto' }
   }
 
+  /**
+   * Pisou na zona de invasão: a sirene no PC, nos navegadores e na Alexa, e
+   * push e WhatsApp com a foto. Pedido do Jose em 2026-10-02 — "invasão com
+   * pessoa identificada, ou invasão com o nome da pessoa".
+   */
+  async invadiu(porta: ChegadaNaPorta): Promise<void> {
+    const quem = this.#quemChegou(porta)
+    const hora = horaCurta(this.deps.relogio.agora())
+    const camera = this.deps.camera?.() ?? 'Entrada'
+    const frase = fraseDaInvasao(quem?.nome, camera, quem?.por === 'aparencia')
+    const fotos =
+      porta.passagemId === undefined
+        ? undefined
+        : this.deps.fotosDa?.(porta.passagemId)
+    const aviso: AvisoDaCamera = {
+      tipo: 'invasao',
+      titulo: `🚨 Invasão ${naCamera(camera)}`,
+      texto: `${quem?.nome ?? 'Pessoa não identificada'} às ${hora}.`,
+      ...(porta.passagemId === undefined
+        ? {}
+        : { passagemId: porta.passagemId }),
+      ...(fotos === undefined ? {} : { fotos }),
+    }
+    const ligado = this.#ligado(this.deps.canaisDaInvasao ?? this.deps.canais)
+    const sirenes = (this.deps.campainhas ?? []).filter((campainha) =>
+      ligado(campainha.nome),
+    )
+    const [tocadas, enviados] = await Promise.all([
+      Promise.allSettled(
+        sirenes.map((campainha) =>
+          campainha.sirene === undefined
+            ? campainha.tocar(frase)
+            : campainha.sirene(frase),
+        ),
+      ).then((resultados) =>
+        relatar(
+          sirenes.map((campainha) => campainha.nome),
+          resultados,
+          this.deps.aoFalhar,
+        ),
+      ),
+      this.#enviar(
+        [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
+          ligado(canal.nome),
+        ),
+        aviso,
+      ),
+    ])
+    this.deps.aoTocarCampainha?.({
+      quem: quem?.nome ?? 'alguém',
+      motivo: 'invasao',
+      camera,
+      canais: { ...tocadas, ...enviados },
+    })
+    // Como na campainha: sem nome, o "você conhece?" volta ao WhatsApp.
+    if (
+      quem === undefined &&
+      porta.passagemId !== undefined &&
+      ligado('whatsapp') &&
+      this.deps.perguntar !== undefined
+    ) {
+      try {
+        await this.deps.perguntar(porta.passagemId, hora)
+      } catch (erro) {
+        this.deps.aoFalhar?.('pergunta', erro)
+      }
+    }
+  }
+
+  /**
+   * Um nome novo nesta passagem: corrige a campainha que disse "alguém" ou,
+   * sem campainha, diz quem é — e manda o push com o nome, se ainda não
+   * saiu. Antes o nome reconhecido depois da foto só saía pela voz: o push e a
+   * Alexa ficavam no "pessoa identificada" (2026-10-02).
+   */
+  #anunciarNome(reconhecida: Pick<Reconhecimento, 'nome' | 'por'>): void {
+    if (this.#corrigirCampainha(reconhecida)) return
+    const genero = this.#generoDe(reconhecida.nome)
+    this.deps.voz.dizer(
+      this.#falouSemNome
+        ? fraseDeIdentificadoDepois(reconhecida.nome, this.#camera(), {
+            ...(genero === undefined ? {} : { genero }),
+            pelaRoupa: reconhecida.por === 'aparencia',
+          })
+        : this.#fraseDeIdentificado(reconhecida),
+    )
+    if (this.#nomeAvisado) return
+    this.#nomeAvisado = true
+    const hora = horaCurta(this.deps.relogio.agora())
+    const ligado = this.#ligado()
+    void this.#enviar(
+      this.deps.imediatos.filter((canal) => ligado(canal.nome)),
+      {
+        tipo: 'chegada',
+        titulo: `${reconhecida.nome} na câmera ${this.#daCamera()}`,
+        texto:
+          reconhecida.por === 'rosto'
+            ? `${reconhecida.nome} ${identificad(this.#generoDe(reconhecida.nome))} pelo rosto às ${hora}.`
+            : `Parece ser ${reconhecida.nome}, pela roupa, às ${hora}.`,
+        ...(this.#passagemId === undefined
+          ? {}
+          : { passagemId: this.#passagemId }),
+      },
+    )
+  }
+
+  /** A campainha tocou com "alguém" há pouco: diz quem era, em todo lugar. */
+  #corrigirCampainha(
+    reconhecida: Pick<Reconhecimento, 'nome' | 'por'>,
+  ): boolean {
+    const tocou = this.#campainhaSemNome
+    const agora = this.deps.relogio.agora().getTime()
+    if (tocou === undefined || agora - tocou > CORRIGIR_CAMPAINHA_MS) {
+      return false
+    }
+    this.#campainhaSemNome = undefined
+    this.#nomeAvisado = true
+    const camera = this.deps.camera?.() ?? 'Entrada'
+    const frase = fraseDoNomeDepois(
+      reconhecida.nome,
+      camera,
+      reconhecida.por === 'aparencia',
+    )
+    this.deps.voz.dizer(frase)
+    const ligado = this.#ligado()
+    for (const campainha of this.deps.campainhas ?? []) {
+      if (campainha.anunciar === undefined || !ligado(campainha.nome)) continue
+      campainha.anunciar(frase).catch((erro: unknown) => {
+        this.deps.aoFalhar?.(campainha.nome, erro)
+      })
+    }
+    void this.#enviar(
+      this.deps.imediatos.filter((canal) => ligado(canal.nome)),
+      {
+        tipo: 'porta',
+        titulo: `🔔 Era ${reconhecida.nome} ${naEntrada(camera)}`,
+        texto: frase.replace(/^Senhor, /, ''),
+        ...(this.#passagemId === undefined
+          ? {}
+          : { passagemId: this.#passagemId }),
+      },
+    )
+    return true
+  }
+
+  /**
+   * Canal que não está na lista (um adaptador novo) toca: desligar é ato do
+   * dono, e ele só desliga o que vê no painel.
+   */
+  #ligado(
+    lerCanais: (() => CanaisLigados) | undefined = this.deps.canais,
+  ): (nomeDoCanal: string) => boolean {
+    const canais = new Map<string, boolean>(Object.entries(lerCanais?.() ?? {}))
+    return (nomeDoCanal) => canais.get(nomeDoCanal) ?? true
+  }
+
+  #camera(): string {
+    return this.deps.camera?.() ?? 'Entrada'
+  }
+
   #daCamera(): string {
-    return daCamera(this.deps.camera?.() ?? 'Entrada')
+    return daCamera(this.#camera())
+  }
+
+  /** O gênero que o dono deu à pessoa na tela Biometria, se deu. */
+  #generoDe(nome: string): Genero | undefined {
+    return this.deps.rostos
+      .listar()
+      .find((pessoa) => pessoa.nome.toLowerCase() === nome.toLowerCase())
+      ?.genero
+  }
+
+  #fraseDeIdentificado(
+    reconhecida: Pick<Reconhecimento, 'nome' | 'por'>,
+  ): string {
+    const genero = this.#generoDe(reconhecida.nome)
+    return fraseDeIdentificado(reconhecida.nome, this.#camera(), {
+      ...(genero === undefined ? {} : { genero }),
+      pelaRoupa: reconhecida.por === 'aparencia',
+    })
+  }
+
+  /** Só a frase na Alexa, sem som — as que não são campainha nem sirene. */
+  #anunciarNaAlexa(frase: string): void {
+    const ligado = this.#ligado()
+    for (const campainha of this.deps.campainhas ?? []) {
+      if (campainha.anunciar === undefined || !ligado(campainha.nome)) continue
+      campainha.anunciar(frase).catch((erro: unknown) => {
+        this.deps.aoFalhar?.(campainha.nome, erro)
+      })
+    }
   }
 
   async #tocar(
@@ -532,32 +752,50 @@ export class AvisarPassagemNaCamera {
       return 'Certo, senhor. Continuo tratando como pessoa desconhecida.'
     }
 
-    const assinaturas = this.deps.passagens.assinaturasDe(passagemId)
-    // Rosto pequeno, de lado ou borrado não entra na biometria nem com o nome
-    // do dono: seria uma amostra que bate com qualquer um. A roupa entra.
-    const rosto =
-      assinaturas !== undefined && rostoServe(assinaturas)
-        ? assinaturas.rosto
-        : undefined
-    const aparencia = assinaturas?.aparencia
-    if (rosto === undefined && aparencia === undefined) {
-      return `Anotei ${nome} nesta passagem, senhor, mas a foto não serve para reconhecer da próxima vez.`
-    }
-    this.deps.rostos.lembrar(
-      nome,
+    // Tudo o que a passagem viu da pessoa fotografada — a foto e cada rosto e
+    // roupa revistos —, e não só a foto: nada sobrescreve nada, cada amostra
+    // soma (pedido do Jose em 2026-10-02). A biometria descarta as repetidas.
+    const amostras = this.deps.passagens.amostrasDe?.(passagemId) ?? [
       {
-        rosto,
-        aparencia,
-        qualidade: assinaturas?.qualidade,
-        origem: 'passagem',
+        assinaturas: this.deps.passagens.assinaturasDe(passagemId) ?? {},
         ...this.deps.passagens.miniaturasDe(passagemId),
       },
-      this.deps.relogio.agora().getTime(),
-    )
-    if (rosto !== undefined) {
-      return `Anotado, senhor: ${nome}. Quando passar de frente pela câmera, eu digo o nome.`
+    ]
+    const em = this.deps.relogio.agora().getTime()
+    let rostos = 0
+    let roupas = 0
+    for (const amostra of amostras) {
+      const { qualidade, aparencia } = amostra.assinaturas
+      // Rosto pequeno, de lado ou borrado não entra na biometria nem com o
+      // nome do dono: seria uma amostra que bate com qualquer um. A roupa
+      // entra — é a roupa do dia, que reconhece de costas.
+      const rosto = rostoServe(amostra.assinaturas)
+        ? amostra.assinaturas.rosto
+        : undefined
+      if (rosto === undefined && aparencia === undefined) continue
+      this.deps.rostos.lembrar(
+        nome,
+        {
+          rosto,
+          aparencia,
+          qualidade,
+          origem: 'passagem',
+          ...(rosto === undefined ? {} : { miniatura: amostra.miniatura }),
+          corpo: amostra.corpo,
+        },
+        em,
+      )
+      if (rosto !== undefined) rostos += 1
+      if (aparencia !== undefined) roupas += 1
     }
-    return `Anotado, senhor: ${nome}. Nesta foto o rosto não serve — de costas, de lado ou pequeno demais —, então reconheço pela roupa até o fim do dia. Para reconhecer pelo rosto, cadastre ${nome} na tela Biometria.`
+    if (rostos === 0 && roupas === 0) {
+      return `Anotei ${nome} nesta passagem, senhor, mas a foto não serve para reconhecer da próxima vez.`
+    }
+    const somou = `${String(rostos)} ${rostos === 1 ? 'rosto' : 'rostos'} e ${String(roupas)} ${roupas === 1 ? 'roupa' : 'roupas'} desta passagem`
+    if (rostos > 0) {
+      return `Anotado, senhor: ${nome}. Guardei ${somou}. Quando passar de frente pela câmera, eu digo o nome.`
+    }
+    return `Anotado, senhor: ${nome}. Guardei ${somou}, mas o rosto não serve — de costas, de lado ou pequeno demais —, então reconheço pela roupa até o fim do dia. Para reconhecer pelo rosto, cadastre ${nome} na tela Biometria.`
   }
 
   async #enviar(

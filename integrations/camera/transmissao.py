@@ -32,6 +32,7 @@ import os
 import queue
 import threading
 import time
+import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -159,6 +160,18 @@ MAXIMO_DE_PASSOS = 40
 
 # A DLL leva ~6s e o RTSP ~3s para abrir (medidos). Passou disto, travou.
 PRAZO_PARA_ABRIR_S = 45.0
+
+# Ao vivo e sem quadro novo por isto: a câmera parou, mesmo que nada tenha
+# reclamado. O vigia derruba a sessão e a API abre outra (`_vigiar_fluxo`).
+SEM_VIDEO_S = 20.0
+
+# Depois de um passo de PTZ, quanto tempo a âncora ainda pode concluir que a
+# câmera saiu do lugar. Fora desta janela, cena diferente é gente na frente.
+JANELA_DO_GIRO_S = 15.0
+
+# Entre dois avisos de invasão: a sirene é longa, e repetir a cada passo
+# da mesma pessoa vira barulho, não aviso.
+INTERVALO_DA_INVASAO_S = 15.0
 
 # "Abaixada 100%" (o Quintal): mais passos do que o curso inteiro da
 # inclinação, para chegar ao fim saindo de qualquer posição.
@@ -291,6 +304,7 @@ class Transmissao:
         zona: str = "",
         abaixar: bool = False,
         chave: str = "padrao",
+        zona_de_invasao: str = "",
     ) -> None:
         self._obter_credencial = obter_credencial
         self._device_id = device_id
@@ -331,12 +345,20 @@ class Transmissao:
         self._seguidor = Seguidor()
         zona_da_camera = ler_zona(zona) if zona else ZONA_DA_PORTA
         self._porta = VigiaDaPorta(zona_da_camera) if zona_da_camera else None
+        # A zona de invasão (2026-10-02): mesma regra de "pisou", outro aviso —
+        # sirene em vez de campainha, e um intervalo maior entre dois.
+        zona_invadida = ler_zona(zona_de_invasao) if zona_de_invasao else None
+        self._invasao = (
+            VigiaDaPorta(zona_invadida, intervalo_s=INTERVALO_DA_INVASAO_S)
+            if zona_invadida
+            else None
+        )
         self._abaixar = abaixar
         # A zona presa ao chão: some quando a câmera gira, volta com ela.
         self._ancora = AncoraDaZona(PASTA_DE_ZONAS / f"{_seguro(chave)}.png")
         self._fixar_em: float | None = None
         self._ultima_ancora = 0.0
-        if self._porta is not None and self._ancora.referencia is None:
+        if (self._porta or self._invasao) is not None and self._ancora.referencia is None:
             # Sem referência ainda: tira quando a câmera assentar — depois de
             # abaixar até o fim, se for o caso.
             espera = ASSENTAR_S + (PASSOS_PARA_ABAIXAR * INTERVALO_DO_GIRO_S if abaixar else 0)
@@ -365,6 +387,10 @@ class Transmissao:
     def ativa(self) -> bool:
         return self._rodando and self.fase != "erro"
 
+    @property
+    def fonte_yoosee(self) -> bool:
+        return not self._rtsp_url
+
     def parar(self) -> None:
         self._rodando = False
         for thread in self._threads:
@@ -386,7 +412,19 @@ class Transmissao:
         _soltar_gpu()
 
     def _nova_thread(self, alvo: Callable[[], None], nome: str) -> None:
-        thread = threading.Thread(target=alvo, name=nome, daemon=True)
+        def protegida() -> None:
+            # Uma thread que morre calada deixa a câmera "ao vivo" sem vídeo
+            # (2026-10-02: o `numpy.bool` no estado matou o decode e o YOLO, e
+            # o Quintal ficou congelado até o reiniciar). Morreu: é erro, e a
+            # API reconecta sozinha.
+            try:
+                alvo()
+            except Exception as erro:  # noqa: BLE001 — vira estado, e o traceback fica no log
+                traceback.print_exc()
+                if self._rodando:
+                    self._falhar(f"{nome} parou: {type(erro).__name__}: {erro}")
+
+        thread = threading.Thread(target=protegida, name=nome, daemon=True)
         self._threads.append(thread)
         thread.start()
 
@@ -465,6 +503,29 @@ class Transmissao:
         self._nova_thread(self._ler, "camera-leitura")
         self._nova_thread(self._decodificar, "camera-decode")
         self._nova_thread(self._detectar, "camera-yolo")
+        self._nova_thread(self._vigiar_fluxo, "camera-vigia")
+
+    def _vigiar_fluxo(self) -> None:
+        """Ao vivo sem quadro novo há `SEM_VIDEO_S`: a sessão caiu.
+
+        Não depende de nenhuma das threads do vídeo — é justamente a que morre
+        ou trava que não consegue avisar. Também confere se elas estão vivas.
+        """
+        principais = {"camera-leitura", "camera-decode", "camera-yolo"}
+        while self._rodando:
+            time.sleep(2.0)
+            if not self._rodando or self.fase != "ao_vivo":
+                continue
+            mortas = [
+                t.name for t in self._threads if t.name in principais and not t.is_alive()
+            ]
+            if mortas:
+                self._falhar(f"{', '.join(mortas)} parou sem avisar")
+                return
+            ultimo = self._quadros[-1] if self._quadros else self._inicio
+            if time.monotonic() - ultimo > SEM_VIDEO_S:
+                self._falhar(f"a câmera parou de mandar vídeo há {SEM_VIDEO_S:.0f}s")
+                return
 
     # --- espectadores -------------------------------------------------------
 
@@ -535,22 +596,33 @@ class Transmissao:
             print("[camera] parou de seguir")
         self._publicar_estado()
 
-    def definir_zona(self, texto: str) -> None:
-        """A zona desenhada no painel, na hora. Vazia volta à do `.env`.
+    def definir_zona(self, texto: str, qual: str = "porta") -> None:
+        """A zona desenhada no painel, na hora. Vazia: a da porta volta à do
+        `.env`; a de invasão deixa de existir.
 
-        Desenhada agora, sobre o vídeo de agora: esta é a posição dela. A
-        referência sai do próximo quadro.
+        Desenhada agora, sobre o vídeo de agora: esta é a posição dela — das
+        duas, que dividem a mesma câmera. A referência sai do próximo quadro.
         """
-        zona = ler_zona(texto) if texto else ZONA_DA_PORTA
-        self._porta = VigiaDaPorta(zona) if zona else None
+        if qual == "invasao":
+            zona = ler_zona(texto) if texto else None
+            self._invasao = (
+                VigiaDaPorta(zona, intervalo_s=INTERVALO_DA_INVASAO_S)
+                if zona
+                else None
+            )
+        else:
+            zona = ler_zona(texto) if texto else ZONA_DA_PORTA
+            self._porta = VigiaDaPorta(zona) if zona else None
         self._ancora.esquecer()
-        self._fixar_em = time.monotonic() if zona else None
-        print(f"[camera] zona da porta: {len(zona) if zona else 0} pontos")
+        alguma = (self._porta or self._invasao) is not None
+        self._fixar_em = time.monotonic() if alguma else None
+        print(f"[camera] zona {'de invasão' if qual == 'invasao' else 'da porta'}: "
+              f"{len(zona) if zona else 0} pontos")
         self._publicar_estado()
 
     def _conferir_posicao(self, bgr, agora: float) -> None:  # noqa: ANN001
         """A câmera está onde a zona foi desenhada? Meio em meio segundo."""
-        if self._porta is None:
+        if self._porta is None and self._invasao is None:
             return
         if self._fixar_em is not None:
             if agora >= self._fixar_em and self._ancora.fixar(bgr):
@@ -562,7 +634,12 @@ class Transmissao:
             return
         self._ultima_ancora = agora
         antes = self._ancora.alinhada
-        self._ancora.observar(bgr)
+        # A câmera só sai do lugar quando alguém manda o PTZ. Sem PTZ recente,
+        # uma cena diferente é gente na frente, não câmera girada: no
+        # ERRO_2.mp4 o Jose de perto cobria 25% da imagem, a correlação caía de
+        # 0,84 para 0,2 e a zona sumia bem quando ele pisava nela (2026-10-02).
+        girou_agora = agora - self._ultimo_ptz <= JANELA_DO_GIRO_S
+        self._ancora.observar(bgr, pode_desalinhar=girou_agora)
         if self._ancora.alinhada != antes:
             print(
                 "[camera] zona "
@@ -791,6 +868,10 @@ class Transmissao:
             # O painel desenha a zona por cima do vídeo: é como o dono confere
             # se ela ainda cai na grade.
             "zonaDaPorta": [list(p) for p in self._porta.zona] if self._porta else None,
+            # Desenhada em vermelho: quem pisa nela dispara a sirene.
+            "zonaDeInvasao": (
+                [list(p) for p in self._invasao.zona] if self._invasao else None
+            ),
             # A câmera está na posição em que a zona foi desenhada? `None`
             # enquanto não há referência. O deslocamento é quanto a cena andou
             # — o painel desenha a zona acompanhando.
@@ -801,7 +882,11 @@ class Transmissao:
         }
 
     def _publicar_estado(self) -> None:
-        self._transmitir(protocolo.evento(self.estado()))
+        # Nunca derruba quem chamou: publicar o estado é dizer, não fazer.
+        try:
+            self._transmitir(protocolo.evento(self.estado()))
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
 
     def _transmitir(
         self, mensagem: bytes | str, *, video: bool = False, chave: bool = False
@@ -985,6 +1070,7 @@ class Transmissao:
             print(f"[camera] reconhecimento de rosto indisponível ({erro})")
             self._rostos = None
 
+        falhas = 0
         try:
             while self._rodando:
                 try:
@@ -999,53 +1085,63 @@ class Transmissao:
                     continue
 
                 agora = time.monotonic()
-                if self._identidades:
-                    self._lembrar_onde_sumiu(agora)
-                    antes = self._identidades
-                    self._identidades = herdar_identidade(
-                        antes, self._pessoas, self._nomeada_vista, agora
-                    )
-                    if self._identidades is not antes and antes.keys() & self._com_rosto:
-                        # O nome pelo rosto passou de trilha: a certeza vai junto.
-                        self._com_rosto = self._com_rosto | self._identidades.keys()
-                self._seguir(self._pessoas, agora)
-                self._conferir_posicao(bgr, agora)
-                if self._coleta is not None:
-                    # O dono parado na porta para o cadastro: a campainha cala.
-                    self._coletar(bgr, self._pessoas, agora)
-                else:
-                    self._vigiar_porta(self._pessoas, agora)
-                mudanca = self._vigia.observar(bool(self._pessoas), agora)
-                if isinstance(mudanca, Chegada):
-                    # A detecção sai na hora — é o push imediato. A foto espera.
-                    self._avisar_chegada(self._pessoas)
-                    self._espera.comecar(agora)
-                    self._candidato = None
-
-                if self._espera.pendente:
-                    self._talvez_fotografar(bgr, self._pessoas, agora)
-                else:
-                    self._rever_rostos(bgr, self._pessoas, agora)
-
-                if isinstance(mudanca, Saida):
-                    # Saiu antes de entrar por inteiro: a foto é a melhor que houve.
-                    if self._espera.pendente:
-                        self._fotografar_melhor()
-                    # A próxima passagem começa sem nome: pode ser outra pessoa.
-                    self._identidades = {}
-                    self._nomeada_vista = None
-                    self._com_rosto = set()
-                    self._revistas = {}
-                    self._roupas_revistas = {}
-                    print(f"[camera] a pessoa saiu depois de {mudanca.duracao_s:.0f}s")
-                    self._transmitir(
-                        protocolo.evento(
-                            {"tipo": "pessoa_saiu", "duracaoS": round(mudanca.duracao_s, 1)}
-                        )
-                    )
+                try:
+                    self._depois_da_deteccao(bgr, agora)
+                except Exception:  # noqa: BLE001 — um defeito aqui não pode calar o YOLO
+                    falhas += 1
+                    if falhas <= 3 or falhas % 100 == 0:
+                        print(f"[camera] o pós-detecção falhou ({falhas}x):")
+                        traceback.print_exc()
         finally:
             self._pessoas = []
             del modelo
+
+    def _depois_da_deteccao(self, bgr, agora: float) -> None:  # noqa: ANN001
+        """Nomes, seguir, zona, campainha, fotos e saída — a cada quadro detectado."""
+        if self._identidades:
+            self._lembrar_onde_sumiu(agora)
+            antes = self._identidades
+            self._identidades = herdar_identidade(
+                antes, self._pessoas, self._nomeada_vista, agora
+            )
+            if self._identidades is not antes and antes.keys() & self._com_rosto:
+                # O nome pelo rosto passou de trilha: a certeza vai junto.
+                self._com_rosto = self._com_rosto | self._identidades.keys()
+        self._seguir(self._pessoas, agora)
+        self._conferir_posicao(bgr, agora)
+        if self._coleta is not None:
+            # O dono parado na porta para o cadastro: a campainha cala.
+            self._coletar(bgr, self._pessoas, agora)
+        else:
+            self._vigiar_porta(self._pessoas, agora)
+        mudanca = self._vigia.observar(bool(self._pessoas), agora)
+        if isinstance(mudanca, Chegada):
+            # A detecção sai na hora — é o push imediato. A foto espera.
+            self._avisar_chegada(self._pessoas)
+            self._espera.comecar(agora)
+            self._candidato = None
+
+        if self._espera.pendente:
+            self._talvez_fotografar(bgr, self._pessoas, agora)
+        else:
+            self._rever_rostos(bgr, self._pessoas, agora)
+
+        if isinstance(mudanca, Saida):
+            # Saiu antes de entrar por inteiro: a foto é a melhor que houve.
+            if self._espera.pendente:
+                self._fotografar_melhor()
+            # A próxima passagem começa sem nome: pode ser outra pessoa.
+            self._identidades = {}
+            self._nomeada_vista = None
+            self._com_rosto = set()
+            self._revistas = {}
+            self._roupas_revistas = {}
+            print(f"[camera] a pessoa saiu depois de {mudanca.duracao_s:.0f}s")
+            self._transmitir(
+                protocolo.evento(
+                    {"tipo": "pessoa_saiu", "duracaoS": round(mudanca.duracao_s, 1)}
+                )
+            )
 
     def _seguir(self, pessoas: list[Pessoa], agora: float) -> None:
         decisao = self._seguidor.decidir(pessoas, agora)
@@ -1066,7 +1162,7 @@ class Transmissao:
         Calada enquanto segue alguém — com a câmera girada, a zona desenhada no
         enquadramento de sempre cai em outro chão.
         """
-        if self._porta is None or self._seguidor.ligado:
+        if (self._porta is None and self._invasao is None) or self._seguidor.ligado:
             return
         # Câmera girada: a zona cairia em outro chão. Calada até voltar.
         if self._ancora.referencia is not None and not self._ancora.alinhada:
@@ -1076,25 +1172,31 @@ class Transmissao:
         dx, dy = self._ancora.dx, self._ancora.dy
         if dx or dy:
             pessoas = [replace(p, x=p.x - dx, y=p.y - dy) for p in pessoas]
-        na_porta = self._porta.observar(pessoas, agora)
-        if na_porta is None:
-            return
-        identidade = self._identidades.get(na_porta.trilha)
-        print(
-            f"[camera] campainha: {identidade[0] if identidade else 'alguém'}"
-            f" na porta ({na_porta.motivo})"
-        )
-        self._transmitir(
-            protocolo.evento(
-                {
-                    "tipo": "pessoa_na_porta",
-                    "trilha": na_porta.trilha,
-                    "motivo": na_porta.motivo,
-                    # Quem o overlay já chama pelo nome nesta trilha, se alguém.
-                    "nome": identidade[0] if identidade else None,
-                }
+        for vigia, tipo, onde in (
+            (self._porta, "pessoa_na_porta", "na porta"),
+            (self._invasao, "pessoa_invadiu", "na zona de invasão"),
+        ):
+            if vigia is None:
+                continue
+            pisou = vigia.observar(pessoas, agora)
+            if pisou is None:
+                continue
+            identidade = self._identidades.get(pisou.trilha)
+            print(
+                f"[camera] {'invasão' if tipo == 'pessoa_invadiu' else 'campainha'}: "
+                f"{identidade[0] if identidade else 'alguém'} {onde} ({pisou.motivo})"
             )
-        )
+            self._transmitir(
+                protocolo.evento(
+                    {
+                        "tipo": tipo,
+                        "trilha": pisou.trilha,
+                        "motivo": pisou.motivo,
+                        # Quem o overlay já chama pelo nome nesta trilha, se alguém.
+                        "nome": identidade[0] if identidade else None,
+                    }
+                )
+            )
 
     def _avisar_chegada(self, pessoas: list[Pessoa]) -> None:
         """A detecção, na hora: é ela que vira o push imediato."""

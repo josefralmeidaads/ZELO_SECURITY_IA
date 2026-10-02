@@ -4,6 +4,10 @@ import {
   resumoDoReparo,
   type SituacaoDaCamera,
 } from '../../domain/services/lugar-da-camera.js'
+import {
+  VigiaDasCameras,
+  type MudancaDasCameras,
+} from '../../domain/services/vigia-das-cameras.js'
 import type { ControleDaCamera } from '../../domain/ports/controle-da-camera.js'
 import type { DirecaoDaCamera } from '../../domain/value-objects/intencao.js'
 import type { FonteDaCamera } from './cameras-salvas.js'
@@ -24,6 +28,9 @@ import { PonteDaCamera } from './ponte-da-camera.js'
 /** Quanto o reparo espera as câmeras voltarem antes de dizer como ficaram. */
 const ESPERA_DO_REPARO_MS = 15_000
 
+/** De quanto em quanto tempo o vigia confere a conexão de cada câmera. */
+const OLHADA_DA_CONEXAO_MS = 10_000
+
 export class CamerasAoVivo
   implements ControleDaCamera, CatalogoDeCameras, ReparoDeCameras
 {
@@ -36,6 +43,8 @@ export class CamerasAoVivo
   readonly #nomes = new Map<string, string>()
   #anunciar: ((texto: string) => void) | undefined
   #reparando = false
+  readonly #vigia = new VigiaDasCameras()
+  #olhada: ReturnType<typeof setInterval> | undefined
 
   constructor(url: string) {
     this.#url = url
@@ -80,8 +89,35 @@ export class CamerasAoVivo
    * travavam com a vigilância ligada no banco).
    */
   encerrar(): void {
+    clearInterval(this.#olhada)
+    this.#olhada = undefined
     for (const ponte of this.#pontes.values()) ponte.encerrar()
     this.#pontes.clear()
+  }
+
+  /**
+   * Confere a conexão de cada câmera a cada 10s e chama `aoMudar` quando uma
+   * passa de um minuto fora do ar — ou volta. Quem avisa (push, voz) é quem
+   * chamou; aqui só se observa.
+   */
+  vigiarConexao(aoMudar: (mudanca: MudancaDasCameras) => void): void {
+    clearInterval(this.#olhada)
+    this.#olhada = setInterval(() => {
+      const mudanca = this.#vigia.observar(
+        [...this.#pontes].map(([id, ponte]) => ({
+          id,
+          nome: this.#nomes.get(id) ?? id,
+          esperada: ponte.esperada,
+          noAr: ponte.noAr,
+        })),
+        Date.now(),
+      )
+      if (mudanca.cairam.length > 0 || mudanca.voltaram.length > 0) {
+        aoMudar(mudanca)
+      }
+    }, OLHADA_DA_CONEXAO_MS)
+    // Não segura o processo vivo: os testes de rota encerram sem esperar.
+    this.#olhada.unref()
   }
 
   /** A câmera pelo id — ou a principal, sem id. */

@@ -93,6 +93,29 @@ def campainha(taxa_de_amostragem: int, volume: float = 0.35) -> np.ndarray:
     return (np.concatenate(partes) * volume * 32767).astype(np.int16)
 
 
+def sirene(taxa_de_amostragem: int, segundos: float = 3.0, volume: float = 0.4) -> np.ndarray:
+    """A sirene de polícia do aviso de invasão (pedido do Jose em 2026-10-02).
+
+    O "uóóó-uóóó" de viatura: o tom sobe e desce entre 650 e 1350 Hz, duas
+    voltas por segundo e meio, com o segundo harmônico para soar como corneta
+    e não como apito. Sintetizada pelo mesmo motivo da campainha: sai na taxa
+    do sintetizador e viaja junto com a fala até os navegadores.
+    """
+    amostras = int(taxa_de_amostragem * segundos)
+    tempo = np.arange(amostras, dtype=np.float64) / taxa_de_amostragem
+    frequencia = 1000.0 - 350.0 * np.cos(2 * np.pi * 0.75 * tempo)
+    fase = 2 * np.pi * np.cumsum(frequencia) / taxa_de_amostragem
+    onda = (np.sin(fase) + 0.3 * np.sin(2 * fase)) / 1.3
+    rampa = max(1, int(taxa_de_amostragem * 0.05))
+    envelope = np.ones(amostras)
+    envelope[:rampa] = np.linspace(0, 1, rampa)
+    envelope[-rampa:] = np.linspace(1, 0, rampa)
+    som = onda * envelope
+    som[0] = som[-1] = 0.0
+    pausa = np.zeros(int(taxa_de_amostragem * 0.25))
+    return (np.concatenate([som, pausa]) * volume * 32767).astype(np.int16)
+
+
 class AltoFalanteIndisponivel(RuntimeError):
     """Nenhum dispositivo de saída utilizável."""
 

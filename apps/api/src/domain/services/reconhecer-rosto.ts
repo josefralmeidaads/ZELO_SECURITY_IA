@@ -52,10 +52,15 @@ export interface AparenciaDatada {
   readonly origem?: OrigemDaAmostra
 }
 
+/** Para a concordância das frases: "identificado" ou "identificada". */
+export type Genero = 'masculino' | 'feminino'
+
 export interface PessoaConhecida {
   readonly nome: string
   readonly rostos: readonly AmostraDeRosto[]
   readonly aparencias?: readonly AparenciaDatada[]
+  /** Dito pelo dono na tela Biometria. Sem ele, a frase concorda com "pessoa". */
+  readonly genero?: Genero
 }
 
 export interface Reconhecimento {

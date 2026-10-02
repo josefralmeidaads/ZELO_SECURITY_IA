@@ -19,6 +19,7 @@ from integrations.camera.protocolo import (
     VigiaDePessoa,
     dentro,
     direcao_para_centralizar,
+    encosta,
     evento,
     herdar_identidade,
     ler_zona,
@@ -97,6 +98,14 @@ def test_evento_em_json() -> None:
         "tipo": "pessoa",
         "confianca": 0.9,
     }
+
+
+def test_evento_aceita_escalar_do_numpy() -> None:
+    """O `numpy.bool` no estado derrubou o vídeo e o YOLO (2026-10-02)."""
+    import numpy as np
+
+    texto = evento({"zonaNoLugar": np.bool_(True), "dx": np.float32(0.5), "n": np.int64(3)})
+    assert json.loads(texto) == {"zonaNoLugar": True, "dx": 0.5, "n": 3}
 
 
 def test_vigia_avisa_uma_chegada_por_passagem() -> None:
@@ -294,12 +303,12 @@ def test_porta_toca_quando_a_pessoa_do_video_encosta_na_grade() -> None:
     assert zona is not None
     toques = _percorrer(VigiaDaPorta(zona), TRAJETO_DO_VIDEO, ate=16.0)
 
-    # Duas vezes, uma por pisada: ao sair pela grade (5s) e ao voltar (11,6s),
-    # na hora em que o pé encosta. Antes tocava só na volta, ao sumir na
-    # grade, aos 14,6s.
+    # Uma vez, ao encostar na grade (5s). Com "qualquer parte do corpo"
+    # (2026-10-02), quem para na calçada de mão na grade continua encostado
+    # nela — não saiu, então a volta não toca de novo. Com a regra dos pés
+    # eram dois toques (5s e 11,6s); antes disso, um só, aos 14,6s.
     assert [(round(i), t) for i, t in toques] == [
         (5, NaPorta(trilha=1, motivo="parada")),
-        (12, NaPorta(trilha=1, motivo="parada")),
     ]
 
 
@@ -371,3 +380,16 @@ def test_zona_invalida_ou_vazia_desliga_a_porta() -> None:
     assert ler_zona("0.1,0.1;0.2,0.2") is None
     assert ler_zona("0.1,0.1;2,0.2;0.3,0.4") is None
     assert ler_zona("a,b;0.2,0.2;0.3,0.4") is None
+
+
+def test_qualquer_parte_do_corpo_na_zona_toca() -> None:
+    """ERRO_2.mp4 (2026-10-02): o pé cruzou a linha e a base da caixa (no
+    Quintal, a cabeça) estava fora. Agora vale qualquer parte do corpo."""
+    zona = ler_zona("0.40,0.00;0.70,0.00;0.70,1.00;0.40,1.00")
+    assert zona is not None
+    # Só a ponta direita da caixa (o pé) dentro da faixa.
+    pe_dentro = Pessoa(x=0.05, y=0.40, w=0.40, h=0.55, confianca=0.9, id=1)
+    assert encosta(pe_dentro, zona)
+    # Inteira fora.
+    fora = Pessoa(x=0.75, y=0.10, w=0.20, h=0.60, confianca=0.9, id=1)
+    assert not encosta(fora, zona)

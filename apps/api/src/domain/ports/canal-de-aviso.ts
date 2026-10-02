@@ -1,5 +1,6 @@
 import type {
   Assinaturas,
+  Genero,
   OrigemDaAmostra,
   PessoaConhecida,
 } from '../services/reconhecer-rosto.js'
@@ -14,9 +15,22 @@ import type {
  *   com o nome se ela for conhecida.
  * - `porta` — chegou à grade da varanda vindo da rua: a campainha.
  * - `saida` — quando foi embora, com quanto tempo ficou.
+ * - `invasao` — pisou na zona de invasão: a sirene.
+ *
+ * E os da conexão, que não são de passagem:
+ *
+ * - `fora_do_ar` — câmera caída há mais de um minuto; tocar reinicia.
+ * - `de_volta` — a que tinha caído voltou.
  */
 export interface AvisoDaCamera {
-  readonly tipo: 'deteccao' | 'chegada' | 'porta' | 'saida'
+  readonly tipo:
+    | 'deteccao'
+    | 'chegada'
+    | 'porta'
+    | 'saida'
+    | 'fora_do_ar'
+    | 'de_volta'
+    | 'invasao'
   readonly titulo: string
   readonly texto: string
   /** A passagem, para o push abrir a foto quando for tocado. */
@@ -49,6 +63,14 @@ export interface CanalDeAviso {
 export interface Campainha {
   readonly nome: string
   tocar(frase: string): Promise<void>
+  /** A zona de invasão: a sirene no lugar da campainha. */
+  sirene?(frase: string): Promise<void>
+  /**
+   * Só a frase, sem som — o nome de quem tocou, quando ele chega depois da
+   * campainha. Quem não tem (as caixas do PC, que já falam pela voz) fica de
+   * fora.
+   */
+  anunciar?(frase: string): Promise<void>
 }
 
 /** A voz do Zelo, para uma frase que não foi resposta a ninguém. */
@@ -83,11 +105,22 @@ export interface RepositorioDeRostos {
   esquecer(nome: string): void
   /** Uma amostra só — a foto errada que entrou na biometria de alguém. */
   esquecerAmostra(id: string): void
+  /** Masculino ou feminino, para as frases; `null` volta ao neutro. */
+  definirGenero?(nome: string, genero: Genero | null): void
+}
+
+/** Uma amostra de uma passagem: os vetores e as fotos pequenas dela. */
+export interface AmostraDaPassagem {
+  readonly assinaturas: Assinaturas
+  readonly miniatura?: Uint8Array
+  readonly corpo?: Uint8Array
 }
 
 /** O que se sabe de cada passagem, para nomeá-la depois. */
 export interface RegistroDePassagens {
   assinaturasDe(id: string): Assinaturas | undefined
+  /** A foto e todo rosto e roupa revistos da pessoa fotografada — o que nomear ensina. */
+  amostrasDe?(id: string): AmostraDaPassagem[]
   /** As fotos pequenas da passagem, que viram as da amostra se o dono nomear. */
   miniaturasDe(id: string): { miniatura?: Uint8Array; corpo?: Uint8Array }
   marcar(id: string, nome: string | null): void

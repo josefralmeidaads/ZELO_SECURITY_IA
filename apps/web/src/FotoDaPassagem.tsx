@@ -126,6 +126,7 @@ export function FotoDaPassagem({ id }: { id: string }): React.JSX.Element {
 
       {passagem !== undefined && (
         <p className="text-sm">
+          {passagem.camera === undefined ? '' : `Câmera ${passagem.camera} · `}
           {new Date(passagem.em).toLocaleString('pt-BR')} ·{' '}
           {Math.round(passagem.confianca * 100)}% de confiança
           {passagem.reconhecida !== null && (

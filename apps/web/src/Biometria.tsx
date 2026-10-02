@@ -404,6 +404,27 @@ function FichaDaPessoa({
         <span className="text-xs text-muted-foreground">
           {pessoa.rostos.length} rostos · {pessoa.roupas.length} roupas de hoje
         </span>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          as frases dizem
+          <select
+            value={pessoa.genero ?? ''}
+            onChange={(evento) => {
+              const valor = evento.target.value
+              pedir({
+                tipo: 'rosto.genero',
+                nome: pessoa.nome,
+                genero:
+                  valor === 'masculino' || valor === 'feminino' ? valor : null,
+              })
+            }}
+            className="border border-border bg-background px-1 py-0.5 text-foreground"
+            title="Concordância das frases do Zelo: identificado ou identificada"
+          >
+            <option value="">pessoa … identificada</option>
+            <option value="masculino">identificado (masculino)</option>
+            <option value="feminino">identificada (feminino)</option>
+          </select>
+        </label>
         <button
           type="button"
           className="cursor-pointer text-xs text-muted-foreground hover:text-state-error"

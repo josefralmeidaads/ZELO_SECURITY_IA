@@ -18,6 +18,8 @@ export interface CameraSalva {
   readonly fabricante?: string
   readonly modelo?: string
   readonly zonaDaPorta?: string
+  /** A zona de invasão: quem pisa nela dispara a sirene (2026-10-02). */
+  readonly zonaDeInvasao?: string
   readonly abaixar?: boolean
 }
 

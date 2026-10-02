@@ -213,18 +213,24 @@ export function registrarRotasDeCameras(
       case 'zona': {
         const salva = cameras.listar().find((item) => item.id === pedido.id)
         if (salva === undefined) return
-        const { zonaDaPorta: _antiga, ...resto } = salva
+        const qual = pedido.qual ?? 'porta'
+        const campo = qual === 'invasao' ? 'zonaDeInvasao' : 'zonaDaPorta'
+        const { [campo]: _antiga, ...resto } = salva
         cameras.trocar(
           pedido.zonaDaPorta === ''
             ? resto
-            : { ...resto, zonaDaPorta: pedido.zonaDaPorta },
+            : { ...resto, [campo]: pedido.zonaDaPorta },
         )
-        aoVivo.ponte(salva.id)?.definirZona(pedido.zonaDaPorta)
+        aoVivo.ponte(salva.id)?.definirZona(pedido.zonaDaPorta, qual)
         responder(
           true,
-          pedido.zonaDaPorta === ''
-            ? 'Zona apagada: vale a do .env.'
-            : `Zona da porta da ${salva.nome} salva.`,
+          qual === 'invasao'
+            ? pedido.zonaDaPorta === ''
+              ? `Zona de invasão da ${salva.nome} apagada.`
+              : `Zona de invasão da ${salva.nome} salva: quem pisar nela dispara a sirene.`
+            : pedido.zonaDaPorta === ''
+              ? 'Zona apagada: vale a do .env.'
+              : `Zona da porta da ${salva.nome} salva.`,
         )
         break
       }

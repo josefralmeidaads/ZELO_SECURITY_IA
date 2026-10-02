@@ -35,6 +35,9 @@ def test_mesma_cena_alinha_e_a_girada_nao() -> None:
 
     girada = comparar(referencia, miniatura(np.roll(cena, 500, axis=1)))
     assert not girada.alinhada
+    # `bool` do Python, e não `numpy.bool`: vai direto para o JSON do estado.
+    assert type(girada.alinhada) is bool
+    assert type(pouco.dx) is float
 
 
 def test_histerese_e_referencia_no_disco(tmp_path) -> None:  # noqa: ANN001
@@ -62,3 +65,22 @@ def test_quadro_preto_nao_vira_referencia() -> None:
     ancora = AncoraDaZona(None)
     assert not ancora.fixar(np.zeros((1080, 1920, 3), dtype=np.uint8))
     assert ancora.referencia is None
+
+
+def test_sem_ptz_gente_na_frente_nao_tira_a_zona_do_lugar() -> None:
+    """ERRO_2.mp4: a pessoa de perto derrubava a correlação e a zona sumia."""
+    ancora = AncoraDaZona(None)
+    cena = _cena()
+    assert ancora.fixar(cena)
+    outra = _cena(semente=99)  # cena "toda diferente": gente cobrindo tudo
+    for _ in range(5):
+        ancora.observar(outra, pode_desalinhar=False)
+    assert ancora.alinhada
+    # Com PTZ recente, a mesma diferença tira do lugar.
+    for _ in range(5):
+        ancora.observar(outra, pode_desalinhar=True)
+    assert not ancora.alinhada
+    # E voltar ao lugar vale mesmo sem PTZ.
+    for _ in range(5):
+        ancora.observar(cena, pode_desalinhar=False)
+    assert ancora.alinhada

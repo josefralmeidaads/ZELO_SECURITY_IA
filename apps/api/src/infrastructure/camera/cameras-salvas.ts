@@ -21,7 +21,12 @@ const ENTRADA: CameraSalva = { id: 'entrada', nome: 'Entrada', tipo: 'yoosee' }
 export type FonteDaCamera = (
   | { camera: 'yoosee'; nome: string; dispositivo?: string }
   | { camera: 'rtsp'; nome: string; url: string }
-) & { id: string; zonaDaPorta?: string; abaixar?: boolean }
+) & {
+  id: string
+  zonaDaPorta?: string
+  zonaDeInvasao?: string
+  abaixar?: boolean
+}
 
 /**
  * As câmeras do "Config. Câmera", nas preferências do banco local.
@@ -107,6 +112,9 @@ export class CamerasSalvas {
       ...(camera.zonaDaPorta === undefined
         ? {}
         : { zonaDaPorta: camera.zonaDaPorta }),
+      ...(camera.zonaDeInvasao === undefined
+        ? {}
+        : { zonaDeInvasao: camera.zonaDeInvasao }),
       ...(camera.abaixar === true ? { abaixar: true } : {}),
     }
     const url = urlRtsp(camera)

@@ -18,6 +18,7 @@ mesmo erro que D23 evitou com o XTTS.
 from __future__ import annotations
 
 import base64
+import faulthandler
 import json
 import logging
 import os
@@ -55,6 +56,10 @@ NOME = os.environ.get("CAMERA_NOME", "Entrada")
 # Quanto tempo a sessão sobrevive sem ninguém assistindo. Fechar e reabrir a
 # camada em seguida não deveria custar os ~6s de login e descoberta na LAN.
 OCIOSA_S = float(os.environ.get("CAMERA_OCIOSA_S", "20"))
+
+# Entre fechar uma sessão da DLL e abrir outra para o mesmo aparelho. A DLL
+# solta o link por threads dela, depois de o `stop_av_link` voltar.
+ESPERA_PARA_REABRIR_S = 1.5
 
 
 def _ler_env(caminho: Path) -> dict[str, str]:
@@ -111,15 +116,19 @@ class Fonte:
     zona: str = ""
     # Abaixar até o fim ao abrir (o Quintal): a zona é desenhada nessa posição.
     abaixar: bool = False
+    # A zona de invasão ("x,y;x,y;…"); vazia = nenhuma.
+    zona_de_invasao: str = ""
 
     @staticmethod
     def do_pedido(pedido: dict[str, Any]) -> Fonte:
         nome = str(pedido.get("nome") or NOME)[:40]
         zona = pedido.get("zonaDaPorta")
+        invasao = pedido.get("zonaDeInvasao")
         extras = {
             "id": str(pedido.get("id") or "padrao")[:64],
             "zona": zona if isinstance(zona, str) else "",
             "abaixar": pedido.get("abaixar") is True,
+            "zona_de_invasao": invasao if isinstance(invasao, str) else "",
         }
         if pedido.get("camera") == "rtsp" and isinstance(pedido.get("url"), str):
             return Fonte(nome=nome, rtsp=pedido["url"], **extras)
@@ -146,6 +155,9 @@ class _Vaga:
         self.fonte = fonte
         self.transmissao = None
         self.desligar: threading.Timer | None = None
+        # Quando a última sessão desta câmera terminou de fechar — a próxima
+        # espera `ESPERA_PARA_REABRIR_S` a partir daqui.
+        self.fechada_em = 0.0
 
 
 class Gerente:
@@ -180,12 +192,20 @@ class Gerente:
             # fecha a sessão desta câmera e abre outra, mesmo que pareça viva.
             if atual is None or not atual.ativa or trocou or reiniciar:
                 if atual is not None:
-                    threading.Thread(target=atual.parar, daemon=True).start()
-                    if trocou or reiniciar:
-                        print(f"[camera] {fonte.nome}: fonte nova, reabrindo")
-                        # O mesmo aparelho não abre duas vezes: a nova espera a
-                        # velha soltar a câmera.
-                        time.sleep(1.0)
+                    print(
+                        f"[camera] {fonte.nome}: "
+                        + ("reabrindo" if trocou or reiniciar else "sessão caiu, abrindo outra")
+                    )
+                    # A velha fecha **inteira** antes de a nova abrir. Fechar em
+                    # paralelo (como era) cruzava o `stop_av_link` da velha com
+                    # o `start_av_link` da nova para o mesmo aparelho, e a DLL
+                    # derrubou o processo (0xC0000005, 2026-10-02).
+                    atual.parar()
+                    vaga.fechada_em = time.monotonic()
+                if not fonte.rtsp:
+                    falta = ESPERA_PARA_REABRIR_S - (time.monotonic() - vaga.fechada_em)
+                    if falta > 0:
+                        time.sleep(falta)
                 vaga.transmissao = Transmissao(
                     credencial,
                     fonte.dispositivo,
@@ -194,6 +214,7 @@ class Gerente:
                     zona=fonte.zona,
                     abaixar=fonte.abaixar,
                     chave=fonte.id,
+                    zona_de_invasao=fonte.zona_de_invasao,
                 )
                 vaga.transmissao.iniciar()
             transmissao = vaga.transmissao
@@ -216,13 +237,18 @@ class Gerente:
             vaga.desligar.start()
 
     def _parar_se_ociosa(self, vaga: _Vaga, transmissao) -> None:  # noqa: ANN001
+        # Fecha **dentro** da trava. Fora dela (como era), voltar à aba desta
+        # câmera bem na hora em que ela fechava abria a sessão nova por cima
+        # da velha ainda soltando o aparelho na DLL — o "trocar de câmera pelas
+        # abas quebra" de 2026-10-02. Quem chega agora espera o fechamento.
         with self._trava:
             if vaga.transmissao is not transmissao:
                 return
             vaga.transmissao = None
             vaga.desligar = None
-        print(f"[camera] {vaga.fonte.nome}: ninguém assistindo — sessão fechada")
-        transmissao.parar()
+            print(f"[camera] {vaga.fonte.nome}: ninguém assistindo — sessão fechada")
+            transmissao.parar()
+            vaga.fechada_em = time.monotonic()
 
     def estado(self) -> dict[str, Any]:
         """O `/estado` do HTTP: todas as câmeras abertas."""
@@ -298,7 +324,8 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                     else:
                         transmissao.mover(str(pedido["direcao"]))
                 elif pedido.get("tipo") == "zona" and isinstance(pedido.get("zona"), str):
-                    transmissao.definir_zona(pedido["zona"])
+                    qual = "invasao" if pedido.get("qual") == "invasao" else "porta"
+                    transmissao.definir_zona(pedido["zona"], qual)
                 elif pedido.get("tipo") == "seguir":
                     transmissao.seguir(pedido.get("ligar") is True)
                 elif pedido.get("tipo") == "coletar" and isinstance(
@@ -383,7 +410,26 @@ _LOG_DO_SOCKET.addHandler(logging.NullHandler())
 _LOG_DO_SOCKET.propagate = False
 
 
+def _registrar_crash_nativo() -> None:
+    """Crash dentro da DLL, do PyAV ou do OpenCV não deixa traceback do Python.
+
+    O `faulthandler` escreve a pilha de **todas** as threads no instante do
+    crash — é o que diz qual chamada derrubou a ponte. Arquivo ao lado das
+    fotos, fora do Git.
+    """
+    pasta = RAIZ / "apps" / "api" / "dados" / "camera"
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        arquivo = open(pasta / "ponte-crash.log", "a", encoding="utf-8")  # noqa: SIM115 — aberto até o fim do processo
+        arquivo.write(f"\n--- ponte iniciada em {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        arquivo.flush()
+        faulthandler.enable(file=arquivo, all_threads=True)
+    except OSError:
+        faulthandler.enable(all_threads=True)
+
+
 def main() -> None:
+    _registrar_crash_nativo()
     gerente = Gerente()
     # Sem compressão: H.264 já é comprimido, e o deflate por mensagem só
     # gastaria CPU a cada quadro para não ganhar nada.

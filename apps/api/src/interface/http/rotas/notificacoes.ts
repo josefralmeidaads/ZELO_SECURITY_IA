@@ -4,6 +4,7 @@ import {
   PedidoDeNotificacaoSchema,
   type CanaisDaCampainha,
   type EventoDeNotificacao,
+  type PassagemDaCamera,
   type PedidoDeNotificacao,
 } from '@zelo/contracts'
 
@@ -16,7 +17,10 @@ import {
   type CadastrarBiometria,
   type RetratoDoCadastro,
 } from '../../../application/use-cases/cadastrar-biometria.js'
-import type { ArquivoDePassagens } from '../../../infrastructure/camera/arquivo-de-passagens.js'
+import type {
+  ArquivoDePassagens,
+  Passagem,
+} from '../../../infrastructure/camera/arquivo-de-passagens.js'
 import type { RostosConhecidos } from '../../../infrastructure/camera/rostos-conhecidos.js'
 import type { AvisoPorPush } from '../../../infrastructure/notificacao/aviso-por-push.js'
 import type { AvisoPorWhatsApp } from '../../../infrastructure/notificacao/aviso-por-whatsapp.js'
@@ -31,6 +35,7 @@ interface SocketDeNotificacoes {
 
 export const VIGILANCIA = 'camera.vigilancia'
 export const CANAIS_DA_CAMPAINHA = 'campainha.canais'
+export const CANAIS_DA_INVASAO = 'invasao.canais'
 
 export interface DependenciasDeNotificacoes {
   readonly push: AvisoPorPush
@@ -45,8 +50,10 @@ export interface DependenciasDeNotificacoes {
   readonly nomear: (id: string, nome: string | null) => string
   /** Onde a campainha toca — lido das preferências a cada toque. */
   readonly canais: () => CanaisDaCampainha
+  readonly canaisDaInvasao: () => CanaisDaCampainha
   /** Toca a campainha como se alguém tivesse chegado à porta agora. */
   readonly testarCampainha: () => Promise<void>
+  readonly testarSirene: () => Promise<void>
   /** O cadastro da tela Biometria. */
   readonly biometria?: {
     readonly cadastro: CadastrarBiometria
@@ -79,7 +86,9 @@ export function registrarRotasDeNotificacoes(
     rostos,
     nomear,
     canais,
+    canaisDaInvasao,
     testarCampainha,
+    testarSirene,
     biometria,
   }: DependenciasDeNotificacoes,
 ): void {
@@ -100,9 +109,11 @@ export function registrarRotasDeNotificacoes(
       whatsapp: whatsapp.retrato(),
       alexa: alexa.retrato(),
       campainha: canais(),
+      invasao: canaisDaInvasao(),
       vigilancia: camera.vigiando,
       conhecidos: rostos.listar().map((pessoa) => ({
         nome: pessoa.nome,
+        ...(pessoa.genero === undefined ? {} : { genero: pessoa.genero }),
         fotos: pessoa.rostos.length,
         rostos: pessoa.rostos.map((amostra) => ({
           id: amostra.id,
@@ -122,14 +133,19 @@ export function registrarRotasDeNotificacoes(
     }
   }
 
-  function passagem(id: string): EventoDeNotificacao | undefined {
+  function passagem(id: string): PassagemDaCamera | undefined {
     const lida = passagens.ler(id)
-    if (lida === undefined) return undefined
+    return lida === undefined ? undefined : paraPainel(lida)
+  }
+
+  function paraPainel(lida: Passagem): PassagemDaCamera {
+    const amostras = lida.amostras ?? []
     return {
       tipo: 'passagem',
       id: lida.id,
       em: lida.em,
       confianca: lida.confianca,
+      ...(lida.camera === undefined ? {} : { camera: lida.camera }),
       temFoto: lida.temFoto,
       temRecorte: lida.temRecorte,
       temRostoIA: lida.temRostoIA === true,
@@ -137,8 +153,24 @@ export function registrarRotasDeNotificacoes(
       reconhecivel: lida.assinatura !== null || lida.aparencia !== null,
       reconhecida: lida.reconhecida,
       ...(lida.nome === undefined ? {} : { nome: lida.nome }),
+      amostras: {
+        rostos:
+          amostras.filter((amostra) => amostra.rosto !== undefined).length +
+          (lida.assinatura === null ? 0 : 1),
+        roupas:
+          amostras.filter((amostra) => amostra.aparencia !== undefined).length +
+          (lida.aparencia === null ? 0 : 1),
+      },
     }
   }
+
+  function chamada(): EventoDeNotificacao {
+    return { tipo: 'chamada', pendentes: passagens.pendentes().map(paraPainel) }
+  }
+
+  // A lista da "Chamada" muda a cada amostra guardada — durante uma passagem,
+  // uma por segundo. Junta as mudanças de meio segundo num envio só.
+  let chamadaAgendada: ReturnType<typeof setTimeout> | undefined
 
   function eventoDaBiometria(retrato: RetratoDoCadastro): EventoDeNotificacao {
     return {
@@ -187,6 +219,10 @@ export function registrarRotasDeNotificacoes(
   passagens.aoMudar((mudada) => {
     const evento = passagem(mudada.id)
     if (evento !== undefined) transmitir(evento)
+    chamadaAgendada ??= setTimeout(() => {
+      chamadaAgendada = undefined
+      transmitir(chamada())
+    }, 500)
   })
 
   async function atender(
@@ -194,6 +230,9 @@ export function registrarRotasDeNotificacoes(
     socket: SocketDeNotificacoes,
   ): Promise<void> {
     switch (pedido.tipo) {
+      case 'chamada.ler':
+        socket.send(JSON.stringify(chamada()))
+        return
       case 'passagem.ler': {
         const lida = passagem(pedido.id)
         socket.send(
@@ -235,6 +274,9 @@ export function registrarRotasDeNotificacoes(
       }
       case 'rosto.esquecer':
         rostos.esquecer(pedido.nome)
+        break
+      case 'rosto.genero':
+        rostos.definirGenero(pedido.nome, pedido.genero)
         break
       case 'rosto.esquecerAmostra':
         rostos.esquecerAmostra(pedido.id)
@@ -294,6 +336,9 @@ export function registrarRotasDeNotificacoes(
       case 'alexa.desconectar':
         alexa.desconectar()
         return
+      case 'invasao.canais':
+        preferencias.gravar(CANAIS_DA_INVASAO, JSON.stringify(pedido.canais))
+        break
       case 'campainha.canais':
         preferencias.gravar(CANAIS_DA_CAMPAINHA, JSON.stringify(pedido.canais))
         break
@@ -306,6 +351,18 @@ export function registrarRotasDeNotificacoes(
             mensagem: camera.vigiando
               ? 'Campainha tocada: Zelo, navegadores, Alexa, push e WhatsApp.'
               : 'Campainha tocada. Atenção: com a vigilância desligada, a câmera só toca a campainha com o painel dela aberto.',
+          } satisfies EventoDeNotificacao),
+        )
+        return
+      case 'sirene.testar':
+        await testarSirene()
+        socket.send(
+          JSON.stringify({
+            tipo: 'resultado',
+            ok: true,
+            mensagem: camera.vigiando
+              ? 'Sirene tocada: Zelo, navegadores, Alexa, push e WhatsApp.'
+              : 'Sirene tocada. Atenção: com a vigilância desligada, a zona de invasão só vale com o painel da câmera aberto.',
           } satisfies EventoDeNotificacao),
         )
         return

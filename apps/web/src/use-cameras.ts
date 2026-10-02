@@ -52,3 +52,24 @@ export function useCameras(): {
 
   return { estado, resultado, pedir, limparResultado }
 }
+
+/**
+ * Reinicia todas as câmeras sem depender de tela aberta — o toque no aviso de
+ * câmera fora do ar. Um socket só para o pedido: abre, pede, fecha.
+ */
+export function reiniciarTodasAsCameras(): void {
+  const socket = new WebSocket(enderecoDoSocket('/cameras'))
+  const desistir = setTimeout(() => {
+    socket.close()
+  }, 10_000)
+  socket.onopen = () => {
+    socket.send(JSON.stringify({ tipo: 'reiniciar' } satisfies PedidoDeCameras))
+  }
+  socket.onmessage = (mensagem: MessageEvent<string>) => {
+    const evento = EventoDeCamerasSchema.safeParse(JSON.parse(mensagem.data))
+    if (evento.success && evento.data.tipo === 'resultado') {
+      clearTimeout(desistir)
+      socket.close()
+    }
+  }
+}

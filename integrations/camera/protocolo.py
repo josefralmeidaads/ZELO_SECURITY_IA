@@ -130,7 +130,23 @@ def separar_adts(payload: bytes) -> list[bytes]:
 
 
 def evento(dado: dict[str, object]) -> str:
-    return json.dumps(dado, ensure_ascii=False)
+    return json.dumps(dado, ensure_ascii=False, default=_do_numpy)
+
+
+def _do_numpy(valor: object) -> object:
+    """Um escalar do numpy que escapou para o evento vira o do Python.
+
+    Rede de segurança: em 2026-10-02 um `numpy.bool` no estado fez o
+    `json.dumps` explodir dentro das threads do vídeo e do YOLO, e a câmera
+    ficou "ao vivo" sem quadro nenhum até alguém reiniciar.
+    """
+    item = getattr(valor, "item", None)
+    if callable(item):
+        return item()
+    tolist = getattr(valor, "tolist", None)
+    if callable(tolist):
+        return tolist()
+    raise TypeError(f"{type(valor).__name__} não vira JSON")
 
 
 def pessoa_inteira(pessoa: Pessoa, margem: float = 0.01) -> bool:
@@ -487,18 +503,27 @@ def _fora_da_zona(zona: tuple[Ponto, ...]) -> bytearray:
     return fora
 
 
-def encosta(pessoa: Pessoa, zona: tuple[Ponto, ...]) -> bool:
-    """Algum pé na zona — não só o meio da base da caixa.
+# Onde a caixa é testada: uma grade de 5x5 por dentro dela e a linha da base.
+_GRADE = (0.1, 0.3, 0.5, 0.7, 0.9)
+PONTOS_DO_CORPO = tuple((fx, fy) for fx in _GRADE for fy in (*_GRADE, 1.0))
 
-    Pedido do Jose em 2026-10-01: "encostou na área amarela, toca". Quem anda
-    abre as pernas, e o pé da frente pisa na zona antes do meio da caixa.
-    A base vai de 20% a 80% da largura: as pontas da caixa costumam ser braço
-    ou sacola, não chão.
+
+def encosta(pessoa: Pessoa, zona: tuple[Ponto, ...]) -> bool:
+    """**Qualquer parte do corpo** na zona — pedido do Jose em 2026-10-02.
+
+    "Se o meu corpo ou pés ou qualquer parte tocar a área, deve imediatamente
+    soar a campainha." Antes valia só a base da caixa (os pés), e no Quintal,
+    que olha de cima com a imagem girada, a base era a cabeça: no ERRO_2.mp4
+    o pé dele cruzou a linha aos 33 s e nada tocou. A caixa é testada numa
+    grade de 5x5 por dentro e na linha da base.
+
+    O preço, numa câmera inclinada (a Entrada): a cabeça de quem passa na
+    calçada pode cobrir, na imagem, o chão da zona. Desenhe a zona só onde
+    ninguém passa sem estar chegando.
     """
-    y = pessoa.y + pessoa.h
     return any(
-        dentro((pessoa.x + pessoa.w * fracao, y), zona)
-        for fracao in (0.2, 0.35, 0.5, 0.65, 0.8)
+        dentro((pessoa.x + pessoa.w * fx, pessoa.y + pessoa.h * fy), zona)
+        for fx, fy in PONTOS_DO_CORPO
     )
 
 
@@ -528,6 +553,8 @@ class VigiaDaPorta:
     funcionar em cima". A zona é o chão junto à grade da varanda, e qualquer
     pessoa que **encoste** nela (`encosta`, algum pé, `confirmacao` quadros
     seguidos) toca — quem chega da rua e quem sai de casa.
+
+    "Encostar" é qualquer parte do corpo (`encosta`), não só o pé.
 
     A versão anterior tocava uma vez por trilha, só para quem tinha sido visto
     fora da zona antes, e esperava 60 s entre toques: pisar, sair e pisar de

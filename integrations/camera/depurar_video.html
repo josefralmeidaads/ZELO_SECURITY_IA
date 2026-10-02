@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Depuração · __TITULO__</title>
+    <style>
+      :root {
+        --fundo: #110b0a;
+        --painel: #1b1210;
+        --borda: #3a2a24;
+        --texto: #f1e7dc;
+        --fraco: #a8968a;
+        --ambar: #f59e0b;
+        --vermelho: #dc2626;
+        --azul: #2563eb;
+        --verde: #16a34a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--fundo);
+        color: var(--texto);
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px;
+        gap: 16px;
+        padding: 16px;
+      }
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 15px;
+        color: var(--ambar);
+        letter-spacing: 0.05em;
+      }
+      video {
+        width: 100%;
+        background: #000;
+        border: 1px solid var(--borda);
+      }
+      .controles {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin: 10px 0;
+      }
+      button {
+        background: var(--painel);
+        color: var(--texto);
+        border: 1px solid var(--borda);
+        padding: 6px 12px;
+        cursor: pointer;
+        font: inherit;
+      }
+      button:hover {
+        border-color: var(--ambar);
+      }
+      .posicao {
+        font-variant-numeric: tabular-nums;
+        color: var(--fraco);
+      }
+      section {
+        background: var(--painel);
+        border: 1px solid var(--borda);
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      section h2 {
+        margin: 0 0 8px;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--fraco);
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 40vh;
+        overflow: auto;
+      }
+      li button {
+        width: 100%;
+        text-align: left;
+        margin-bottom: 4px;
+      }
+      .campainha {
+        border-left: 4px solid var(--ambar);
+      }
+      .invasao {
+        border-left: 4px solid var(--vermelho);
+      }
+      .pessoa {
+        border-left: 4px solid var(--azul);
+        padding-left: 8px;
+        margin-bottom: 6px;
+      }
+      .sim {
+        color: var(--verde);
+      }
+      .nao {
+        color: var(--fraco);
+      }
+      kbd {
+        border: 1px solid var(--borda);
+        padding: 0 4px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <h1>__TITULO__</h1>
+        <video id="video" src="anotado.mp4" preload="auto" muted></video>
+        <div class="controles">
+          <button id="voltar10" title="10 quadros atrás">⏪ 10</button>
+          <button id="voltar" title="Quadro anterior (←)">◀ quadro</button>
+          <button id="tocar" title="Tocar / pausar (espaço)">▶ tocar</button>
+          <button id="avancar" title="Próximo quadro (→)">quadro ▶</button>
+          <button id="avancar10" title="10 quadros à frente">10 ⏩</button>
+          <label>
+            velocidade
+            <select id="velocidade">
+              <option value="0.25">0,25×</option>
+              <option value="0.5">0,5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+          <span class="posicao" id="posicao"></span>
+        </div>
+        <p class="posicao">
+          <kbd>←</kbd> <kbd>→</kbd> um quadro · <kbd>Shift</kbd> + seta, dez ·
+          <kbd>espaço</kbd> toca/pausa · pontos verdes = parte do corpo dentro
+          de uma zona
+        </p>
+      </div>
+      <aside>
+        <section>
+          <h2>Este quadro</h2>
+          <div id="quadro"></div>
+        </section>
+        <section>
+          <h2>Eventos (clique para ir)</h2>
+          <ul id="eventos"></ul>
+        </section>
+      </aside>
+    </main>
+    <script>
+      const FPS = __FPS__
+      const DADOS = __DADOS__
+      const video = document.getElementById('video')
+      const posicao = document.getElementById('posicao')
+      const painel = document.getElementById('quadro')
+
+      function indiceAtual() {
+        return Math.min(
+          DADOS.length - 1,
+          Math.max(0, Math.round(video.currentTime * FPS)),
+        )
+      }
+
+      function irPara(indice) {
+        video.pause()
+        const alvo = Math.min(DADOS.length - 1, Math.max(0, indice))
+        // Meio do quadro: evita cair na borda e mostrar o vizinho.
+        video.currentTime = (alvo + 0.5) / FPS
+      }
+
+      function mostrar() {
+        const indice = indiceAtual()
+        const quadro = DADOS[indice]
+        if (!quadro) return
+        posicao.textContent = `quadro ${indice} / ${DADOS.length - 1} · vídeo original ${quadro.t.toFixed(2)} s`
+        const linhas = []
+        if (quadro.a) {
+          linhas.push(
+            `<p>Âncora: <strong>${quadro.a.estado ? 'no lugar' : 'FORA'}</strong> · correlação ${quadro.a.correlacao} (${quadro.a.medida ? 'medida ok' : 'medida fora'})</p>`,
+          )
+        }
+        if (quadro.p.length === 0) linhas.push('<p class="nao">Ninguém.</p>')
+        for (const p of quadro.p) {
+          linhas.push(
+            `<div class="pessoa">#${p.id ?? '?'} · ${Math.round(p.c * 100)}%<br>` +
+              `porta: <span class="${p.na_porta ? 'sim' : 'nao'}">${p.na_porta ? 'tocando' : 'fora'}</span> · ` +
+              `invasão: <span class="${p.na_invasao ? 'sim' : 'nao'}">${p.na_invasao ? 'tocando' : 'fora'}</span><br>` +
+              `<small class="nao">caixa x ${p.x.toFixed(2)} y ${p.y.toFixed(2)} · ${p.w.toFixed(2)}×${p.h.toFixed(2)}</small></div>`,
+          )
+        }
+        for (const evento of quadro.e) {
+          linhas.push(`<p><strong>${evento}</strong></p>`)
+        }
+        painel.innerHTML = linhas.join('')
+      }
+
+      const lista = document.getElementById('eventos')
+      DADOS.forEach((quadro, indice) => {
+        for (const evento of quadro.e) {
+          const item = document.createElement('li')
+          const botao = document.createElement('button')
+          botao.className = evento.startsWith('invas') ? 'invasao' : 'campainha'
+          botao.textContent = `${quadro.t.toFixed(2)} s · ${evento}`
+          botao.onclick = () => irPara(indice)
+          item.append(botao)
+          lista.append(item)
+        }
+      })
+      if (!lista.children.length) {
+        lista.innerHTML = '<li class="nao">Nenhum toque neste vídeo.</li>'
+      }
+
+      document.getElementById('voltar').onclick = () =>
+        irPara(indiceAtual() - 1)
+      document.getElementById('avancar').onclick = () =>
+        irPara(indiceAtual() + 1)
+      document.getElementById('voltar10').onclick = () =>
+        irPara(indiceAtual() - 10)
+      document.getElementById('avancar10').onclick = () =>
+        irPara(indiceAtual() + 10)
+      document.getElementById('tocar').onclick = () =>
+        video.paused ? video.play() : video.pause()
+      document.getElementById('velocidade').onchange = (evento) => {
+        video.playbackRate = Number(evento.target.value)
+      }
+      document.addEventListener('keydown', (evento) => {
+        const passo = evento.shiftKey ? 10 : 1
+        if (evento.key === 'ArrowLeft') irPara(indiceAtual() - passo)
+        else if (evento.key === 'ArrowRight') irPara(indiceAtual() + passo)
+        else if (evento.key === ' ') {
+          evento.preventDefault()
+          video.paused ? video.play() : video.pause()
+        } else return
+        evento.preventDefault()
+      })
+      video.addEventListener('timeupdate', mostrar)
+      video.addEventListener('seeked', mostrar)
+      video.addEventListener('loadeddata', mostrar)
+    </script>
+  </body>
+</html>

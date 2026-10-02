@@ -8,6 +8,10 @@ import {
   type CanaisLigados,
 } from '../../application/use-cases/avisar-passagem-na-camera.js'
 import type { FotosDaPassagem } from '../../domain/ports/canal-de-aviso.js'
+import {
+  avisoDeQueda,
+  avisoDeVolta,
+} from '../../domain/services/vigia-das-cameras.js'
 import { ArquivoDePassagens } from '../../infrastructure/camera/arquivo-de-passagens.js'
 import { CamerasSalvas } from '../../infrastructure/camera/cameras-salvas.js'
 import { LinkPublico } from '../../infrastructure/camera/link-publico.js'
@@ -27,6 +31,7 @@ import { registrarRotaDaCamera } from './rotas/camera.js'
 import { registrarRotasDeCameras } from './rotas/cameras.js'
 import {
   CANAIS_DA_CAMPAINHA,
+  CANAIS_DA_INVASAO,
   registrarRotasDeNotificacoes,
   VIGILANCIA,
 } from './rotas/notificacoes.js'
@@ -61,8 +66,11 @@ export function montarCameraEAvisos(
   // abrir o primeiro socket com a ponte.
   const cameras = new CamerasSalvas(preferencias)
   registrarRotasDeCameras(servidor, { cameras, aoVivo })
-  const canais = (): CanaisLigados => {
-    const salvos = preferencias.ler(CANAIS_DA_CAMPAINHA)
+  const canais = (): CanaisLigados => lerCanais(CANAIS_DA_CAMPAINHA)
+  // A invasão tem os próprios: o dono pode querer a sirene só no celular.
+  const canaisDaInvasao = (): CanaisLigados => lerCanais(CANAIS_DA_INVASAO)
+  function lerCanais(chave: string): CanaisLigados {
+    const salvos = preferencias.ler(chave)
     if (salvos === null) {
       return { zelo: true, alexa: true, push: true, whatsapp: true }
     }
@@ -83,6 +91,7 @@ export function montarCameraEAvisos(
   const alexa = new CampainhaDaAlexa(join(dados, 'alexa'), {
     dispositivos: ambiente.ALEXA_DISPOSITIVOS,
     som: ambiente.ALEXA_SOM,
+    sirene: ambiente.ALEXA_SIRENE,
     porta: ambiente.ALEXA_PORTA_LOGIN,
   })
   alexa.on('mudou', ({ estado, loginUrl, erro, dispositivos }) => {
@@ -92,23 +101,23 @@ export function montarCameraEAvisos(
     )
   })
 
+  /** Uma frase com som antes, nas caixas do PC e em todo painel aberto. */
+  const falarComSom = (
+    frase: string,
+    som: { campainha: true } | { sirene: true },
+  ): Promise<void> =>
+    painel.mandarAoPipeline({ tipo: 'falar', texto: frase, ...som }) === 0
+      ? Promise.reject(new Error('pipeline de voz fora do ar'))
+      : Promise.resolve()
+
   const campainhas = [
     {
       // A campainha e a frase nas caixas do PC e em todo navegador com o
       // painel aberto — o pipeline manda o mesmo áudio aos dois.
       nome: 'zelo',
-      tocar: (frase: string) => {
-        if (
-          painel.mandarAoPipeline({
-            tipo: 'falar',
-            texto: frase,
-            campainha: true,
-          }) === 0
-        ) {
-          return Promise.reject(new Error('pipeline de voz fora do ar'))
-        }
-        return Promise.resolve()
-      },
+      tocar: (frase: string) => falarComSom(frase, { campainha: true }),
+      // A zona de invasão: a sirene no lugar do "dim-dom".
+      sirene: (frase: string) => falarComSom(frase, { sirene: true }),
     },
     alexa,
   ]
@@ -131,6 +140,35 @@ export function montarCameraEAvisos(
     painel.mandarAoPipeline({ tipo: 'falar', texto })
   })
 
+  // Câmera fora do ar há mais de um minuto: push com o nome dela (tocar
+  // reinicia) e a voz do Zelo dizendo como pedir o reinício. Quando volta, só
+  // o push — voltar não pede nada do dono.
+  aoVivo.vigiarConexao(({ cairam, voltaram }) => {
+    if (cairam.length > 0) {
+      const aviso = avisoDeQueda(cairam)
+      servidor.log.warn({ cameras: cairam }, 'câmera: fora do ar')
+      painel.mandarAoPipeline({ tipo: 'falar', texto: aviso.fala })
+      push
+        .enviar({
+          tipo: 'fora_do_ar',
+          titulo: aviso.titulo,
+          texto: aviso.texto,
+        })
+        .catch((erro: unknown) => {
+          servidor.log.warn({ erro }, 'câmera: push de fora do ar não saiu')
+        })
+    }
+    if (voltaram.length > 0) {
+      const aviso = avisoDeVolta(voltaram)
+      servidor.log.info({ cameras: voltaram }, 'câmera: de volta ao ar')
+      push
+        .enviar({ tipo: 'de_volta', titulo: aviso.titulo, texto: aviso.texto })
+        .catch((erro: unknown) => {
+          servidor.log.warn({ erro }, 'câmera: push de volta não saiu')
+        })
+    }
+  })
+
   /** Um caso de uso por câmera: cada uma tem a sua passagem em andamento. */
   const novoAviso = (id: string): AvisarPassagemNaCamera =>
     new AvisarPassagemNaCamera({
@@ -146,6 +184,7 @@ export function montarCameraEAvisos(
       camera: () =>
         cameras.listar().find((camera) => camera.id === id)?.nome ?? 'Entrada',
       canais,
+      canaisDaInvasao,
       relogio,
       // Cada toque, uma linha: quando, quem, e o que cada canal respondeu.
       aoTocarCampainha: (registro) => {
@@ -223,7 +262,7 @@ export function montarCameraEAvisos(
 
     ponte.ouvir({
       aoDetectar: (deteccao) => {
-        const passagem = passagens.abrir(deteccao)
+        const passagem = passagens.abrir({ ...deteccao, camera: nome() })
         atual = passagem.id
         emCena.set(passagem.id, { ponte })
         servidor.log.info(
@@ -259,6 +298,7 @@ export function montarCameraEAvisos(
           ...(foto.recorte === undefined ? {} : { recorte: foto.recorte }),
           assinaturas,
           ...miniaturas,
+          ...(foto.trilha === undefined ? {} : { trilha: foto.trilha }),
         })
         servidor.log.info(
           {
@@ -292,6 +332,28 @@ export function montarCameraEAvisos(
           })
       },
       aoReverRosto: (rosto) => {
+        // Cada rosto e roupa revistos somam à passagem: nomeá-la depois ensina
+        // todos, e não só a foto (2026-10-02).
+        if (atual !== undefined) {
+          passagens.guardarAmostra(atual, {
+            trilha: rosto.trilha,
+            assinaturas: {
+              ...(rosto.assinatura === undefined
+                ? {}
+                : { rosto: rosto.assinatura }),
+              ...(rosto.aparencia === undefined
+                ? {}
+                : { aparencia: rosto.aparencia }),
+              ...(rosto.qualidade === undefined
+                ? {}
+                : { qualidade: rosto.qualidade }),
+            },
+            ...(rosto.miniatura === undefined
+              ? {}
+              : { miniatura: rosto.miniatura }),
+            ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
+          })
+        }
         const reconhecida = avisar.reviu({
           trilha: rosto.trilha,
           assinaturas: {
@@ -321,6 +383,18 @@ export function montarCameraEAvisos(
             reconhecida.semelhanca,
             reconhecida.por,
           )
+          // Reconhecida pelo rosto depois da foto: sai da "Chamada" — a
+          // passagem já tem nome. Só se for a pessoa da foto.
+          const passagem =
+            atual === undefined ? undefined : passagens.ler(atual)
+          if (
+            passagem !== undefined &&
+            reconhecida.por === 'rosto' &&
+            passagem.reconhecida?.por !== 'rosto' &&
+            (passagem.trilha === undefined || passagem.trilha === rosto.trilha)
+          ) {
+            passagens.anotarReconhecimento(passagem.id, reconhecida)
+          }
         }
       },
       aoMelhorarRosto: (jpeg) => {
@@ -361,6 +435,18 @@ export function montarCameraEAvisos(
               )
             }
           })
+      },
+      aoInvadir: (chegada) => {
+        servidor.log.warn(
+          { camera: nome(), passagem: atual, ...chegada },
+          'câmera: invasão',
+        )
+        void avisar.invadiu({
+          motivo: chegada.motivo === 'entrou' ? 'entrou' : 'parada',
+          ...(atual === undefined ? {} : { passagemId: atual }),
+          ...(chegada.trilha === undefined ? {} : { trilha: chegada.trilha }),
+          ...(chegada.nome === undefined ? {} : { nome: chegada.nome }),
+        })
       },
       aoSair: (duracaoS) => {
         servidor.log.info({ camera: nome(), duracaoS }, 'câmera: a pessoa saiu')
@@ -423,6 +509,7 @@ export function montarCameraEAvisos(
     rostos,
     nomear,
     canais,
+    canaisDaInvasao,
     // Como se alguém tivesse chegado agora à principal, com a foto da última
     // passagem.
     testarCampainha: async () => {
@@ -430,6 +517,12 @@ export function montarCameraEAvisos(
       const principal = cameras.ativa().id
       const aviso = avisos.get(principal) ?? novoAviso(principal)
       await aviso.naPorta(ultima === undefined ? {} : { passagemId: ultima.id })
+    },
+    testarSirene: async () => {
+      const ultima = passagens.ultimaComFoto()
+      const principal = cameras.ativa().id
+      const aviso = avisos.get(principal) ?? novoAviso(principal)
+      await aviso.invadiu(ultima === undefined ? {} : { passagemId: ultima.id })
     },
   })
 

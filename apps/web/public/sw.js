@@ -8,9 +8,11 @@
  * ar mostraria um Zelo que parece funcionar e não funciona.
  *
  * A carga vem da API cifrada (Web Push, RFC 8291) e só é aberta aqui:
- * `{ titulo, texto, url, publico }`. `url` é relativa — resolve contra a
- * origem de quem assinou (o painel no tailnet). `publico` é o link assinado
- * da foto pelo Tailscale Funnel, que abre fora de casa sem VPN.
+ * `{ titulo, texto, url, publico, tag, acoes }`. `url` é relativa — resolve
+ * contra a origem de quem assinou (o painel no tailnet). `publico` é o link
+ * assinado da foto pelo Tailscale Funnel, que abre fora de casa sem VPN.
+ * `acoes` são os botões da notificação — hoje só o "Reiniciar câmeras" do
+ * aviso de câmera fora do ar.
  */
 
 self.addEventListener('push', (evento) => {
@@ -23,10 +25,26 @@ self.addEventListener('push', (evento) => {
       data: { url: dado.url ?? '/', publico: dado.publico },
       // Cada passagem é um aviso próprio: um não pode substituir o anterior.
       // A campainha fica na tela até ser tocada e vibra como campainha
-      // (Android; o iOS ignora a vibração e usa o som padrão).
-      requireInteraction: dado.tag === 'camera-porta',
+      // (Android; o iOS ignora a vibração e usa o som padrão). A câmera fora
+      // do ar também fica: ela espera o dono mandar reiniciar.
+      requireInteraction:
+        dado.tag === 'camera-porta' ||
+        dado.tag === 'camera-fora_do_ar' ||
+        dado.tag === 'camera-invasao',
+      ...(Array.isArray(dado.acoes)
+        ? {
+            actions: dado.acoes.map((acao) => ({
+              action: acao.acao,
+              title: acao.titulo,
+            })),
+          }
+        : {}),
       ...(dado.tag === 'camera-porta'
         ? { vibrate: [300, 120, 300, 120, 700] }
+        : {}),
+      // Invasão vibra como sirene: longa e repetida (Android).
+      ...(dado.tag === 'camera-invasao'
+        ? { vibrate: [800, 200, 800, 200, 800, 200, 800] }
         : {}),
     }),
   )
@@ -62,11 +80,11 @@ async function painelAlcancavel() {
  * a foto, e subindo o microfone que pede permissão. A página retira este id na
  * carga e ao voltar para a frente (`src/foto-pendente.ts`).
  */
-async function guardarPendente(id) {
+async function guardarPendente(id, chave = '/__foto-pendente') {
   try {
     const caixa = await caches.open('zelo-push')
     await caixa.put(
-      '/__foto-pendente',
+      chave,
       new Response(JSON.stringify({ id, em: Date.now() }), {
         headers: { 'content-type': 'application/json' },
       }),
@@ -81,6 +99,11 @@ self.addEventListener('notificationclick', (evento) => {
   const dado = evento.notification.data ?? {}
   const destino = new URL(dado.url ?? '/', self.location.origin).href
   const foto = new URL(destino).searchParams.get('foto')
+  // Câmera fora do ar: o botão "Reiniciar câmeras" e o toque no aviso fazem o
+  // mesmo — o painel abre na câmera e manda reiniciar todas.
+  const reiniciar =
+    evento.action === 'reiniciar' ||
+    new URL(destino).searchParams.get('cameras') === 'reiniciar'
 
   evento.waitUntil(
     (async () => {
@@ -88,11 +111,23 @@ self.addEventListener('notificationclick', (evento) => {
         return self.clients.openWindow(dado.publico)
       }
       if (foto !== null) await guardarPendente(foto)
+      if (reiniciar) await guardarPendente('todas', '/__cameras-pendente')
 
       const janelas = await self.clients.matchAll({
         type: 'window',
         includeUncontrolled: true,
       })
+      if (janelas.length > 0 && reiniciar) {
+        for (const janela of janelas) {
+          janela.postMessage({ tipo: 'reiniciar-cameras' })
+        }
+        try {
+          await janelas[0].focus()
+        } catch {
+          // Como na foto: a página acha o pedido guardado ao aparecer.
+        }
+        return undefined
+      }
       // Painel já aberto: **avisa**, não navega. `navigate()` recarregava a
       // página, e no iPhone recarregar o painel instalado é pedir o microfone
       // de novo. Avisa todas: a primeira da lista pode ser a congelada.

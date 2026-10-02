@@ -17,6 +17,7 @@ import {
   VALIDADE_DA_APARENCIA_MS,
   type AmostraDeRosto,
   type AparenciaDatada,
+  type Genero,
   type OrigemDaAmostra,
   type PessoaConhecida,
 } from '../../domain/services/reconhecer-rosto.js'
@@ -53,6 +54,7 @@ interface PessoaDoFormatoAntigo {
   readonly assinaturas?: readonly (readonly number[])[]
   readonly rostos?: readonly AmostraDeRosto[]
   readonly aparencias?: readonly AparenciaDatada[]
+  readonly genero?: Genero
 }
 
 /**
@@ -128,8 +130,25 @@ export class RostosConhecidos implements RepositorioDeRostos {
 
     this.#gravar([
       ...outras,
-      { nome: existente?.nome ?? nome, rostos, aparencias },
+      {
+        nome: existente?.nome ?? nome,
+        rostos,
+        aparencias,
+        ...(existente?.genero === undefined
+          ? {}
+          : { genero: existente.genero }),
+      },
     ])
+  }
+
+  definirGenero(nome: string, genero: Genero | null): void {
+    this.#gravar(
+      this.listar().map((pessoa) => {
+        if (pessoa.nome.toLowerCase() !== nome.toLowerCase()) return pessoa
+        const { genero: _antigo, ...resto } = pessoa
+        return genero === null ? resto : { ...resto, genero }
+      }),
+    )
   }
 
   esquecer(nome: string): void {
@@ -217,8 +236,9 @@ function migrar(pessoa: PessoaDoFormatoAntigo): PessoaConhecida {
   const aparencias = (pessoa.aparencias ?? []).map((vista) =>
     vista.id === undefined ? { ...vista, id: idDoVetor(vista.vetor) } : vista,
   )
+  const genero = pessoa.genero === undefined ? {} : { genero: pessoa.genero }
   if (pessoa.rostos !== undefined) {
-    return { nome: pessoa.nome, rostos: pessoa.rostos, aparencias }
+    return { nome: pessoa.nome, rostos: pessoa.rostos, aparencias, ...genero }
   }
   const rostos: AmostraDeRosto[] = []
   for (const vetor of pessoa.assinaturas ?? []) {
@@ -233,7 +253,7 @@ function migrar(pessoa: PessoaDoFormatoAntigo): PessoaConhecida {
       qualidade: null,
     })
   }
-  return { nome: pessoa.nome, rostos, aparencias }
+  return { nome: pessoa.nome, rostos, aparencias, ...genero }
 }
 
 function idDoVetor(vetor: readonly number[]): string {

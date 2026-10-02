@@ -41,12 +41,14 @@ import numpy as np
 
 from .audio import DetectorDeFim, Microfone, MicrofoneIndisponivel
 from .audio.listar import inventario
+from .avisos import FilaDeAvisos
 from .audio.reproducao import (
     AltoFalanteIndisponivel,
     Falante,
     achar_entrada,
     campainha,
     achar_saida,
+    sirene,
 )
 from .audio.vigia import (
     VigiaDeDispositivos,
@@ -541,8 +543,12 @@ def _tocar_campainha(
     falante: Falante,
     sintetizador,  # noqa: ANN001
     texto: str,
+    som_do_aviso: str = "campainha",
 ) -> None:
     """O "dim-dom" e a frase de quem chegou à porta — aqui e nos navegadores.
+
+    Com `som_do_aviso="sirene"`, é a sirene da zona de invasão no lugar do
+    "dim-dom".
 
     O mesmo áudio vai à placa da máquina e, pelo `FalanteRemoto` sem destino,
     a todo painel aberto: o celular na Tela de Início, o notebook. A campainha
@@ -550,7 +556,11 @@ def _tocar_campainha(
     nem por cima dela.
     """
     remoto = FalanteRemoto(cerebro, sintetizador.taxa_de_amostragem, aviso=True)
-    som = campainha(sintetizador.taxa_de_amostragem)
+    som = (
+        sirene(sintetizador.taxa_de_amostragem)
+        if som_do_aviso == "sirene"
+        else campainha(sintetizador.taxa_de_amostragem)
+    )
     falante.enfileirar(som)
     remoto.enfileirar(som)
     for pedaco in sintetizador.sintetizar_em_pedacos(texto):
@@ -901,12 +911,13 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
     # Frases que a API manda dizer sem ninguém ter perguntado — o aviso da
     # câmera. Esperam o laço do microfone pelo mesmo motivo da fala remota:
     # quem é dono do alto-falante é ele, e falar por cima de uma resposta em
-    # andamento embaralharia as duas. Tamanho 2: aviso atrasado demais já não
-    # é aviso.
+    # andamento embaralharia as duas. Aviso atrasado demais já não é aviso, e
+    # campainha nova substitui a que ainda não tocou (`voice/avisos.py`).
     #
-    # Com a campainha (`True`), o aviso toca o "dim-dom" antes e sai também em
-    # todo navegador com o painel aberto — o celular e o outro computador.
-    avisos: queue.Queue[tuple[str, bool]] = queue.Queue(maxsize=2)
+    # Com a campainha, o aviso toca o "dim-dom" antes e sai também em todo
+    # navegador com o painel aberto — o celular e o outro computador. Com a
+    # sirene, o mesmo caminho, com a sirene da zona de invasão.
+    avisos = FilaDeAvisos()
 
     # Um estado por satélite (fase 9).
     #
@@ -1096,10 +1107,14 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
         if tipo == "falar":
             texto = str(ordem.get("texto", "")).strip()
             if texto:
-                try:
-                    avisos.put_nowait((texto, bool(ordem.get("campainha"))))
-                except queue.Full:
-                    print(f"{AMBAR}aviso descartado (fila cheia): {texto}{FIM}")
+                som = (
+                    "sirene"
+                    if ordem.get("sirene")
+                    else "campainha"
+                    if ordem.get("campainha")
+                    else ""
+                )
+                avisos.por(texto, som, time.monotonic())
             return
 
         if tipo == "calar":
@@ -1254,20 +1269,18 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
                     # nesta sala enquanto o telefone respondia.
                     continue
 
-                try:
-                    aviso = avisos.get_nowait()
-                except queue.Empty:
-                    pass
-                else:
-                    texto, com_campainha = aviso
-                    print(
-                        f"{AMBAR}● {'CAMPAINHA' if com_campainha else 'AVISO'}{FIM}"
-                        f"  {texto}"
+                aviso = avisos.tirar(time.monotonic())
+                if aviso is not None:
+                    rotulo = {"campainha": "CAMPAINHA", "sirene": "INVASÃO"}.get(
+                        aviso.som, "AVISO"
                     )
-                    if com_campainha:
-                        _tocar_campainha(cerebro, falante, sintetizador, texto)
+                    print(f"{AMBAR}● {rotulo}{FIM}  {aviso.texto}")
+                    if aviso.som:
+                        _tocar_campainha(
+                            cerebro, falante, sintetizador, aviso.texto, aviso.som
+                        )
                     else:
-                        _falar(falante, sintetizador, texto)
+                        _falar(falante, sintetizador, aviso.texto)
                     # A própria fala volta pela caixa: sem descartar, o "senhor"
                     # do aviso chegaria ao detector de wake word.
                     microfone.descartar_acumulado()

@@ -83,12 +83,14 @@ def comparar(referencia: np.ndarray, atual: np.ndarray) -> Medida:
     dx_n, dy_n, correlacao = _correlacao_de_fase(
         referencia.astype(np.float32), atual.astype(np.float32)
     )
-    alinhada = (
+    # `bool` do Python: as comparações com o numpy dão `numpy.bool`, que o
+    # `json.dumps` do estado recusa — derrubou o vídeo e o YOLO em 2026-10-02.
+    alinhada = bool(
         correlacao >= CORRELACAO_MINIMA
         and abs(dx_n) <= DESLOCAMENTO_MAXIMO
         and abs(dy_n) <= DESLOCAMENTO_MAXIMO
     )
-    return Medida(alinhada, dx_n, dy_n, float(correlacao))
+    return Medida(alinhada, float(dx_n), float(dy_n), float(correlacao))
 
 
 class AncoraDaZona:
@@ -98,7 +100,14 @@ class AncoraDaZona:
         self._arquivo = arquivo
         self.referencia: np.ndarray | None = None
         if arquivo is not None and arquivo.is_file():
-            lida = cv2.imread(str(arquivo), cv2.IMREAD_GRAYSCALE)
+            # `imdecode` e não `imread`: o ultralytics troca o `cv2.imread` do
+            # processo inteiro por um que devolve o cinza como (A, L, 1). Da
+            # segunda sessão em diante (o YOLO já importado), a referência
+            # salva era recusada pelo formato e refeita do quadro do momento —
+            # com quem estivesse na frente da câmera (2026-10-02).
+            lida = cv2.imdecode(np.fromfile(arquivo, np.uint8), cv2.IMREAD_GRAYSCALE)
+            if lida is not None and lida.ndim == 3:
+                lida = lida[..., 0]
             if lida is not None and lida.shape == (ALTURA, LARGURA):
                 self.referencia = lida
         self.alinhada = True
@@ -128,11 +137,19 @@ class AncoraDaZona:
         if self._arquivo is not None:
             self._arquivo.unlink(missing_ok=True)
 
-    def observar(self, bgr: np.ndarray) -> Medida | None:
-        """Compara e atualiza. Sem referência, não há o que comparar."""
+    def observar(self, bgr: np.ndarray, pode_desalinhar: bool = True) -> Medida | None:
+        """Compara e atualiza. Sem referência, não há o que comparar.
+
+        `pode_desalinhar=False`: a câmera não recebeu PTZ, então não pode ter
+        girado — uma medida "fora do lugar" é gente cobrindo a cena e é
+        ignorada. Voltar ao lugar continua valendo sempre.
+        """
         if self.referencia is None:
             return None
         medida = comparar(self.referencia, miniatura(bgr))
+        if not medida.alinhada and not pode_desalinhar and self.alinhada:
+            self._contrarias = 0
+            return medida
         if medida.alinhada == self.alinhada:
             self._contrarias = 0
         else:

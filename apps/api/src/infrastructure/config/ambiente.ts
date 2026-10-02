@@ -202,6 +202,8 @@ const EsquemaAmbiente = z.object({
     ),
   /** Som da biblioteca da Amazon tocado antes da frase. */
   ALEXA_SOM: z.string().min(1).default('amzn_sfx_doorbell_chime_02'),
+  /** O som da zona de invasão na Alexa — o alarme da biblioteca da Amazon. */
+  ALEXA_SIRENE: z.string().min(1).default('amzn_sfx_scifi_alarm_04'),
   /** O proxy de login da Amazon, em 127.0.0.1 — usado uma vez. */
   ALEXA_PORTA_LOGIN: z.coerce.number().int().min(1).max(65_535).default(3456),
 

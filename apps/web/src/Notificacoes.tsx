@@ -59,7 +59,22 @@ export function Notificacoes(): React.JSX.Element {
       <Push estado={estado} pedir={pedir} />
       <WhatsApp estado={estado} pedir={pedir} />
       <Alexa estado={estado} pedir={pedir} />
-      <CanaisDaCampainha estado={estado} pedir={pedir} />
+      <CanaisDoAviso
+        titulo="campainha da porta toca em"
+        descricao="Quando alguém encosta na zona da porta (âmbar). A zona se desenha na camada da câmera (7)."
+        canais={estado.campainha}
+        aoMudar={(canais) => {
+          pedir({ tipo: 'campainha.canais', canais })
+        }}
+      />
+      <CanaisDoAviso
+        titulo="sirene de invasão toca em"
+        descricao="Quando alguém encosta na zona de invasão (vermelha): sirene em vez da campainha, e a mesma foto e o mesmo “você conhece?”."
+        canais={estado.invasao}
+        aoMudar={(canais) => {
+          pedir({ tipo: 'invasao.canais', canais })
+        }}
+      />
 
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <h3 className="rotulo-hud text-accent">pessoas conhecidas</h3>
@@ -134,6 +149,14 @@ export function Notificacoes(): React.JSX.Element {
           }}
         >
           testar campainha
+        </Botao>
+        <Botao
+          aoClicar={() => {
+            setResultado(undefined)
+            pedir({ tipo: 'sirene.testar' })
+          }}
+        >
+          testar sirene
         </Botao>
         {resultado !== undefined && (
           <span
@@ -469,33 +492,32 @@ const CANAIS: readonly {
 ]
 
 /**
- * Onde a campainha da porta toca. Cada canal liga e desliga sozinho; o
- * Google (Nest) entra aqui quando houver o adaptador.
+ * Onde um aviso toca — a campainha da porta, ou a sirene de invasão. Cada
+ * canal liga e desliga sozinho; o Google (Nest) entra aqui quando houver o
+ * adaptador.
  */
-function CanaisDaCampainha({
-  estado,
-  pedir,
+function CanaisDoAviso({
+  titulo,
+  descricao,
+  canais,
+  aoMudar,
 }: {
-  estado: Estado
-  pedir: (pedido: PedidoDeNotificacao) => void
+  titulo: string
+  descricao: string
+  canais: Estado['campainha']
+  aoMudar: (canais: Estado['campainha']) => void
 }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-2 border-t border-border pt-4">
-      <h3 className="rotulo-hud text-accent">campainha da porta toca em</h3>
-      <p className="text-xs text-muted-foreground">
-        Quando alguém chega à zona da porta vindo de fora. A zona se desenha na
-        camada da câmera (7).
-      </p>
+      <h3 className="rotulo-hud text-accent">{titulo}</h3>
+      <p className="text-xs text-muted-foreground">{descricao}</p>
       {CANAIS.map(({ chave, rotulo }) => (
         <label key={chave} className="flex cursor-pointer items-center gap-3">
           <input
             type="checkbox"
-            checked={estado.campainha[chave]}
+            checked={canais[chave]}
             onChange={(evento) => {
-              pedir({
-                tipo: 'campainha.canais',
-                canais: { ...estado.campainha, [chave]: evento.target.checked },
-              })
+              aoMudar({ ...canais, [chave]: evento.target.checked })
             }}
             className="h-4 w-4 accent-(--color-accent)"
           />

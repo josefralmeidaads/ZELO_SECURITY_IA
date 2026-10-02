@@ -40,13 +40,15 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { Audio } from './Audio.js'
 import { Camera } from './Camera.js'
-import { aoPedirFoto } from './foto-pendente.js'
+import { Chamada } from './Chamada.js'
+import { aoPedirFoto, aoPedirReinicioDasCameras } from './foto-pendente.js'
 import { FotoDaPassagem } from './FotoDaPassagem.js'
 import { Memoria } from './Memoria.js'
 import { Biometria } from './Biometria.js'
 import { ConfigCamera } from './ConfigCamera.js'
 import { Notificacoes } from './Notificacoes.js'
 import { Rotinas } from './Rotinas.js'
+import { reiniciarTodasAsCameras } from './use-cameras.js'
 import { usePainel } from './use-painel.js'
 
 type NomeDeCamada =
@@ -60,6 +62,7 @@ type NomeDeCamada =
   | 'avisos'
   | 'cameras'
   | 'biometria'
+  | 'chamada'
 
 const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
   [
@@ -73,6 +76,7 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'avisos', rotulo: 'avisos', atalho: '8' },
     { id: 'cameras', rotulo: 'config. câmera', atalho: '9' },
     { id: 'biometria', rotulo: 'biometria', atalho: '0' },
+    { id: 'chamada', rotulo: 'chamada', atalho: 'c' },
   ]
 
 const CHAVE_DA_MOLDURA = 'iron:moldura'
@@ -162,6 +166,20 @@ export function App(): React.JSX.Element {
     [],
   )
 
+  // Push de câmera fora do ar tocado: reinicia todas e abre a câmera, para o
+  // dono ver voltar. Tira o `?cameras=` da URL: recarregar não reinicia de novo.
+  useEffect(
+    () =>
+      aoPedirReinicioDasCameras(() => {
+        if (new URLSearchParams(window.location.search).has('cameras')) {
+          window.history.replaceState(null, '', window.location.pathname)
+        }
+        reiniciarTodasAsCameras()
+        abrirCamada('camera')
+      }),
+    [abrirCamada],
+  )
+
   /**
    * Qual camada está aberta: **o pedido mais recente ganha**.
    *
@@ -214,7 +232,7 @@ export function App(): React.JSX.Element {
     [abrirCamada],
   )
 
-  // Atalhos `1` a `8`. Ignorados enquanto se digita, senão escrever "1" numa
+  // Atalhos `1` a `0`, e `c` para a Chamada. Ignorados enquanto se digita, senão escrever "1" numa
   // frase abriria o histórico no meio da palavra.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent): void => {
@@ -514,10 +532,21 @@ export function App(): React.JSX.Element {
         {camada === 'biometria' && <Biometria />}
       </Camada>
 
+      <Camada
+        aberta={camada === 'chamada'}
+        titulo="Chamada"
+        descricao="Quem passou pelas câmeras e ainda não tem nome. Nomear ensina ao Zelo todos os rostos e roupas daquela passagem; nada substitui o que já está guardado."
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="tela"
+      >
+        {camada === 'chamada' && <Chamada />}
+      </Camada>
+
       {/* A foto de uma passagem: é onde o push abre quando é tocado. */}
       <Camada
         aberta={foto !== undefined}
-        titulo="Pessoa na câmera da entrada"
+        titulo="Pessoa na câmera"
         aoFechar={fecharFoto}
         largura="tela"
       >

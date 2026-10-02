@@ -67,9 +67,21 @@ export function Camera(): React.JSX.Element {
   // lê pelo ref — ele não re-renderiza o React a cada quadro.
   const [rascunho, setRascunho] = useState<[number, number][] | undefined>()
   const rascunhoRef = useRef(rascunho)
+  // Qual zona: a da campainha (âmbar) ou a de invasão (vermelha, sirene).
+  const [tipoDaZona, setTipoDaZona] = useState<TipoDeZona>('porta')
+  const tipoDaZonaRef = useRef(tipoDaZona)
+  // Como desenhar (2026-10-02): **retas** — cada clique é um canto, e a
+  // linha reta acompanha o mouse até o próximo, para ver o que vai sair antes
+  // de clicar — ou **retângulo**, arrastando.
+  const [ferramenta, setFerramenta] = useState<Ferramenta>('retas')
+  // Onde o mouse está, para a reta de prévia; e onde o arraste começou.
+  const cursorRef = useRef<[number, number] | undefined>(undefined)
+  const arrasteRef = useRef<[number, number] | undefined>(undefined)
   useEffect(() => {
     rascunhoRef.current = rascunho
-  }, [rascunho])
+    tipoDaZonaRef.current = tipoDaZona
+    if (rascunho === undefined) cursorRef.current = undefined
+  }, [rascunho, tipoDaZona])
 
   const pedirAsCameras = cameras.pedir
   const salvarZona = (pontos: readonly [number, number][]): void => {
@@ -77,6 +89,7 @@ export function Camera(): React.JSX.Element {
     pedirAsCameras({
       tipo: 'zona',
       id: ativa.id,
+      qual: tipoDaZona,
       zonaDaPorta: pontos
         .map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`)
         .join(';'),
@@ -119,6 +132,7 @@ export function Camera(): React.JSX.Element {
     let encerrado = false
     // A zona da porta e se a câmera está na posição dela — chegam no `estado`.
     let zona: readonly (readonly number[])[] | null = null
+    let zonaDeInvasao: readonly (readonly number[])[] | null = null
     let zonaNoLugar: boolean | null = null
     let deslocamento: readonly number[] = [0, 0]
 
@@ -155,18 +169,34 @@ export function Camera(): React.JSX.Element {
       }
       const emEdicao = rascunhoRef.current
       if (emEdicao !== undefined) {
-        desenharZona(contexto, emEdicao, largura, altura, cores, true)
-      } else if (zona !== null && zonaNoLugar !== false) {
+        desenharZona(contexto, emEdicao, largura, altura, cores, {
+          tipo: tipoDaZonaRef.current,
+          rascunho: true,
+          cursor: cursorRef.current,
+        })
+      } else if (zonaNoLugar !== false) {
         // Presa ao chão: acompanha o pequeno desvio do motor. Com a câmera
         // girada (`zonaNoLugar` falso), não aparece — e a campainha cala.
         const [dx = 0, dy = 0] = deslocamento
-        desenharZona(
-          contexto,
-          zona.map(([x = 0, y = 0]) => [x + dx, y + dy]),
-          largura,
-          altura,
-          cores,
-        )
+        const noChao = (pontos: readonly (readonly number[])[]) =>
+          pontos.map(([x = 0, y = 0]) => [x + dx, y + dy])
+        if (zona !== null) {
+          desenharZona(contexto, noChao(zona), largura, altura, cores, {
+            tipo: 'porta',
+          })
+        }
+        if (zonaDeInvasao !== null) {
+          desenharZona(
+            contexto,
+            noChao(zonaDeInvasao),
+            largura,
+            altura,
+            cores,
+            {
+              tipo: 'invasao',
+            },
+          )
+        }
       }
       desenharPessoas(contexto, daqui, largura, altura, cores)
 
@@ -207,6 +237,7 @@ export function Camera(): React.JSX.Element {
         const evento = JSON.parse(mensagem.data) as EventoDaCamera
         if (evento.tipo === 'estado') {
           zona = evento.zonaDaPorta ?? null
+          zonaDeInvasao = evento.zonaDeInvasao ?? null
           zonaNoLugar = evento.zonaNoLugar ?? null
           deslocamento = evento.zonaDeslocamento ?? [0, 0]
           setEstado(evento)
@@ -338,13 +369,41 @@ export function Camera(): React.JSX.Element {
               className="absolute inset-0 cursor-crosshair"
               onPointerDown={(evento) => {
                 evento.stopPropagation()
-                const caixa = evento.currentTarget.getBoundingClientRect()
-                const x = (evento.clientX - caixa.left) / caixa.width
-                const y = (evento.clientY - caixa.top) / caixa.height
-                setRascunho((atual) => [
-                  ...(atual ?? []),
-                  [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))],
-                ])
+                const ponto = pontoNaImagem(evento)
+                if (ferramenta === 'retangulo') {
+                  evento.currentTarget.setPointerCapture(evento.pointerId)
+                  arrasteRef.current = ponto
+                  setRascunho(retangulo(ponto, ponto))
+                  return
+                }
+                setRascunho((atual) => {
+                  const pontos = atual ?? []
+                  // Clicar de novo no primeiro canto fecha a zona.
+                  const primeiro = pontos[0]
+                  if (
+                    pontos.length >= 3 &&
+                    primeiro !== undefined &&
+                    Math.hypot(ponto[0] - primeiro[0], ponto[1] - primeiro[1]) <
+                      FECHAR_NO_PRIMEIRO
+                  ) {
+                    return pontos
+                  }
+                  return [...pontos, ponto]
+                })
+              }}
+              onPointerMove={(evento) => {
+                const ponto = pontoNaImagem(evento)
+                cursorRef.current = ponto
+                const inicio = arrasteRef.current
+                if (ferramenta === 'retangulo' && inicio !== undefined) {
+                  setRascunho(retangulo(inicio, ponto))
+                }
+              }}
+              onPointerUp={() => {
+                arrasteRef.current = undefined
+              }}
+              onPointerLeave={() => {
+                cursorRef.current = undefined
               }}
             />
           )}
@@ -357,9 +416,46 @@ export function Camera(): React.JSX.Element {
               evento.stopPropagation()
             }}
           >
+            <Controle
+              rotulo="campainha"
+              titulo="Zona da campainha (âmbar): quem pisa toca a campainha"
+              ativo={tipoDaZona === 'porta'}
+              aoClicar={() => {
+                setTipoDaZona('porta')
+              }}
+            />
+            <Controle
+              rotulo="invasão"
+              titulo="Zona de invasão (vermelha): quem pisa dispara a sirene"
+              ativo={tipoDaZona === 'invasao'}
+              aoClicar={() => {
+                setTipoDaZona('invasao')
+              }}
+            />
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+            <Controle
+              rotulo="retas"
+              titulo="Clique cada canto: a reta acompanha o mouse até o próximo"
+              ativo={ferramenta === 'retas'}
+              aoClicar={() => {
+                setFerramenta('retas')
+                setRascunho([])
+              }}
+            />
+            <Controle
+              rotulo="retângulo"
+              titulo="Arraste para desenhar um retângulo"
+              ativo={ferramenta === 'retangulo'}
+              aoClicar={() => {
+                setFerramenta('retangulo')
+                setRascunho([])
+              }}
+            />
             <span className="text-xs">
-              Clique os cantos da zona da porta
-              {ativa === undefined ? '' : ` da ${ativa.nome}`} ·{' '}
+              {ferramenta === 'retangulo'
+                ? 'Arraste sobre o vídeo'
+                : 'Clique os cantos; clicar no primeiro fecha'}
+              {ativa === undefined ? '' : ` · ${ativa.nome}`} ·{' '}
               {rascunho.length} {rascunho.length === 1 ? 'ponto' : 'pontos'}
             </span>
             <Controle
@@ -382,7 +478,11 @@ export function Camera(): React.JSX.Element {
             />
             <Controle
               rotulo="apagar"
-              titulo="Voltar à zona padrão do .env"
+              titulo={
+                tipoDaZona === 'invasao'
+                  ? 'Apagar a zona de invasão'
+                  : 'Voltar à zona padrão do .env'
+              }
               aoClicar={() => {
                 salvarZona([])
               }}
@@ -460,7 +560,7 @@ export function Camera(): React.JSX.Element {
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo="zona"
-            titulo="Desenhar a zona da porta — quem chega nela toca a campainha"
+            titulo="Desenhar uma zona: a da campainha (âmbar) ou a de invasão (vermelha, sirene)"
             ativo={rascunho !== undefined}
             aoClicar={() => {
               setRascunho((atual) => (atual === undefined ? [] : undefined))
@@ -1010,6 +1110,38 @@ const VERDE = '#16a34a'
 /** A zona da porta: âmbar, para não se confundir com a caixa de pessoa. */
 const AMBAR = '#f59e0b'
 
+/** A zona de invasão: vermelha — é a da sirene. */
+const VERMELHO = '#dc2626'
+
+type TipoDeZona = 'porta' | 'invasao'
+type Ferramenta = 'retas' | 'retangulo'
+
+/** Distância (de 0 a 1) do primeiro canto em que o clique fecha a zona. */
+const FECHAR_NO_PRIMEIRO = 0.02
+
+/** O ponto do evento em coordenadas de 0 a 1 da imagem. */
+function pontoNaImagem(
+  evento: React.PointerEvent<HTMLElement>,
+): [number, number] {
+  const caixa = evento.currentTarget.getBoundingClientRect()
+  const x = (evento.clientX - caixa.left) / caixa.width
+  const y = (evento.clientY - caixa.top) / caixa.height
+  return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))]
+}
+
+/** Os quatro cantos do retângulo entre dois pontos. */
+function retangulo(
+  [x1, y1]: [number, number],
+  [x2, y2]: [number, number],
+): [number, number][] {
+  return [
+    [x1, y1],
+    [x2, y1],
+    [x2, y2],
+    [x1, y2],
+  ]
+}
+
 interface EstadoDaCamera {
   tipo?: 'estado'
   fase: string
@@ -1023,6 +1155,8 @@ interface EstadoDaCamera {
   seguindo?: boolean
   /** O chão da porta, em pontos de 0 a 1 — ou nada. */
   zonaDaPorta?: number[][] | null
+  /** A zona de invasão — a sirene. */
+  zonaDeInvasao?: number[][] | null
   /** A câmera está onde a zona foi desenhada? `null`: ainda sem referência. */
   zonaNoLugar?: boolean | null
   /** Quanto a cena andou desde o desenho, de 0 a 1 — a zona acompanha. */
@@ -1130,8 +1264,9 @@ function Carregando({
             reiniciar a câmera
           </button>
           <p className="max-w-md text-xs text-muted-foreground">
-            Ou diga: "Ei Zelo, as câmeras estão com erro" — ele reinicia todas e
-            diz como cada uma ficou.
+            Ou diga: "Ei Zelo, reinicie as câmeras" — ele reinicia todas e diz
+            como cada uma ficou. Fora do ar por mais de um minuto, o Zelo avisa
+            no celular, e tocar no aviso reinicia.
           </p>
         </>
       )}
@@ -1151,12 +1286,22 @@ function desenharZona(
   largura: number,
   altura: number,
   cores: Cores,
-  rascunho = false,
+  {
+    tipo,
+    rascunho = false,
+    cursor,
+  }: {
+    tipo: TipoDeZona
+    rascunho?: boolean
+    /** Onde o mouse está: a reta de prévia até o próximo canto. */
+    cursor?: readonly [number, number] | undefined
+  },
 ): void {
   const escala = altura / 540
+  const cor = tipo === 'invasao' ? VERMELHO : AMBAR
   contexto.save()
-  contexto.strokeStyle = AMBAR
-  contexto.fillStyle = AMBAR
+  contexto.strokeStyle = cor
+  contexto.fillStyle = cor
   contexto.lineWidth = (rascunho ? 3 : 2) * escala
   contexto.setLineDash(rascunho ? [] : [8 * escala, 6 * escala])
   contexto.beginPath()
@@ -1166,6 +1311,25 @@ function desenharZona(
   })
   if (!rascunho || zona.length >= 3) contexto.closePath()
   contexto.stroke()
+  if (!rascunho && tipo === 'invasao') {
+    // Um véu vermelho por dentro: a de invasão se vê de longe.
+    contexto.globalAlpha = 0.12
+    contexto.fill()
+    contexto.globalAlpha = 1
+  }
+  const ultimo = zona.at(-1)
+  if (rascunho && cursor !== undefined && ultimo !== undefined) {
+    // A reta que o próximo clique vai fazer, e a que fecharia a zona.
+    const [ux = 0, uy = 0] = ultimo
+    const [px = 0, py = 0] = zona[0] ?? ultimo
+    contexto.setLineDash([4 * escala, 4 * escala])
+    contexto.beginPath()
+    contexto.moveTo(ux * largura, uy * altura)
+    contexto.lineTo(cursor[0] * largura, cursor[1] * altura)
+    if (zona.length >= 2) contexto.lineTo(px * largura, py * altura)
+    contexto.stroke()
+    contexto.setLineDash([])
+  }
   if (rascunho) {
     // Os cantos, para ver onde cada clique caiu.
     for (const [x = 0, y = 0] of zona) {
@@ -1182,10 +1346,14 @@ function desenharZona(
 
   const [x = 0, y = 0] = zona[0] ?? []
   contexto.setLineDash([])
-  contexto.fillStyle = AMBAR
+  contexto.fillStyle = cor
   contexto.font = `600 ${String(Math.round(13 * escala))}px ${cores.fonte}`
   contexto.textBaseline = 'bottom'
-  contexto.fillText('porta', x * largura + 4 * escala, y * altura - 3 * escala)
+  contexto.fillText(
+    tipo === 'invasao' ? 'invasão' : 'porta',
+    x * largura + 4 * escala,
+    y * altura - 3 * escala,
+  )
   contexto.restore()
 }
 

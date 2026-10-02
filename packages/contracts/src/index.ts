@@ -724,6 +724,38 @@ export const AmostraDaBiometriaSchema = z.object({
  * Tudo o que a camada de notificações mostra. Empurrado inteiro a cada
  * mudança — é pouco, e mandar o todo evita dois lados discordando do estado.
  */
+/** Uma passagem pela câmera — o que a tela da foto e a "Chamada" mostram. */
+export const PassagemDaCameraSchema = z.object({
+  tipo: z.literal('passagem'),
+  id: z.string(),
+  em: z.string(),
+  confianca: z.number(),
+  /** Em qual câmera — ausente nas passagens de antes de 2026-10-02. */
+  camera: z.string().optional(),
+  /** A foto sai depois da detecção, quando a pessoa entra inteira no quadro. */
+  temFoto: z.boolean(),
+  temRecorte: z.boolean(),
+  /** O rosto ampliado refeito pelo CodeFormer — inventa detalhe, só para ver. */
+  temRostoIA: z.boolean().optional(),
+  /** O recorte é um rosto de frente (reconhece para sempre). */
+  rostoVisivel: z.boolean(),
+  /** Dá para nomear e reconhecer depois — pelo rosto ou pela roupa. */
+  reconhecivel: z.boolean(),
+  reconhecida: z
+    .object({
+      nome: z.string(),
+      semelhanca: z.number(),
+      por: z.enum(['rosto', 'aparencia']),
+    })
+    .nullable(),
+  /** A resposta do dono: nome, `null` para anônima, ausente se não respondeu. */
+  nome: z.string().nullable().optional(),
+  /** Quantos rostos e roupas a passagem guardou — o que nomear ensina. */
+  amostras: z.object({ rostos: z.number(), roupas: z.number() }).optional(),
+})
+
+export type PassagemDaCamera = z.infer<typeof PassagemDaCameraSchema>
+
 export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('estado'),
@@ -751,6 +783,8 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     }),
     /** Onde a campainha da porta toca. */
     campainha: CanaisDaCampainhaSchema,
+    /** Onde a sirene da zona de invasão toca — os mesmos canais. */
+    invasao: CanaisDaCampainhaSchema,
     /** Câmera e YOLO rodando mesmo com o painel fechado. */
     vigilancia: z.boolean(),
     /** A biometria: quem o dono já nomeou, e cada amostra guardada. */
@@ -762,33 +796,19 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
         rostos: z.array(AmostraDaBiometriaSchema),
         /** As roupas do dia — o que reconhece de costas. */
         roupas: z.array(AmostraDaBiometriaSchema),
+        /** Para a concordância das frases; ausente: neutro ("pessoa ... identificada"). */
+        genero: z.enum(['masculino', 'feminino']).optional(),
       }),
     ),
   }),
-  /** Uma passagem pela câmera — o que a tela da foto mostra. */
+  PassagemDaCameraSchema,
+  /**
+   * A "Chamada": quem passou e ainda não tem nome, da mais nova para a mais
+   * velha — para o dono nomear pelo PC (2026-10-02).
+   */
   z.object({
-    tipo: z.literal('passagem'),
-    id: z.string(),
-    em: z.string(),
-    confianca: z.number(),
-    /** A foto sai depois da detecção, quando a pessoa entra inteira no quadro. */
-    temFoto: z.boolean(),
-    temRecorte: z.boolean(),
-    /** O rosto ampliado refeito pelo CodeFormer — inventa detalhe, só para ver. */
-    temRostoIA: z.boolean().optional(),
-    /** O recorte é um rosto de frente (reconhece para sempre). */
-    rostoVisivel: z.boolean(),
-    /** Dá para nomear e reconhecer depois — pelo rosto ou pela roupa. */
-    reconhecivel: z.boolean(),
-    reconhecida: z
-      .object({
-        nome: z.string(),
-        semelhanca: z.number(),
-        por: z.enum(['rosto', 'aparencia']),
-      })
-      .nullable(),
-    /** A resposta do dono: nome, `null` para anônima, ausente se não respondeu. */
-    nome: z.string().nullable().optional(),
+    tipo: z.literal('chamada'),
+    pendentes: z.array(PassagemDaCameraSchema),
   }),
   /** O cadastro da tela Biometria, enquanto acontece. */
   z.object({
@@ -844,11 +864,19 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('alexa.desconectar') }),
   /** A campainha inteira — Zelo, navegadores, Alexa, push e WhatsApp. */
   z.object({ tipo: z.literal('campainha.testar') }),
+  /** A sirene da zona de invasão — os mesmos lugares, com o som de sirene. */
+  z.object({ tipo: z.literal('sirene.testar') }),
   z.object({
     tipo: z.literal('campainha.canais'),
     canais: CanaisDaCampainhaSchema,
   }),
+  z.object({
+    tipo: z.literal('invasao.canais'),
+    canais: CanaisDaCampainhaSchema,
+  }),
   z.object({ tipo: z.literal('passagem.ler'), id: z.string() }),
+  /** A lista da "Chamada" — vem de novo sozinha a cada mudança. */
+  z.object({ tipo: z.literal('chamada.ler') }),
   z.object({
     tipo: z.literal('passagem.nomear'),
     id: z.string(),
@@ -861,6 +889,12 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('rosto.esquecer'), nome: z.string() }),
   /** Uma amostra só — a foto errada que entrou na biometria de alguém. */
   z.object({ tipo: z.literal('rosto.esquecerAmostra'), id: z.string() }),
+  /** Masculino ou feminino, para as frases; `null` volta ao neutro. */
+  z.object({
+    tipo: z.literal('rosto.genero'),
+    nome: z.string(),
+    genero: z.enum(['masculino', 'feminino']).nullable(),
+  }),
   /** Cadastro da Biometria: por uma câmera da casa, ou pela do navegador. */
   z.object({
     tipo: z.literal('biometria.comecar'),
@@ -913,6 +947,8 @@ export const CameraConfiguradaSchema = z.object({
    * de fora toca a campainha. Ausente: a zona do `.env` (a da Entrada).
    */
   zonaDaPorta: z.string().optional(),
+  /** A zona de invasão, no mesmo formato: quem pisa nela dispara a sirene. */
+  zonaDeInvasao: z.string().optional(),
   /** Abaixar a câmera até o fim ao abrir, para a zona cair sempre no mesmo chão. */
   abaixar: z.boolean().optional(),
 })
@@ -989,11 +1025,15 @@ export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('remover'), id: z.string() }),
   /** O botão "reiniciar": a ponte fecha e reabre a câmera (todas, sem id). */
   z.object({ tipo: z.literal('reiniciar'), id: z.string().optional() }),
-  /** A zona desenhada no vídeo. Vazia: volta à do `.env`. */
+  /**
+   * A zona desenhada no vídeo. `qual`: a da campainha (`porta`, o padrão) ou
+   * a de invasão. Vazia: a da porta volta à do `.env`; a de invasão some.
+   */
   z.object({
     tipo: z.literal('zona'),
     id: z.string(),
     zonaDaPorta: z.string(),
+    qual: z.enum(['porta', 'invasao']).optional(),
   }),
 ])
 

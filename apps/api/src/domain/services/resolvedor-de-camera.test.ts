@@ -125,6 +125,8 @@ test('"as câmeras estão com erro" e "reinicie as câmeras" pedem o reparo', ()
     'reinicie as câmeras',
     'corrija a câmera do quintal',
     'as câmeras travaram',
+    'Jarvis, resete as câmeras',
+    'resetar a câmera do quintal',
   ]) {
     assert.deepEqual(resolver(frase), { tipo: 'reparar_cameras' }, frase)
   }

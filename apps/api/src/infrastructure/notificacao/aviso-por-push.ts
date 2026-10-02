@@ -104,17 +104,27 @@ export class AvisoPorPush implements CanalDeAviso {
     const aparelhos = this.aparelhos()
     if (aparelhos.length === 0) return
 
+    const foraDoAr = aviso.tipo === 'fora_do_ar'
     const carga = JSON.stringify({
       titulo: aviso.titulo,
       texto: aviso.texto,
       // Relativo de propósito: o service worker resolve contra a origem de
       // quem assinou, que é a origem que o celular consegue abrir.
-      url: aviso.passagemId === undefined ? '/' : `/?foto=${aviso.passagemId}`,
+      url: foraDoAr
+        ? '/?cameras=reiniciar'
+        : aviso.passagemId === undefined
+          ? '/'
+          : `/?foto=${aviso.passagemId}`,
       publico:
         aviso.passagemId === undefined
           ? undefined
           : this.#linkPublico?.(aviso.passagemId),
       tag: `camera-${aviso.tipo}`,
+      // O botão "Reiniciar" na própria notificação (Android e computador; o
+      // iOS não mostra botões — lá, tocar no aviso faz o mesmo).
+      ...(foraDoAr
+        ? { acoes: [{ acao: 'reiniciar', titulo: 'Reiniciar câmeras' }] }
+        : {}),
     })
 
     const falhas: unknown[] = []

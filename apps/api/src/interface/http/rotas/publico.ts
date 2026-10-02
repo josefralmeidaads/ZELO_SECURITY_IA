@@ -6,6 +6,7 @@ import type {
   Passagem,
   QualFoto,
 } from '../../../infrastructure/camera/arquivo-de-passagens.js'
+import { daCamera } from '../../../domain/services/lugar-da-camera.js'
 import type { LinkPublico } from '../../../infrastructure/camera/link-publico.js'
 
 export interface DependenciasPublicas {
@@ -146,7 +147,9 @@ function paginaDaPassagem(passagem: Passagem, bilhete: string): string {
         }</p>`
 
   return pagina(
-    'Pessoa na câmera da entrada',
+    passagem.camera === undefined
+      ? 'Pessoa na câmera'
+      : `Pessoa na câmera ${daCamera(passagem.camera)}`,
     `
 <p class="fraco">${escapar(quando)} · ${String(Math.round(passagem.confianca * 100))}% de confiança</p>
 ${reconhecida}

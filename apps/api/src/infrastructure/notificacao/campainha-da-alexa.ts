@@ -72,6 +72,8 @@ export interface OpcoesDaAlexa {
   readonly dispositivos: readonly string[]
   /** Som da biblioteca da Amazon tocado antes da frase. */
   readonly som: string
+  /** O som da zona de invasão, no lugar da campainha. */
+  readonly sirene?: string
   readonly porta: number
 }
 
@@ -242,6 +244,23 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
   }
 
   async tocar(frase: string): Promise<void> {
+    await this.#emTodos(frase, this.#opcoes.som)
+  }
+
+  /** A zona de invasão: a sirene no lugar da campainha, e a frase. */
+  async sirene(frase: string): Promise<void> {
+    await this.#emTodos(frase, this.#opcoes.sirene ?? this.#opcoes.som)
+  }
+
+  /**
+   * Só a frase, sem som antes — o nome que chegou depois da campainha ("era
+   * José francisco na porta do quintal"). Tocar de novo seria outra visita.
+   */
+  async anunciar(frase: string): Promise<void> {
+    await this.#emTodos(frase, undefined)
+  }
+
+  async #emTodos(frase: string, som: string | undefined): Promise<void> {
     const alexa = this.#alexa
     if (alexa === undefined || this.#estado !== 'conectada') {
       throw new Error('Alexa não conectada')
@@ -253,13 +272,13 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
     const resultados = await Promise.allSettled(
       this.#alvos.map(async (echo) => {
         try {
-          await this.#tocarNo(lib, echo, frase)
+          await this.#tocarNo(lib, echo, frase, som)
         } catch {
           // Uma segunda vez, 1,5 s depois. A Amazon recusa calada rotinas em
           // sequência (a campainha tocando duas vezes seguidas, 2026-10-01:
           // o iPhone tocou e o Echo não).
           await new Promise((esperar) => setTimeout(esperar, 1_500))
-          await this.#tocarNo(lib, echo, frase)
+          await this.#tocarNo(lib, echo, frase, som)
         }
       }),
     )
@@ -272,7 +291,12 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
     }
   }
 
-  #tocarNo(lib: SequenciasDaLib, echo: Serial, frase: string): Promise<void> {
+  #tocarNo(
+    lib: SequenciasDaLib,
+    echo: Serial,
+    frase: string,
+    som: string | undefined,
+  ): Promise<void> {
     return new Promise<void>((pronto, falhou) => {
       const prazo = setTimeout(() => {
         falhou(new Error(`${echo.accountName}: sem resposta da Amazon`))
@@ -281,7 +305,7 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
         lib.buildSequenceNodeStructure(
           echo.serialNumber,
           [
-            { command: 'sound', value: this.#opcoes.som },
+            ...(som === undefined ? [] : [{ command: 'sound', value: som }]),
             { command: 'speak', value: frase },
           ],
           'SerialNode',
