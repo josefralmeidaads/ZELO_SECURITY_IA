@@ -113,25 +113,7 @@ export function Notificacoes(): React.JSX.Element {
         )}
       </section>
 
-      <section className="flex flex-col gap-2 border-t border-border pt-4">
-        <label className="flex cursor-pointer items-center gap-3">
-          <input
-            type="checkbox"
-            checked={estado.vigilancia}
-            onChange={(evento) => {
-              pedir({ tipo: 'vigilancia', ligada: evento.target.checked })
-            }}
-            className="h-4 w-4 accent-(--color-accent)"
-          />
-          <span className="rotulo-hud">vigilância contínua</span>
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Mantém todas as câmeras salvas e o YOLO de cada uma rodando com o
-          painel fechado, para o aviso chegar mesmo sem ninguém olhando. Cada
-          câmera custa ~1GB de VRAM e ~30ms de GPU por quadro, disputados com o
-          Ollama — desligada, só há aviso com a câmera aberta.
-        </p>
-      </section>
+      <Vigilancia estado={estado} pedir={pedir} />
 
       <section className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
         <Botao
@@ -167,6 +149,107 @@ export function Notificacoes(): React.JSX.Element {
         )}
       </section>
     </div>
+  )
+}
+
+// --- Vigilância -----------------------------------------------------------
+
+/**
+ * Quais câmeras ficam vigiando com o painel fechado — todas (o de sempre, e
+ * a câmera nova entra sozinha) ou as escolhidas pelo nome (2026-10-03).
+ *
+ * Desmarcar a última câmera desliga a vigilância inteira: "ligada e vigiando
+ * nenhuma" é um estado que só confundiria.
+ */
+function Vigilancia({
+  estado,
+  pedir,
+}: {
+  estado: Estado
+  pedir: (pedido: PedidoDeNotificacao) => void
+}): React.JSX.Element {
+  const salvas = estado.camerasSalvas ?? []
+  const vigiadas = estado.vigiadas ?? null
+  const todas = vigiadas === null
+  const marcada = (id: string): boolean => todas || vigiadas.includes(id)
+
+  const alternar = (id: string, ligar: boolean): void => {
+    const atuais = salvas.map((camera) => camera.id).filter(marcada)
+    const novas = ligar
+      ? [...atuais, id]
+      : atuais.filter((outra) => outra !== id)
+    if (novas.length === 0) {
+      pedir({ tipo: 'vigilancia', ligada: false })
+      return
+    }
+    const cobreTodas = salvas.every((camera) => novas.includes(camera.id))
+    pedir({
+      tipo: 'vigilancia',
+      ligada: true,
+      cameras: cobreTodas ? null : novas,
+    })
+  }
+
+  return (
+    <section className="flex flex-col gap-2 border-t border-border pt-4">
+      <label className="flex cursor-pointer items-center gap-3">
+        <input
+          type="checkbox"
+          checked={estado.vigilancia}
+          onChange={(evento) => {
+            pedir({ tipo: 'vigilancia', ligada: evento.target.checked })
+          }}
+          className="h-4 w-4 accent-(--color-accent)"
+        />
+        <span className="rotulo-hud">vigilância contínua</span>
+      </label>
+
+      {estado.vigilancia && salvas.length > 0 && (
+        <div className="flex flex-col gap-1 pl-7">
+          <label className="flex cursor-pointer items-center gap-3 text-xs">
+            <input
+              type="checkbox"
+              checked={todas}
+              onChange={(evento) => {
+                pedir({
+                  tipo: 'vigilancia',
+                  ligada: true,
+                  cameras: evento.target.checked
+                    ? null
+                    : salvas.slice(0, 1).map((camera) => camera.id),
+                })
+              }}
+              className="h-4 w-4 accent-(--color-accent)"
+            />
+            <span>todas as câmeras (as novas entram sozinhas)</span>
+          </label>
+          {salvas.map((camera) => (
+            <label
+              key={camera.id}
+              className="flex cursor-pointer items-center gap-3 text-xs"
+            >
+              <input
+                type="checkbox"
+                checked={marcada(camera.id)}
+                onChange={(evento) => {
+                  alternar(camera.id, evento.target.checked)
+                }}
+                className="h-4 w-4 accent-(--color-accent)"
+              />
+              <span>{camera.nome}</span>
+            </label>
+          ))}
+        </div>
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        Mantém as câmeras escolhidas e o YOLO de cada uma rodando com o painel
+        fechado, para o aviso chegar mesmo sem ninguém olhando. Cada câmera
+        custa ~600 MB de VRAM (a primeira, ~800 MB) e disputa a placa com o
+        Ollama. Câmera fora da vigilância só avisa com o painel dela aberto — e
+        não manda push de &ldquo;fora do ar&rdquo;.
+      </p>
+    </section>
   )
 }
 

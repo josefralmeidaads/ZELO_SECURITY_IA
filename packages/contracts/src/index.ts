@@ -847,6 +847,12 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     veiculos: z.array(VeiculoConhecidoSchema),
     /** Câmera e YOLO rodando mesmo com o painel fechado. */
     vigilancia: z.boolean(),
+    /** Quais câmeras a vigilância cobre, por id. `null` = todas. */
+    vigiadas: z.array(z.string()).nullable().optional(),
+    /** As câmeras salvas, para escolher pelo nome. */
+    camerasSalvas: z
+      .array(z.object({ id: z.string(), nome: z.string() }))
+      .optional(),
     /** A biometria: quem o dono já nomeou, e cada amostra guardada. */
     conhecidos: z.array(
       z.object({
@@ -918,7 +924,15 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('whatsapp.numero'),
     numero: CelularBrasileiroSchema,
   }),
-  z.object({ tipo: z.literal('vigilancia'), ligada: z.boolean() }),
+  /**
+   * Liga ou desliga a vigilância. `cameras`: os ids escolhidos, `null` para
+   * todas; ausente, mantém a escolha que já havia.
+   */
+  z.object({
+    tipo: z.literal('vigilancia'),
+    ligada: z.boolean(),
+    cameras: z.array(z.string()).nullable().optional(),
+  }),
   z.object({ tipo: z.literal('testar') }),
   z.object({ tipo: z.literal('alexa.conectar') }),
   z.object({ tipo: z.literal('alexa.desconectar') }),

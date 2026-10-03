@@ -40,6 +40,21 @@ interface SocketDeNotificacoes {
 }
 
 export const VIGILANCIA = 'camera.vigilancia'
+/** Quais câmeras a vigilância cobre: `todas` ou a lista de ids, em JSON. */
+export const CAMERAS_VIGIADAS = 'camera.vigilancia.cameras'
+
+/** A escolha guardada; `null` = todas (também o que valia antes de existir). */
+export function lerCamerasVigiadas(valor: string | null): string[] | null {
+  if (valor === null || valor === 'todas') return null
+  try {
+    const lida: unknown = JSON.parse(valor)
+    return Array.isArray(lida)
+      ? lida.filter((id): id is string => typeof id === 'string')
+      : null
+  } catch {
+    return null
+  }
+}
 export const CANAIS_DA_CAMPAINHA = 'campainha.canais'
 export const CANAIS_DA_INVASAO = 'invasao.canais'
 export const CANAIS_DO_VEICULO = 'veiculo.canais'
@@ -49,7 +64,12 @@ export interface DependenciasDeNotificacoes {
   readonly whatsapp: AvisoPorWhatsApp
   readonly alexa: CampainhaDaAlexa
   /** Todas as câmeras: a vigilância contínua liga e desliga as de uma vez. */
-  readonly camera: { vigiar(ligada: boolean): void; readonly vigiando: boolean }
+  readonly camera: {
+    vigiar(ligada: boolean, cameras?: readonly string[] | null): void
+    readonly vigiando: boolean
+    /** Por id; `null` = todas. */
+    readonly vigiadas: readonly string[] | null
+  }
   readonly preferencias: Preferencias
   readonly passagens: ArquivoDePassagens
   readonly rostos: RostosConhecidos
@@ -149,6 +169,8 @@ export function registrarRotasDeNotificacoes(
         }
       }),
       vigilancia: camera.vigiando,
+      vigiadas: camera.vigiadas === null ? null : [...camera.vigiadas],
+      camerasSalvas: biometria?.cameras() ?? [],
       conhecidos: rostos.listar().map((pessoa) => ({
         nome: pessoa.nome,
         ...(pessoa.genero === undefined ? {} : { genero: pessoa.genero }),
@@ -445,10 +467,18 @@ export function registrarRotasDeNotificacoes(
           } satisfies EventoDeNotificacao),
         )
         return
-      case 'vigilancia':
+      case 'vigilancia': {
+        // Sem `cameras`, o liga/desliga de sempre: a escolha fica como está.
+        const cameras =
+          pedido.cameras === undefined ? camera.vigiadas : pedido.cameras
         preferencias.gravar(VIGILANCIA, String(pedido.ligada))
-        camera.vigiar(pedido.ligada)
+        preferencias.gravar(
+          CAMERAS_VIGIADAS,
+          cameras === null ? 'todas' : JSON.stringify(cameras),
+        )
+        camera.vigiar(pedido.ligada, cameras)
         break
+      }
       case 'testar':
         transmitir(
           await testar(

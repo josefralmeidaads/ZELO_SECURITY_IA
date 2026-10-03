@@ -42,6 +42,8 @@ import {
   CANAIS_DO_VEICULO,
   registrarRotasDeNotificacoes,
   VIGILANCIA,
+  CAMERAS_VIGIADAS,
+  lerCamerasVigiadas,
 } from './rotas/notificacoes.js'
 import type { Preferencias, RotasDoPainel } from './rotas/painel.js'
 import { registrarRotasPublicas } from './rotas/publico.js'
@@ -756,7 +758,11 @@ export function montarCameraEAvisos(
 
   // A vigilância sobrevive a reiniciar a API: desligar foi decisão do dono, e
   // um `tsx watch` salvando arquivo não é o dono.
-  if (preferencias.ler(VIGILANCIA) === 'true') aoVivo.vigiar(true)
+  // Com a escolha de câmeras (2026-10-03); sem ela guardada, todas.
+  aoVivo.vigiar(
+    preferencias.ler(VIGILANCIA) === 'true',
+    lerCamerasVigiadas(preferencias.ler(CAMERAS_VIGIADAS)),
+  )
   // Em teste, nunca: o servidor de teste usa a mesma `dados/` e retomaria a
   // sessão **de verdade** do WhatsApp do dono — um segundo Chrome no perfil
   // em uso pelo Zelo, que ninguém fechava, e o processo de teste não terminava

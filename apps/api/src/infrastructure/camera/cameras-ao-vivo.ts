@@ -38,6 +38,8 @@ export class CamerasAoVivo
   readonly #pontes = new Map<string, PonteDaCamera>()
   #principal: string | undefined
   #vigiando = false
+  /** As câmeras da vigilância contínua. `null` = todas, inclusive as novas. */
+  #vigiadas: ReadonlySet<string> | null = null
   #aoCriar: ((id: string, ponte: PonteDaCamera) => void) | undefined
   #catalogo: CatalogoDeCameras | undefined
   readonly #nomes = new Map<string, string>()
@@ -75,7 +77,7 @@ export class CamerasAoVivo
         this.#pontes.set(fonte.id, ponte)
         ponte.definirFonte(fonte)
         this.#aoCriar?.(fonte.id, ponte)
-        if (this.#vigiando) ponte.vigiar(true)
+        if (this.#deveVigiar(fonte.id)) ponte.vigiar(true)
       } else {
         ponte.definirFonte(fonte)
       }
@@ -189,13 +191,33 @@ export class CamerasAoVivo
     this.ponte()?.seguir(ligar)
   }
 
-  /** A vigilância contínua vale para todas — é o sentido de ter várias. */
-  vigiar(ligada: boolean): void {
+  /**
+   * Liga ou desliga a vigilância contínua — de todas as câmeras (`null`, o de
+   * sempre) ou só das escolhidas pelo dono, pelo nome no painel (2026-10-03).
+   * Sem `cameras`, mantém a escolha que já havia.
+   *
+   * A câmera fora da escolha não abre sessão em segundo plano, e por isso não
+   * é "esperada" — sem push de "fora do ar" para uma câmera que ninguém vigia.
+   */
+  vigiar(
+    ligada: boolean,
+    cameras: readonly string[] | null = this.vigiadas,
+  ): void {
     this.#vigiando = ligada
-    for (const ponte of this.#pontes.values()) ponte.vigiar(ligada)
+    this.#vigiadas = cameras === null ? null : new Set(cameras)
+    for (const [id, ponte] of this.#pontes) ponte.vigiar(this.#deveVigiar(id))
+  }
+
+  #deveVigiar(id: string): boolean {
+    return this.#vigiando && (this.#vigiadas === null || this.#vigiadas.has(id))
   }
 
   get vigiando(): boolean {
     return this.#vigiando
+  }
+
+  /** As escolhidas, por id. `null` = todas. */
+  get vigiadas(): readonly string[] | null {
+    return this.#vigiadas === null ? null : [...this.#vigiadas]
   }
 }
