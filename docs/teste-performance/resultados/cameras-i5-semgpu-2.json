@@ -1,0 +1,48 @@
+{
+  "perfil": "i5",
+  "cameras": 2,
+  "segundos": 46.7,
+  "nucleos_logicos": 12,
+  "torch_threads": 6,
+  "cpu_nucleos_ocupados": 10.81,
+  "cpu_pct_da_maquina": 90.1,
+  "ram_mb": 1003,
+  "vram_processo_mb": 0.0,
+  "gpu_pct": 3.1,
+  "decoder_pct": 0.0,
+  "encoder_pct": 0.0,
+  "vram_placa_mb": 2432.0,
+  "fps_yolo_por_camera": 3.4,
+  "fps_video_por_camera": 15.0,
+  "por_camera": [
+    {
+      "camera": 0,
+      "erro": null,
+      "decode": "hevc",
+      "encode": "libx264",
+      "fps_video": 15.0,
+      "fps_yolo": 3.0,
+      "yolo_ms_p50": 313.0,
+      "yolo_ms_p95": 422.0,
+      "pre_ms_p50": 4.4,
+      "gpu_ms_p50": 267.6,
+      "pos_ms_p50": 0.3,
+      "pessoas_por_deteccao": 0.49
+    },
+    {
+      "camera": 1,
+      "erro": null,
+      "decode": "hevc",
+      "encode": "libx264",
+      "fps_video": 15.0,
+      "fps_yolo": 3.7,
+      "yolo_ms_p50": 265.0,
+      "yolo_ms_p95": 359.0,
+      "pre_ms_p50": 4.3,
+      "gpu_ms_p50": 213.9,
+      "pos_ms_p50": 0.3,
+      "pessoas_por_deteccao": 0.25
+    }
+  ],
+  "sem_gpu": true
+}

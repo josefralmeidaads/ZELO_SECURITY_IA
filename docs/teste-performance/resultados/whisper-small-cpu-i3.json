@@ -1,0 +1,19 @@
+{
+  "modelo": "small",
+  "device": "cpu",
+  "perfil": "i3",
+  "carga_ms": 1245,
+  "comando_ms_mediana": 1348,
+  "comando_ms_max": 1385,
+  "ram_mb": 345,
+  "vram_processo_mb": 0,
+  "duracao_media_s": 2.0,
+  "transcricoes": [
+    "A via câmera do quintal.",
+    "Zelo, quem passou na entrada hoje de manhã?",
+    "Acende a luz da sala e desligue a do quarto.",
+    "Que horas são agora?",
+    "Mova a câmera para a direita e siga a pessoa.",
+    "As câmeras estão com erro. Renicie todos."
+  ]
+}

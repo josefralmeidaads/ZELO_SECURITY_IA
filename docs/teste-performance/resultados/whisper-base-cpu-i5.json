@@ -1,0 +1,19 @@
+{
+  "modelo": "base",
+  "device": "cpu",
+  "perfil": "i5",
+  "carga_ms": 781,
+  "comando_ms_mediana": 396,
+  "comando_ms_max": 423,
+  "ram_mb": 169,
+  "vram_processo_mb": 0,
+  "duracao_media_s": 2.0,
+  "transcricoes": [
+    "Abia a câmera do quintal.",
+    "do exêlogo que passou na entrada hoje de manhã?",
+    "Assende a luz da sala e desliga do quarto.",
+    "Que horas são agora?",
+    "Mova a câmera para a direita e siga a pessoa.",
+    "As câmeras estão com erro, iniciando todos."
+  ]
+}

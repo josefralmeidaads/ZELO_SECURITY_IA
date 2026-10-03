@@ -1,0 +1,19 @@
+{
+  "modelo": "small",
+  "device": "cuda",
+  "perfil": "maquina",
+  "carga_ms": 1075,
+  "comando_ms_mediana": 78,
+  "comando_ms_max": 89,
+  "ram_mb": 683,
+  "vram_processo_mb": 795.3,
+  "duracao_media_s": 2.0,
+  "transcricoes": [
+    "abri a câmera do quintal.",
+    "mas ele, quem passou na entrada hoje de manhã?",
+    "Acende a luz da sala e desliga do quarto.",
+    "Que horas são agora?",
+    "Move a câmera para a direita e siga a pessoa.",
+    "As câmeras estão com erro. Reinici todos."
+  ]
+}

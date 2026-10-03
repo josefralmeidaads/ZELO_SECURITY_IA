@@ -157,3 +157,12 @@ conhece?".
   quadro, eventos clicáveis). Acha sozinho o vídeo dentro da gravação da
   tela do painel. Para o que o Zelo **falou**, transcreva o áudio com o
   faster-whisper do `voice/.venv` e alinhe com `dados/camera/campainha.log`.
+
+- **Quantas câmeras a máquina aguenta?** `bancada_cameras.py` simula N câmeras
+  com o mesmo caminho da ponte (decode, encode, um YOLO por câmera), emula i3/i5
+  por afinidade (`--perfil`) e cliente sem placa (`--sem-gpu`). Resultados e
+  conclusões: `docs/teste-performance.md`.
+- **Sem NVIDIA, o `_criar_decodificador` escolhe o `hevc_cuvid` mesmo assim**:
+  criar o contexto não abre o codec, a falha só vem no primeiro pacote e a
+  ponte engole pacote ruim → câmera muda. Achado da bancada, ainda não
+  corrigido (ver `docs/teste-performance.md`).

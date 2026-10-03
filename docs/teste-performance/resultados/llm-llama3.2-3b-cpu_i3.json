@@ -1,0 +1,42 @@
+{
+  "modelo": "llama3.2:3b",
+  "modo": "cpu_i3",
+  "num_thread": 4,
+  "vram_mb": 0,
+  "tamanho_mb": 2443,
+  "fria_carga_s": 2.29,
+  "fria_primeira_palavra_s": 9.26,
+  "primeira_palavra_s": 0.43,
+  "tokens_por_s": 19.0,
+  "prompt_tokens_por_s": 2162.9,
+  "resposta_de_120_tokens_s": 2.33,
+  "perguntas": [
+    {
+      "primeira_palavra_s": 0.22,
+      "total_s": 1.69,
+      "carga_s": 0.0,
+      "tokens_gerados": 28,
+      "tokens_por_s": 19.0,
+      "prompt_tokens": 564,
+      "prompt_tokens_por_s": 10385.2
+    },
+    {
+      "primeira_palavra_s": 0.48,
+      "total_s": 2.73,
+      "carga_s": 0.0,
+      "tokens_gerados": 43,
+      "tokens_por_s": 19.1,
+      "prompt_tokens": 561,
+      "prompt_tokens_por_s": 1779.0
+    },
+    {
+      "primeira_palavra_s": 0.43,
+      "total_s": 2.33,
+      "carga_s": 0.0,
+      "tokens_gerados": 36,
+      "tokens_por_s": 19.0,
+      "prompt_tokens": 558,
+      "prompt_tokens_por_s": 2162.9
+    }
+  ]
+}

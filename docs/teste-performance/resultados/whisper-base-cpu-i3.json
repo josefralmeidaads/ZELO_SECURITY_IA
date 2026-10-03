@@ -1,0 +1,19 @@
+{
+  "modelo": "base",
+  "device": "cpu",
+  "perfil": "i3",
+  "carga_ms": 791,
+  "comando_ms_mediana": 456,
+  "comando_ms_max": 477,
+  "ram_mb": 164,
+  "vram_processo_mb": 0,
+  "duracao_media_s": 2.0,
+  "transcricoes": [
+    "Abia a caminheta do quintal.",
+    "Que passou na entrada hoje de manhã?",
+    "Acende a luz da sala e desligado o quarto.",
+    "Que horas são magois?",
+    "Mova a câmera para a direita e siga a pessoa.",
+    "As camisais estão com erro, reinici todos."
+  ]
+}
