@@ -32,6 +32,7 @@ import { ConversadorDesligado } from './infrastructure/llm/desligado/conversador
 import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
 import { LeitorDeHardwareWindows } from './infrastructure/maquina/leitor-de-hardware-windows.js'
 import { PerfilEmArquivo } from './infrastructure/maquina/perfil-em-arquivo.js'
+import { reiniciarOZelo } from './infrastructure/maquina/reiniciador-do-zelo.js'
 import { InterpretadorOllama } from './infrastructure/llm/ollama/interpretador-ollama.js'
 import { HubDeEventos } from './infrastructure/painel/hub-de-eventos.js'
 import { abrirBanco } from './infrastructure/persistencia/banco.js'
@@ -233,6 +234,7 @@ async function principal(): Promise<void> {
       ),
       relogio,
     }),
+    reiniciarOZelo,
   })
 
   // Uma lib de terceiro (whatsapp-web.js, puppeteer) rejeitando uma promessa

@@ -1252,6 +1252,13 @@ export const EventoDaMaquinaSchema = z.discriminatedUnion('tipo', [
     escolhido: PerfilGravadoSchema.nullable(),
     /** Com que perfil este `pnpm dev` subiu; `null` = como sempre subiu. */
     emVigor: PerfilDeMaquinaSchema.nullable(),
+    /**
+     * O `pnpm dev` no ar troca o perfil sozinho (reinicia câmera, API e voz).
+     * `false`: aplicar reinicia o Zelo inteiro numa janela nova do terminal.
+     */
+    trocaAutomatica: z.boolean(),
+    /** O Zelo inteiro está sendo reiniciado — o painel volta sozinho. */
+    reiniciando: z.boolean(),
   }),
   z.object({ tipo: z.literal('falha'), mensagem: z.string() }),
 ])
@@ -1270,6 +1277,8 @@ export const PedidoDaMaquinaSchema = z.discriminatedUnion('tipo', [
    * Grava o perfil. O `pnpm dev` vigia o arquivo e reinicia câmera, voz e API
    * com ele — o efeito aparece em segundos, sem reiniciar nada à mão.
    */
+  /** O botão "reiniciar o Zelo": derruba o `pnpm dev` e abre outro. */
+  z.object({ tipo: z.literal('reiniciar') }),
   z.object({
     tipo: z.literal('escolher'),
     perfil: PerfilDeMaquinaSchema,

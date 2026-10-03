@@ -127,6 +127,12 @@ const EsquemaAmbiente = z.object({
    * a API só repassa ao painel — que não abre o microfone do celular à toa.
    */
   VOICE_ESCUTA: z.enum(['ligada', 'desligada']).default('ligada'),
+  /**
+   * `1` quando quem subiu a API foi um `pnpm dev` que vigia o perfil e troca
+   * as peças sozinho. Sem ela (um `pnpm dev` antigo, ou a API avulsa), aplicar
+   * um perfil reinicia o Zelo inteiro (`infra/reiniciar.mjs`).
+   */
+  ZELO_DEV_VIGIA: z.string().optional(),
 
   // --- Memória pessoal e autorização (fase 6) ---
   /**

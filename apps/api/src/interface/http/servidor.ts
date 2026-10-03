@@ -39,6 +39,8 @@ export type DependenciasDoServidor = DependenciasDeConversa &
     readonly camera?: CamerasAoVivo
     /** O perfil da máquina (`/maquina`). Ausente nos testes. */
     readonly perfilDaMaquina?: DependenciasDaMaquina['perfilDaMaquina']
+    /** Derruba o `pnpm dev` e abre outro. Ausente nos testes. */
+    readonly reiniciarOZelo?: () => void
   }
 
 export async function criarServidor(
@@ -161,6 +163,12 @@ export async function criarServidor(
     registrarRotaDaMaquina(servidor, {
       perfilDaMaquina: dependencias.perfilDaMaquina,
       perfilEmVigor: ambiente.ZELO_PERFIL,
+      trocaAutomatica: ambiente.ZELO_DEV_VIGIA === '1',
+      reiniciar:
+        dependencias.reiniciarOZelo ??
+        (() => {
+          // Sem reiniciador (testes): nada a derrubar.
+        }),
     })
   }
 

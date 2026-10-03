@@ -169,14 +169,39 @@ export function Maquina(): React.JSX.Element {
             </span>
           )}
         </p>
-        {emAplicacao !== undefined && (
+        {estado.reiniciando ? (
           <p className="text-state-warn">
-            aplicando {ROTULO_DO_PERFIL[emAplicacao.perfil]} — o Zelo reinicia
-            câmera, API e voz (uns 20 a 40 s). Se em um minuto nada mudar,
-            reinicie o <code>pnpm dev</code>: só a versão nova vigia o perfil.
+            reiniciando o Zelo inteiro — o <code>pnpm dev</code> antigo fecha e
+            um novo abre numa janela do terminal. O painel volta sozinho em 30 a
+            60 s.
+          </p>
+        ) : (
+          emAplicacao !== undefined && (
+            <p className="text-state-warn">
+              aplicando {ROTULO_DO_PERFIL[emAplicacao.perfil]} — o Zelo reinicia
+              câmera, API e voz sozinho (uns 20 a 40 s). O painel volta quando
+              terminar.
+            </p>
+          )
+        )}
+        {!estado.trocaAutomatica && !estado.reiniciando && (
+          <p className="text-muted-foreground">
+            Este <code>pnpm dev</code> é de antes da troca automática: aplicar
+            um perfil reinicia o Zelo inteiro uma vez, sozinho. Depois disso, a
+            troca é só de câmera, API e voz.
           </p>
         )}
         {falha !== undefined && <p className="text-state-error">{falha}</p>}
+        <div className="pt-1">
+          <Botao
+            desligado={estado.reiniciando || emAplicacao !== undefined}
+            aoClicar={() => {
+              pedir({ tipo: 'reiniciar' })
+            }}
+          >
+            reiniciar o Zelo agora
+          </Botao>
+        </div>
       </section>
 
       <section className="flex flex-col gap-2 border-t border-border pt-4">

@@ -22,6 +22,10 @@ export interface DependenciasDaMaquina {
   readonly perfilDaMaquina: PerfilDaMaquina
   /** Com que perfil este `pnpm dev` subiu (`ZELO_PERFIL`). */
   readonly perfilEmVigor: PerfilDeMaquina | undefined
+  /** O `pnpm dev` no ar vigia o perfil e troca as peças sozinho. */
+  readonly trocaAutomatica: boolean
+  /** Derruba o `pnpm dev` inteiro e abre outro (`infra/reiniciar.mjs`). */
+  readonly reiniciar: () => void
 }
 
 /**
@@ -33,10 +37,29 @@ export interface DependenciasDaMaquina {
  */
 export function registrarRotaDaMaquina(
   servidor: FastifyInstance,
-  { perfilDaMaquina, perfilEmVigor }: DependenciasDaMaquina,
+  {
+    perfilDaMaquina,
+    perfilEmVigor,
+    trocaAutomatica,
+    reiniciar,
+  }: DependenciasDaMaquina,
 ): void {
   const sockets = new Set<SocketDaMaquina>()
   let avaliando: Promise<unknown> | undefined
+  let reiniciando = false
+
+  /**
+   * Avisa todo painel aberto e reinicia. O painel perde a API por uns 30 a
+   * 60 s e volta sozinho — os sockets se reconectam.
+   */
+  function reiniciarTudo(motivo: string): void {
+    if (reiniciando) return
+    reiniciando = true
+    servidor.log.info(`reiniciando o Zelo inteiro: ${motivo}`)
+    transmitir()
+    // Um respiro para o aviso chegar ao painel antes de a API cair.
+    setTimeout(reiniciar, 500)
+  }
 
   function estado(): EventoDaMaquina {
     return {
@@ -45,6 +68,8 @@ export function registrarRotaDaMaquina(
       avaliando: avaliando !== undefined,
       escolhido: perfilDaMaquina.gravado(),
       emVigor: perfilEmVigor ?? null,
+      trocaAutomatica,
+      reiniciando,
     }
   }
 
@@ -94,6 +119,9 @@ export function registrarRotaDaMaquina(
       case 'avaliar':
         await avaliar(pedido.emulada, pedido.reler)
         return
+      case 'reiniciar':
+        reiniciarTudo('pedido no painel')
+        return
       case 'escolher':
         await perfilDaMaquina.escolher(pedido.perfil, {
           emulada: pedido.emulada,
@@ -108,6 +136,9 @@ export function registrarRotaDaMaquina(
           'perfil da máquina escolhido — o pnpm dev reinicia câmera, voz e API com ele',
         )
         transmitir()
+        // Um `pnpm dev` de antes da troca automática não vê o arquivo mudar:
+        // aqui, aplicar é reiniciar tudo — o dono não vai ao terminal.
+        if (!trocaAutomatica) reiniciarTudo(`perfil ${pedido.perfil}`)
         return
     }
   }

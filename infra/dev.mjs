@@ -139,6 +139,9 @@ function descreverPerfil(perfil) {
 
 let perfilAtual = lerPerfil()
 aplicarPerfil(perfilAtual)
+// A API sabe por aqui que este `pnpm dev` troca o perfil sozinho. Sem a marca
+// (um `pnpm dev` de antes disto), ela reinicia tudo pelo `infra/reiniciar.mjs`.
+process.env['ZELO_DEV_VIGIA'] = '1'
 
 const CORES = {
   casa: '\x1b[32m',
