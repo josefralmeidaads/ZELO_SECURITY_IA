@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from dataclasses import dataclass, field
@@ -198,8 +199,10 @@ def depurar(
 
     from . import transmissao as T
 
-    class _SoMedida:  # o `_inferir` da ponte só escreve o tempo nele
+    class _SoMedida:  # o `_inferir` da ponte só lê os alvos e escreve o tempo
         _inferencia_ms = 0.0
+        _vigiar_pessoas = True
+        _vigiar_veiculos = False
 
     modelo = YOLO(T.MODELO)
     porta = VigiaDaPorta(camera.zona) if camera.zona else None
@@ -238,7 +241,8 @@ def depurar(
         proximo += 1.0 / fps
         bgr = decodificado.to_ndarray(format="bgr24")[y0 : y0 + h, x0 : x0 + w]
         bgr = cv2.resize(bgr, (1920, 1080))
-        pessoas = T.Transmissao._inferir(_SoMedida(), modelo, bgr)  # noqa: SLF001
+        # Pessoas e veículos desde 2026-10-02; aqui, só as pessoas.
+        pessoas, _ = T.Transmissao._inferir(_SoMedida(), modelo, bgr)  # noqa: SLF001
         quadro = Quadro(
             t=round(t, 3),
             pessoas=[
@@ -313,7 +317,14 @@ def main() -> None:
     argumentos.add_argument("--recorte", help="x,y,largura,altura do vídeo na gravação")
     argumentos.add_argument("--fps", type=float, default=15.0, help="a taxa da ponte")
     argumentos.add_argument("--saida", type=Path, help="pasta de saída")
+    argumentos.add_argument(
+        "--rastreador",
+        help="botsort.yaml (o da ponte) ou bytetrack.yaml — para comparar",
+    )
     args = argumentos.parse_args()
+    if args.rastreador:
+        # Antes do `import transmissao`, que lê a variável ao carregar.
+        os.environ["CAMERA_RASTREADOR"] = args.rastreador
 
     camera = camera_salva(args.camera) if args.camera else Camera(nome="vídeo")
     if args.zona:

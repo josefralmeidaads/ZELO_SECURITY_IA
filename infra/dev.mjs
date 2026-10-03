@@ -18,12 +18,127 @@
  *    órfão segurando a porta 3333 já custou uma sessão de depuração aqui.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync, watchFile } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 
 const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)))
+
+// --- perfil da máquina ----------------------------------------------------
+
+/**
+ * O perfil escolhido no painel (camada "máquina"), gravado pela API ao lado
+ * do banco. Ver `docs/teste-performance.md`.
+ *
+ * **Sem arquivo, nada muda**: o Zelo sobe como sempre subiu. Com ele, cada
+ * peça recebe as variáveis do perfil — o Ollama e a escuta podem nem subir, e
+ * a câmera ganha teto de detecções, vídeo na CPU ou a emulação de um i3.
+ *
+ * O arquivo é **vigiado**: escolher outro perfil no painel reinicia a câmera,
+ * a API e a voz com ele, em segundos, sem tocar no terminal.
+ */
+const ARQUIVO_DO_PERFIL = join(
+  resolve(
+    RAIZ,
+    'apps',
+    'api',
+    dirname(process.env['BANCO_CAMINHO'] ?? './dados/iron.db'),
+  ),
+  'perfil-da-maquina.json',
+)
+
+/** O ambiente de antes de qualquer perfil — para desfazer o anterior. */
+const AMBIENTE_DO_ARQUIVO = { ...process.env }
+
+/** Toda variável que algum perfil mexe. Trocar de perfil volta todas antes. */
+const CHAVES_DO_PERFIL = [
+  'ZELO_PERFIL',
+  'ZELO_CONVERSA',
+  'OLLAMA_MODELO',
+  'VOICE_ESCUTA',
+  'VOICE_NUCLEOS',
+  'STT_DEVICE',
+  'CAMERA_VIDEO',
+  'CAMERA_DETECCOES_TOTAIS',
+  'CAMERA_YOLO_THREADS',
+  'CAMERA_NUCLEOS',
+  'CAMERA_SEM_PLACA',
+  'CAMERA_RASTREADOR',
+]
+
+function lerPerfil() {
+  if (!existsSync(ARQUIVO_DO_PERFIL)) return null
+  try {
+    const perfil = JSON.parse(readFileSync(ARQUIVO_DO_PERFIL, 'utf8'))
+    return typeof perfil?.perfil === 'string' ? perfil : null
+  } catch {
+    // Arquivo quebrado vale como "ninguém escolheu" — a API lê igual.
+    return null
+  }
+}
+
+/** As variáveis que o perfil define. `{}` = como sempre foi. */
+function ambienteDoPerfil(perfil) {
+  if (perfil === null) return {}
+  const ambiente = {
+    ZELO_PERFIL: perfil.perfil,
+    ZELO_CONVERSA: perfil.componentes.conversa ? 'ligada' : 'desligada',
+    VOICE_ESCUTA: perfil.componentes.escuta ? 'ligada' : 'desligada',
+    CAMERA_VIDEO: perfil.video ?? 'auto',
+  }
+  // O `ultra` é o de hoje: o modelo continua sendo o do `.env`.
+  if (perfil.perfil === 'alto' && perfil.modeloDeConversa) {
+    ambiente.OLLAMA_MODELO = perfil.modeloDeConversa
+  }
+  if (perfil.ondeOuve === 'cpu' || perfil.semPlaca) ambiente.STT_DEVICE = 'cpu'
+  if (perfil.deteccoesTotais) {
+    ambiente.CAMERA_DETECCOES_TOTAIS = String(perfil.deteccoesTotais)
+  }
+  if (perfil.threadsDoYolo) {
+    ambiente.CAMERA_YOLO_THREADS = String(perfil.threadsDoYolo)
+  }
+  if (perfil.nucleosEmulados) {
+    ambiente.CAMERA_NUCLEOS = String(perfil.nucleosEmulados)
+    ambiente.VOICE_NUCLEOS = String(perfil.nucleosEmulados)
+  }
+  if (perfil.semPlaca) ambiente.CAMERA_SEM_PLACA = '1'
+  if (perfil.rastreador) {
+    ambiente.CAMERA_RASTREADOR = `${perfil.rastreador}.yaml`
+  }
+  return ambiente
+}
+
+/** Desfaz o perfil anterior e aplica o novo em `process.env`, que os filhos herdam. */
+function aplicarPerfil(perfil) {
+  for (const chave of CHAVES_DO_PERFIL) {
+    if (AMBIENTE_DO_ARQUIVO[chave] === undefined) delete process.env[chave]
+    else process.env[chave] = AMBIENTE_DO_ARQUIVO[chave]
+  }
+  Object.assign(process.env, ambienteDoPerfil(perfil))
+}
+
+function descreverPerfil(perfil) {
+  if (perfil === null) return 'sem perfil escolhido (como sempre)'
+  const pecas = [
+    'YOLO',
+    ...(perfil.componentes.escuta ? ['escuta'] : []),
+    ...(perfil.componentes.conversa
+      ? [process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b']
+      : []),
+  ]
+  return (
+    `perfil ${perfil.perfil}` +
+    (perfil.emulada ? ` emulando ${perfil.emulada}` : '') +
+    ` — ${pecas.join(' + ')} · vídeo ${perfil.video ?? 'auto'}` +
+    (perfil.deteccoesTotais
+      ? ` · até ${perfil.deteccoesTotais} detecções/s`
+      : '')
+  )
+}
+
+let perfilAtual = lerPerfil()
+aplicarPerfil(perfilAtual)
 
 const CORES = {
   casa: '\x1b[32m',
@@ -54,7 +169,11 @@ const WEB_LOCAL = ['0.0.0.0', '::'].includes(WEB_HOST) ? '127.0.0.1' : WEB_HOST
 const WEB_URL = `http://${WEB_LOCAL}:5173`
 const PONTE_CASA = process.env['PONTE_CASA_URL'] ?? 'http://127.0.0.1:8787'
 const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
-const OLLAMA_MODELO = process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b'
+// Funções e não constantes: trocar o perfil no painel troca o modelo, a
+// conversa e a escuta com o `pnpm dev` no ar.
+const ollamaModelo = () => process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b'
+const conversaLigada = () => process.env['ZELO_CONVERSA'] !== 'desligada'
+const escutaLigada = () => process.env['VOICE_ESCUTA'] !== 'desligada'
 const VOZ = process.env['VOICE_MODELO_PUBLICO'] ?? 'pt_BR-faber-medium'
 const PONTE_VOZ = process.env['PONTE_VOZ_URL'] ?? 'http://127.0.0.1:8788'
 const PONTE_CAMERA = `http://127.0.0.1:${process.env['CAMERA_PORTA'] ?? '8790'}`
@@ -192,6 +311,28 @@ async function conferirPreRequisitos() {
     }
   }
 
+  if (conversaLigada()) {
+    await conferirOllama()
+  } else {
+    // Perfil sem conversa (`baixo` e `medio`): o Ollama nem precisa existir.
+    log(
+      'ok',
+      `Voz ${VOZ} presente. Ollama dispensado: ${descreverPerfil(perfilAtual)}.`,
+    )
+  }
+
+  // A API exposta cobra token de tudo que vem de fora. Sem `VITE_API_TOKEN`, o
+  // painel abre no celular e leva 401 em toda chamada — um sintoma que parece
+  // rede quebrada e é configuração pela metade.
+  if (API_HOST !== API_LOCAL && (process.env['VITE_API_TOKEN'] ?? '') === '') {
+    morrer(
+      'API_HOST expõe a API na rede, mas VITE_API_TOKEN não foi definido.',
+      'O painel levaria 401 em toda chamada. Defina VITE_API_TOKEN com o mesmo valor de API_TOKEN no .env.',
+    )
+  }
+}
+
+async function conferirOllama() {
   // Com tolerância: o Ollama sobe junto com o Windows, e um `pnpm dev` logo
   // depois do login pega ele ainda abrindo.
   let modelos
@@ -214,28 +355,18 @@ async function conferirPreRequisitos() {
   }
 
   const nomes = (modelos?.models ?? []).map((m) => m.name)
-  if (!nomes.includes(OLLAMA_MODELO)) {
+  if (!nomes.includes(ollamaModelo())) {
     morrer(
-      `Modelo "${OLLAMA_MODELO}" não está baixado. Disponíveis: ${nomes.join(', ') || 'nenhum'}`,
-      `ollama pull ${OLLAMA_MODELO}`,
+      `Modelo "${ollamaModelo()}" não está baixado. Disponíveis: ${nomes.join(', ') || 'nenhum'}`,
+      `ollama pull ${ollamaModelo()}`,
     )
   }
 
   log(
     'ok',
-    `Ollama no ar com ${OLLAMA_MODELO}, voz ${VOZ} presente. ` +
-      `Perfil: ${PERFIL_DE_VOZ}.`,
+    `Ollama no ar com ${ollamaModelo()}, voz ${VOZ} presente. ` +
+      `Voz: ${PERFIL_DE_VOZ}. ${descreverPerfil(perfilAtual)}.`,
   )
-
-  // A API exposta cobra token de tudo que vem de fora. Sem `VITE_API_TOKEN`, o
-  // painel abre no celular e leva 401 em toda chamada — um sintoma que parece
-  // rede quebrada e é configuração pela metade.
-  if (API_HOST !== API_LOCAL && (process.env['VITE_API_TOKEN'] ?? '') === '') {
-    morrer(
-      'API_HOST expõe a API na rede, mas VITE_API_TOKEN não foi definido.',
-      'O painel levaria 401 em toda chamada. Defina VITE_API_TOKEN com o mesmo valor de API_TOKEN no .env.',
-    )
-  }
 }
 
 // --- processos ------------------------------------------------------------
@@ -245,6 +376,8 @@ async function conferirPreRequisitos() {
  * `MAXIMO_DE_QUEDAS` em `JANELA_DE_QUEDAS_MS` e ele fica no chão, com aviso.
  */
 const quedas = new Map()
+/** Filhos derrubados de propósito (troca de perfil): não ressobem sozinhos. */
+const parados = new Set()
 const MAXIMO_DE_QUEDAS = 5
 const JANELA_DE_QUEDAS_MS = 2 * 60_000
 
@@ -274,7 +407,7 @@ function subir(
     log(servico, dados.toString())
   })
   filho.on('exit', (codigo) => {
-    if (encerrando) return
+    if (encerrando || parados.has(filho)) return
     // Serviço opcional que cai sozinho não leva o resto: a câmera é
     // conveniência, e o agente sem ela continua sendo o agente inteiro.
     // A ponte da câmera volta sozinha: a DLL da Yoosee às vezes derruba o
@@ -351,12 +484,12 @@ async function esperarResponder(url, servico, tentativas = 90) {
  * prazo curto: se o Ollama não estiver no ar, não há o que soltar, e ninguém
  * deve esperar por um encerramento.
  */
-async function soltarOllama() {
+async function soltarOllama(modelo = ollamaModelo()) {
   try {
     await fetch(`${OLLAMA_URL}/api/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: OLLAMA_MODELO, keep_alive: 0 }),
+      body: JSON.stringify({ model: modelo, keep_alive: 0 }),
       signal: AbortSignal.timeout(1500),
     })
   } catch {
@@ -547,8 +680,105 @@ async function principal() {
   subir('voz', PYTHON, ['-u', '-m', 'voice.principal'], { ressubir: true })
 
   process.stdout.write(
-    `\n${CORES.ok}Tudo no ar.${CORES.fim} ${CORES.fraco}Diga "${FRASE_DE_ATIVACAO}", espere o bipe e fale. Ctrl+C encerra tudo.${CORES.fim}\n\n`,
+    `\n${CORES.ok}Tudo no ar.${CORES.fim} ${CORES.fraco}${
+      escutaLigada()
+        ? `Diga "${FRASE_DE_ATIVACAO}", espere o bipe e fale.`
+        : 'Perfil sem escuta: o Zelo só fala os avisos.'
+    } Ctrl+C encerra tudo.${CORES.fim}\n\n`,
   )
+
+  vigiarPerfil()
+}
+
+// --- troca de perfil com o agente no ar -----------------------------------
+
+/** Mata a árvore de um filho e espera ele sair — sem ele ressubir sozinho. */
+function parar({ servico, filho }) {
+  parados.add(filho)
+  const indice = filhos.findIndex((item) => item.filho === filho)
+  if (indice >= 0) filhos.splice(indice, 1)
+  if (filho.exitCode !== null) return Promise.resolve()
+  log(servico, 'parando para trocar de perfil…')
+  return new Promise((pronto) => {
+    filho.once('exit', () => {
+      pronto()
+    })
+    try {
+      if (ehWindows) {
+        spawn('taskkill', ['/pid', String(filho.pid), '/T', '/F'], {
+          stdio: 'ignore',
+        })
+      } else {
+        process.kill(-filho.pid, 'SIGTERM')
+      }
+    } catch {
+      pronto()
+    }
+  })
+}
+
+let trocando = false
+
+/**
+ * O painel gravou outro perfil: câmera, API e voz descem e sobem de novo com
+ * ele, na ordem do boot. A casa, o painel e o celular ficam como estão.
+ */
+async function trocarPerfil() {
+  const novo = lerPerfil()
+  if (trocando || JSON.stringify(novo) === JSON.stringify(perfilAtual)) return
+  trocando = true
+  try {
+    const modeloAnterior = ollamaModelo()
+    const conversaAntes = conversaLigada()
+    perfilAtual = novo
+    aplicarPerfil(novo)
+    log('ok', `Trocando para ${descreverPerfil(novo)}.`)
+
+    // O modelo que saiu solta a placa — faz parte do que se quer ver.
+    if (
+      conversaAntes &&
+      (!conversaLigada() || ollamaModelo() !== modeloAnterior)
+    ) {
+      await soltarOllama(modeloAnterior)
+    }
+    if (conversaLigada() && ollamaModelo() !== modeloAnterior) {
+      log(
+        'api',
+        `conversa com ${ollamaModelo()} — se não estiver baixado: ollama pull ${ollamaModelo()}`,
+      )
+    }
+
+    for (const servico of ['voz', 'api', 'camera']) {
+      const vivo = filhos.find((item) => item.servico === servico)
+      if (vivo !== undefined) await parar(vivo)
+    }
+    quedas.clear()
+    // O `taskkill` devolve antes de o Windows soltar as portas.
+    await new Promise((pronto) => setTimeout(pronto, 1_500))
+
+    await subirCamera()
+    log('api', 'subindo…')
+    subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
+    await esperarResponder(`${API_URL}/saude`, 'api')
+    log('ok', `API no ar em ${API_URL}`)
+    log('voz', 'subindo…')
+    subir('voz', PYTHON, ['-u', '-m', 'voice.principal'], { ressubir: true })
+    log('ok', `Perfil aplicado: ${descreverPerfil(novo)}.`)
+  } catch (erro) {
+    if (erro instanceof Encerrado) return
+    log(
+      'erro',
+      `a troca de perfil falhou: ${erro instanceof Error ? erro.message : String(erro)}`,
+    )
+  } finally {
+    trocando = false
+  }
+}
+
+function vigiarPerfil() {
+  watchFile(ARQUIVO_DO_PERFIL, { interval: 1_000 }, (atual, anterior) => {
+    if (atual.mtimeMs !== anterior.mtimeMs && !encerrando) void trocarPerfil()
+  })
 }
 
 // Ctrl+C, `taskkill` sem `/F`, e o fechar da janela do terminal. Os três

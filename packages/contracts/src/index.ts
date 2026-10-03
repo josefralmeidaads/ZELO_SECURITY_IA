@@ -163,6 +163,11 @@ export const DiagnosticoSchema = z.object({
   orcamentoTotalMs: z.number(),
   /** D10: acima de 0,4 a recuperação de memória apertou errado. */
   taxaComFatoPessoal: z.number().min(0).max(1),
+  /**
+   * O pipeline escuta (wake word + Whisper)? `false` nos perfis sem escuta
+   * (`baixo`): o painel do celular não abre o microfone para ninguém ouvir.
+   */
+  escuta: z.boolean().optional(),
 })
 
 export type Diagnostico = z.infer<typeof DiagnosticoSchema>
@@ -1133,3 +1138,137 @@ export type CameraConfigurada = z.infer<typeof CameraConfiguradaSchema>
 export type CameraEncontrada = z.infer<typeof CameraEncontradaSchema>
 export type EventoDeCameras = z.infer<typeof EventoDeCamerasSchema>
 export type PedidoDeCameras = z.infer<typeof PedidoDeCamerasSchema>
+
+// --- Máquina e perfil (2026-10-03) ----------------------------------------
+
+/**
+ * Quanto do Zelo esta máquina roda — `baixo` (só YOLO), `medio` (+ escuta),
+ * `alto` (+ Ollama 3B) e `ultra` (tudo, 8B). Ver `docs/teste-performance.md`.
+ */
+export const PerfilDeMaquinaSchema = z.enum(['baixo', 'medio', 'alto', 'ultra'])
+
+/**
+ * Máquina de cliente que esta finge ser: prende câmera e voz aos núcleos dela
+ * e, sem placa, esconde a GPU. Não emula a velocidade de cada núcleo.
+ */
+export const MaquinaEmuladaSchema = z.enum([
+  'i5-com-placa',
+  'i3-com-placa',
+  'i3-sem-placa',
+  'i3-antigo',
+])
+
+/** Onde o vídeo é decodificado e codificado. `auto`: placa se houver. */
+export const VideoNaSchema = z.enum(['auto', 'gpu', 'cpu'])
+
+export const PlacaDeVideoSchema = z.object({
+  nome: z.string(),
+  fabricante: z.enum(['nvidia', 'amd', 'intel', 'outra']),
+  vramMb: z.number().nullable(),
+  computeCapability: z.number().nullable(),
+})
+
+export const HardwareSchema = z.object({
+  processador: z.string(),
+  nucleos: z.number(),
+  threads: z.number(),
+  ramGb: z.number(),
+  placas: z.array(PlacaDeVideoSchema).readonly(),
+})
+
+const ComponentesDoPerfilSchema = z.object({
+  yolo: z.literal(true),
+  /** Wake word + Whisper. */
+  escuta: z.boolean(),
+  /** Ollama: conversa livre e interpretador. */
+  conversa: z.boolean(),
+})
+
+export const LimitesDoPerfilSchema = z.object({
+  perfil: PerfilDeMaquinaSchema,
+  cabe: z.boolean(),
+  motivos: z.array(z.string()).readonly(),
+  componentes: ComponentesDoPerfilSchema,
+  modeloDeConversa: z.enum(['llama3.2:3b', 'llama3.1:8b']).nullable(),
+  ondeOuve: z.enum(['gpu', 'cpu']).nullable(),
+  ondeDetecta: z.enum(['gpu', 'cpu']),
+  cameras: z.number().int(),
+  camerasComDeteccao: z.number().int(),
+  deteccoesPorCamera: z.number(),
+  /** Teto somando as câmeras; `null` = sem teto, como hoje. */
+  deteccoesTotais: z.number().nullable(),
+  threadsDoYolo: z.number().int().nullable(),
+  /** `botsort` compensa o giro da câmera; `bytetrack` custa ~40% menos CPU. */
+  rastreador: z.enum(['botsort', 'bytetrack']),
+})
+
+export const AvaliacaoDaMaquinaSchema = z.object({
+  emulada: MaquinaEmuladaSchema.nullable(),
+  hardware: HardwareSchema,
+  placa: PlacaDeVideoSchema.nullable(),
+  sobreAPlaca: z.string(),
+  recomendado: PerfilDeMaquinaSchema,
+  perfis: z.array(LimitesDoPerfilSchema).readonly(),
+})
+
+export const PerfilGravadoSchema = z.object({
+  perfil: PerfilDeMaquinaSchema,
+  escolhidoEm: z.string(),
+  recomendado: PerfilDeMaquinaSchema,
+  componentes: ComponentesDoPerfilSchema,
+  modeloDeConversa: z.enum(['llama3.2:3b', 'llama3.1:8b']).nullable(),
+  ondeOuve: z.enum(['gpu', 'cpu']).nullable(),
+  cameras: z.number().int(),
+  deteccoesTotais: z.number().nullable(),
+  threadsDoYolo: z.number().int().nullable(),
+  rastreador: z.enum(['botsort', 'bytetrack']),
+  video: VideoNaSchema,
+  emulada: MaquinaEmuladaSchema.nullable(),
+  nucleosEmulados: z.number().int().nullable(),
+  semPlaca: z.boolean(),
+})
+
+export const EventoDaMaquinaSchema = z.discriminatedUnion('tipo', [
+  z.object({
+    tipo: z.literal('estado'),
+    /** A última avaliação desta execução da API; `null` antes do botão. */
+    avaliacao: AvaliacaoDaMaquinaSchema.nullable(),
+    avaliando: z.boolean(),
+    /** O que está gravado para o próximo `pnpm dev`. */
+    escolhido: PerfilGravadoSchema.nullable(),
+    /** Com que perfil este `pnpm dev` subiu; `null` = como sempre subiu. */
+    emVigor: PerfilDeMaquinaSchema.nullable(),
+  }),
+  z.object({ tipo: z.literal('falha'), mensagem: z.string() }),
+])
+
+export const PedidoDaMaquinaSchema = z.discriminatedUnion('tipo', [
+  /**
+   * O botão "avaliar esta máquina" — ou a máquina de cliente que ela emula.
+   * `reler`: lê o hardware de novo em vez de usar o da primeira leitura.
+   */
+  z.object({
+    tipo: z.literal('avaliar'),
+    emulada: MaquinaEmuladaSchema.nullable().default(null),
+    reler: z.boolean().default(false),
+  }),
+  /**
+   * Grava o perfil. O `pnpm dev` vigia o arquivo e reinicia câmera, voz e API
+   * com ele — o efeito aparece em segundos, sem reiniciar nada à mão.
+   */
+  z.object({
+    tipo: z.literal('escolher'),
+    perfil: PerfilDeMaquinaSchema,
+    emulada: MaquinaEmuladaSchema.nullable().default(null),
+    video: VideoNaSchema.default('auto'),
+  }),
+])
+
+export type PerfilDeMaquina = z.infer<typeof PerfilDeMaquinaSchema>
+export type MaquinaEmulada = z.infer<typeof MaquinaEmuladaSchema>
+export type VideoNa = z.infer<typeof VideoNaSchema>
+export type LimitesDoPerfil = z.infer<typeof LimitesDoPerfilSchema>
+export type AvaliacaoDaMaquina = z.infer<typeof AvaliacaoDaMaquinaSchema>
+export type PerfilGravado = z.infer<typeof PerfilGravadoSchema>
+export type EventoDaMaquina = z.infer<typeof EventoDaMaquinaSchema>
+export type PedidoDaMaquina = z.infer<typeof PedidoDaMaquinaSchema>

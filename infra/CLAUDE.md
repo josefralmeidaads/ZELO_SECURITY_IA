@@ -36,6 +36,20 @@ Windows com WSL2 é o caminho mais previsível: o stack Python de áudio e ML te
 
 ---
 
+## Perfil da máquina (2026-10-03)
+
+O `dev.mjs` lê `apps/api/dados/perfil-da-maquina.json` (gravado pelo painel,
+camada "máquina", atalho `m`) e passa a cada peça as variáveis do perfil:
+`baixo` (só YOLO, sem Ollama e sem escuta), `medio` (+ escuta), `alto` (+
+Ollama 3B), `ultra` (tudo, como sempre). **Sem o arquivo, nada muda.**
+
+O arquivo é **vigiado**: gravar outro perfil derruba e sobe de novo câmera,
+API e voz, na ordem do boot (`trocarPerfil`). A casa e o painel ficam. Filho
+derrubado de propósito vai para `parados` e não conta como queda. Números e
+regras: `docs/teste-performance.md`.
+
+---
+
 ## Hardware de captura
 
 O PC é o servidor. Cada cômodo precisa de microfone e alto-falante:

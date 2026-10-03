@@ -21,6 +21,10 @@ import {
   registrarRotasDoPainel,
   type DependenciasDoPainel,
 } from './rotas/painel.js'
+import {
+  registrarRotaDaMaquina,
+  type DependenciasDaMaquina,
+} from './rotas/maquina.js'
 
 /** Fase atual do roadmap — ver docs/decisoes.md §Roadmap revisado. */
 const FASE_ATUAL = 6
@@ -33,6 +37,8 @@ export type DependenciasDoServidor = DependenciasDeConversa &
      * (testes), as rotas da câmera criam a sua.
      */
     readonly camera?: CamerasAoVivo
+    /** O perfil da máquina (`/maquina`). Ausente nos testes. */
+    readonly perfilDaMaquina?: DependenciasDaMaquina['perfilDaMaquina']
   }
 
 export async function criarServidor(
@@ -151,6 +157,12 @@ export async function criarServidor(
     dependencias.camera,
   )
   registrarRotasDeMemoria(servidor, dependencias)
+  if (dependencias.perfilDaMaquina !== undefined) {
+    registrarRotaDaMaquina(servidor, {
+      perfilDaMaquina: dependencias.perfilDaMaquina,
+      perfilEmVigor: ambiente.ZELO_PERFIL,
+    })
+  }
 
   return servidor
 }

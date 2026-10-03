@@ -39,6 +39,12 @@ class Config:
     voz_entrada: str | None
     api_url: str
     api_token: str
+    # Perfil da máquina (2026-10-03, docs/teste-performance.md). Sem escuta,
+    # o pipeline só fala os avisos: nada de microfone, wake word ou Whisper.
+    escuta: bool = True
+    # Processadores lógicos a que o pipeline fica preso — a emulação de um
+    # i3/i5 pelo painel. 0 = todos.
+    nucleos: int = 0
 
     @property
     def voz_privada_ativa(self) -> bool:
@@ -95,6 +101,9 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         # `tailscale serve` faz tudo chegar como loopback — ela passa a cobrar
         # de todo mundo, e o pipeline precisa apresentar.
         api_token=env.get("API_TOKEN", "").strip(),
+        # Quem define é o `infra/dev.mjs`, pelo perfil escolhido no painel.
+        escuta=env.get("VOICE_ESCUTA", "ligada").strip().lower() != "desligada",
+        nucleos=int(env.get("VOICE_NUCLEOS", "0").strip() or 0),
     )
 
 

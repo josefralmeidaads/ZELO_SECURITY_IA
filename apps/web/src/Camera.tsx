@@ -818,6 +818,10 @@ export function Camera(): React.JSX.Element {
             {estado.inferenciaMs
               ? ` · ${estado.inferenciaMs.toFixed(0)}ms`
               : ''}
+            {aoVivo && estado.deteccoesPorSegundo !== undefined
+              ? ` · ${estado.deteccoesPorSegundo.toFixed(1)} detecções/s`
+              : ''}
+            {estado.yoloNa != null ? ` na ${estado.yoloNa}` : ''}
           </span>
         )}
         {som.erro !== undefined && (
@@ -1327,6 +1331,10 @@ interface EstadoDaCamera {
   resolucao?: string | null
   fps?: number
   inferenciaMs?: number
+  /** Detecções por segundo de verdade, nos últimos 3 s — o perfil à vista. */
+  deteccoesPorSegundo?: number
+  /** Onde o YOLO roda: `placa` ou `processador`. */
+  yoloNa?: string | null
   seguindo?: boolean
   /** O chão da porta, em pontos de 0 a 1 — ou nada. */
   zonaDaPorta?: number[][] | null

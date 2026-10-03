@@ -192,6 +192,8 @@ export function usePainel(): EstadoDoPainel {
   const [conectado, setConectado] = useState(false)
   const [interacoes, setInteracoes] = useState<readonly Interacao[]>([])
   const [diagnostico, setDiagnostico] = useState<Diagnostico | undefined>()
+  /** `false` no perfil sem escuta; `undefined` enquanto não se sabe. */
+  const escutaDoPerfil = diagnostico?.escuta
   const [voz, setVoz] = useState<VozAtiva | undefined>()
   const [escuta, setEscuta] = useState<EstadoDoReator>('parado')
   const [nivel, setNivel] = useState(0)
@@ -768,6 +770,8 @@ export function usePainel(): EstadoDoPainel {
     // volta no botão, ou na próxima abertura normal.
     if (!aberturaConhecida || abertoPeloPush()) return
     if (!podeFalar || !conectado || !ehOutroAparelho()) return
+    // Perfil sem escuta: ninguém do outro lado para transcrever.
+    if (escutaDoPerfil === false) return
 
     // Já capturando quer dizer que o socket caiu e voltou por baixo de uma
     // escuta viva. O pipeline pode ter perdido o `ouvir.abrir`; reafirmar
@@ -781,7 +785,7 @@ export function usePainel(): EstadoDoPainel {
       return
     }
     iniciarEscuta()
-  }, [aberturaConhecida, podeFalar, conectado, iniciarEscuta])
+  }, [aberturaConhecida, podeFalar, conectado, iniciarEscuta, escutaDoPerfil])
 
   const calar = useCallback(() => {
     ligacao.current?.enviar({ tipo: 'calar' })

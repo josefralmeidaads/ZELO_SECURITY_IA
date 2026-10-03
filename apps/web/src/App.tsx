@@ -43,6 +43,7 @@ import { Camera } from './Camera.js'
 import { Chamada } from './Chamada.js'
 import { aoPedirFoto, aoPedirReinicioDasCameras } from './foto-pendente.js'
 import { FotoDaPassagem } from './FotoDaPassagem.js'
+import { Maquina } from './Maquina.js'
 import { Memoria } from './Memoria.js'
 import { Biometria } from './Biometria.js'
 import { Veiculos } from './Veiculos.js'
@@ -65,6 +66,11 @@ type NomeDeCamada =
   | 'biometria'
   | 'chamada'
   | 'veiculos'
+  | 'maquina'
+
+const NESTA_MAQUINA = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(
+  window.location.hostname,
+)
 
 const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
   [
@@ -80,6 +86,11 @@ const CAMADAS: readonly { id: NomeDeCamada; rotulo: string; atalho: string }[] =
     { id: 'biometria', rotulo: 'biometria', atalho: '0' },
     { id: 'chamada', rotulo: 'chamada', atalho: 'c' },
     { id: 'veiculos', rotulo: 'veículos', atalho: 'v' },
+    // Só no PC: o perfil decide o que sobe nesta máquina, e quem o troca é
+    // quem está nela — não um celular pelo túnel.
+    ...(NESTA_MAQUINA
+      ? [{ id: 'maquina' as const, rotulo: 'máquina', atalho: 'm' }]
+      : []),
   ]
 
 const CHAVE_DA_MOLDURA = 'iron:moldura'
@@ -240,7 +251,8 @@ export function App(): React.JSX.Element {
     [abrirCamada],
   )
 
-  // Atalhos `1` a `0`, `c` para a Chamada e `v` para os Veículos. Ignorados enquanto se digita, senão escrever "1" numa
+  // Atalhos `1` a `0`, `c` para a Chamada, `v` para os Veículos e `m` para a
+  // Máquina (só no PC). Ignorados enquanto se digita, senão escrever "1" numa
   // frase abriria o histórico no meio da palavra.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent): void => {
@@ -560,6 +572,17 @@ export function App(): React.JSX.Element {
         largura="tela"
       >
         {camada === 'veiculos' && <Veiculos />}
+      </Camada>
+
+      <Camada
+        aberta={camada === 'maquina'}
+        titulo="Máquina e perfil"
+        descricao="Quanto do Zelo esta máquina roda: avalie, emule a máquina de um cliente e aplique um perfil — o Zelo reinicia câmera, voz e API com ele."
+        aoFechar={fechar}
+        origem={origemDaCamada}
+        largura="media"
+      >
+        {camada === 'maquina' && <Maquina />}
       </Camada>
 
       {painel.somBloqueado && (

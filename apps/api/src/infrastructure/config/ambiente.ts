@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { PERFIS_DE_MAQUINA } from '../../domain/value-objects/perfil-de-maquina.js'
+
 /**
  * Configuração de ambiente, validada no boot.
  *
@@ -108,6 +110,23 @@ const EsquemaAmbiente = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((valor) => valor === 'true'),
+  /**
+   * O Ollama existe nesta instalação? `desligada` nos perfis `baixo` e
+   * `medio` (`docs/teste-performance.md`): a conversa responde com uma frase
+   * pronta e o interpretador de D31 sai — comando por regra segue igual.
+   * Quem define é o `infra/dev.mjs`, a partir do perfil escolhido no painel.
+   */
+  ZELO_CONVERSA: z.enum(['ligada', 'desligada']).default('ligada'),
+  /**
+   * O perfil com que o `pnpm dev` subiu. Ausente: ninguém escolheu, e tudo
+   * sobe como sempre subiu. Só para mostrar no painel — quem age é o dev.mjs.
+   */
+  ZELO_PERFIL: z.enum(PERFIS_DE_MAQUINA).optional(),
+  /**
+   * O pipeline de voz escuta? O `infra/dev.mjs` define junto com o perfil, e
+   * a API só repassa ao painel — que não abre o microfone do celular à toa.
+   */
+  VOICE_ESCUTA: z.enum(['ligada', 'desligada']).default('ligada'),
 
   // --- Memória pessoal e autorização (fase 6) ---
   /**

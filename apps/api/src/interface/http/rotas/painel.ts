@@ -224,6 +224,7 @@ export function registrarRotasDoPainel(
       // D10: se passar de 40%, o critério de recuperação apertou errado e
       // precisa ser revisto — não o portão.
       taxaComFatoPessoal: taxaComFato(recentes),
+      escuta: ambiente.VOICE_ESCUTA === 'ligada',
     }
   }
 

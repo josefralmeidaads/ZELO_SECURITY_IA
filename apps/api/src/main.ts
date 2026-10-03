@@ -27,7 +27,11 @@ import {
   carregarAmbiente,
   ConfiguracaoInsegura,
 } from './infrastructure/config/ambiente.js'
+import { PerfilDaMaquina } from './application/use-cases/perfil-da-maquina.js'
+import { ConversadorDesligado } from './infrastructure/llm/desligado/conversador-desligado.js'
 import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
+import { LeitorDeHardwareWindows } from './infrastructure/maquina/leitor-de-hardware-windows.js'
+import { PerfilEmArquivo } from './infrastructure/maquina/perfil-em-arquivo.js'
 import { InterpretadorOllama } from './infrastructure/llm/ollama/interpretador-ollama.js'
 import { HubDeEventos } from './infrastructure/painel/hub-de-eventos.js'
 import { abrirBanco } from './infrastructure/persistencia/banco.js'
@@ -73,11 +77,17 @@ async function principal(): Promise<void> {
   const compartilhamentos = new RepositorioDeCompartilhamentosSqlite(banco)
   const interacoes = new RepositorioDeInteracoesSqlite(banco)
 
-  const conversador = new ConversadorOllama({
-    url: ambiente.OLLAMA_URL,
-    modelo: ambiente.OLLAMA_MODELO,
-    relogio,
-  })
+  // Perfis `baixo` e `medio` (docs/teste-performance.md): sem Ollama. A
+  // conversa vira frase pronta e o interpretador de D31 sai; comando por regra
+  // segue igual. Quem decide é o `infra/dev.mjs`, pelo perfil escolhido.
+  const conversaLigada = ambiente.ZELO_CONVERSA === 'ligada'
+  const conversador = conversaLigada
+    ? new ConversadorOllama({
+        url: ambiente.OLLAMA_URL,
+        modelo: ambiente.OLLAMA_MODELO,
+        relogio,
+      })
+    : new ConversadorDesligado(ambiente.ZELO_PERFIL)
 
   const sessoes = new RepositorioDeSessoesEmMemoria(
     {
@@ -171,9 +181,11 @@ async function principal(): Promise<void> {
       aplicativos,
       // D31, passo 3. Roda só quando as regras não reconhecem nada e a frase
       // tem verbo de ação — conversa comum não paga esta chamada.
-      interpretador: new InterpretadorOllama({
-        url: ambiente.OLLAMA_URL,
-        modelo: ambiente.OLLAMA_MODELO,
+      ...(conversaLigada && {
+        interpretador: new InterpretadorOllama({
+          url: ambiente.OLLAMA_URL,
+          modelo: ambiente.OLLAMA_MODELO,
+        }),
       }),
       exigirConfirmacaoParaDesligar: ambiente.DESLIGAR_CONFIRMACAO,
       segundosAteDesligar: ambiente.DESLIGAR_SEGUNDOS,
@@ -209,6 +221,18 @@ async function principal(): Promise<void> {
     autorizacaoPeloPainel,
     avisoDeEscuta,
     camera,
+    // Ao lado do banco: o `infra/dev.mjs` lê o mesmo arquivo para subir as
+    // peças do perfil, antes de a API existir.
+    perfilDaMaquina: new PerfilDaMaquina({
+      leitor: new LeitorDeHardwareWindows(),
+      repositorio: new PerfilEmArquivo(
+        join(
+          dirname(resolve(ambiente.BANCO_CAMINHO)),
+          'perfil-da-maquina.json',
+        ),
+      ),
+      relogio,
+    }),
   })
 
   // Uma lib de terceiro (whatsapp-web.js, puppeteer) rejeitando uma promessa
@@ -258,6 +282,12 @@ async function principal(): Promise<void> {
   // Antes de a primeira pergunta chegar: a carga do modelo custa dezenas de
   // segundos e não pode cair em cima do usuário. Falhar aqui não derruba a
   // API — o erro reaparece, com a mesma mensagem, na primeira conversa.
+  if (!(conversador instanceof ConversadorOllama)) {
+    servidor.log.info(
+      `Conversa desligada (perfil ${ambiente.ZELO_PERFIL ?? '—'}): sem Ollama.`,
+    )
+    return
+  }
   const aquecimento = performance.now()
   try {
     await conversador.aquecer()

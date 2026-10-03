@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import type {
+  Hardware,
+  PerfilDeMaquina,
+  PlacaDeVideo,
+} from '../value-objects/perfil-de-maquina.js'
+import { avaliarMaquina } from './avaliar-maquina.js'
+
+const RTX_5070: PlacaDeVideo = {
+  nome: 'NVIDIA GeForce RTX 5070',
+  fabricante: 'nvidia',
+  vramMb: 12_227,
+  computeCapability: 12,
+}
+const GTX_1660_SUPER: PlacaDeVideo = {
+  nome: 'NVIDIA GeForce GTX 1660 SUPER',
+  fabricante: 'nvidia',
+  vramMb: 6_144,
+  computeCapability: 7.5,
+}
+const GTX_750: PlacaDeVideo = {
+  nome: 'NVIDIA GeForce GTX 750',
+  fabricante: 'nvidia',
+  vramMb: 4_096,
+  computeCapability: 5,
+}
+const RX_550: PlacaDeVideo = {
+  nome: 'Radeon RX 550 Series',
+  fabricante: 'amd',
+  vramMb: 4_096,
+  computeCapability: null,
+}
+
+function maquina(parcial: Partial<Hardware>): Hardware {
+  return {
+    processador: 'Intel(R) Core(TM) i3-10100',
+    nucleos: 4,
+    threads: 8,
+    ramGb: 16,
+    placas: [],
+    ...parcial,
+  }
+}
+
+function perfil(hardware: Hardware, nome: PerfilDeMaquina) {
+  const limites = avaliarMaquina(hardware).perfis.find(
+    (item) => item.perfil === nome,
+  )
+  assert.ok(limites)
+  return limites
+}
+
+test('a máquina do Jose (i5-13400F, 32 GB, RTX 5070) é ultra, com 5 câmeras', () => {
+  const daqui = maquina({
+    processador: '13th Gen Intel(R) Core(TM) i5-13400F',
+    nucleos: 10,
+    threads: 16,
+    ramGb: 32,
+    placas: [RTX_5070],
+  })
+  const avaliacao = avaliarMaquina(daqui)
+  assert.equal(avaliacao.recomendado, 'ultra')
+  const ultra = perfil(daqui, 'ultra')
+  assert.equal(ultra.modeloDeConversa, 'llama3.1:8b')
+  assert.equal(ultra.ondeOuve, 'gpu')
+  assert.equal(ultra.cameras, 5)
+  assert.equal(ultra.deteccoesPorCamera, 15)
+  // Com placa, o YOLO fica como está: sem teto e sem mexer nas threads.
+  assert.equal(ultra.deteccoesTotais, null)
+  assert.equal(ultra.threadsDoYolo, null)
+  // O de hoje: BoT-SORT, que compensa o giro ao seguir alguém.
+  assert.equal(ultra.rastreador, 'botsort')
+})
+
+test('i3 + GTX 1660 Super + 16 GB é alto, com 2 câmeras ao lado do 3B e do Whisper', () => {
+  const cliente = maquina({ placas: [GTX_1660_SUPER] })
+  assert.equal(avaliarMaquina(cliente).recomendado, 'alto')
+
+  const alto = perfil(cliente, 'alto')
+  assert.equal(alto.modeloDeConversa, 'llama3.2:3b')
+  assert.equal(alto.ondeOuve, 'gpu')
+  assert.equal(alto.cameras, 2)
+
+  // Sem o LLM sobra placa, e com o ByteTrack o i3 vai às 5 medidas.
+  assert.equal(perfil(cliente, 'medio').cameras, 5)
+  assert.equal(perfil(cliente, 'baixo').cameras, 5)
+  assert.equal(perfil(cliente, 'baixo').rastreador, 'bytetrack')
+
+  const ultra = perfil(cliente, 'ultra')
+  assert.equal(ultra.cabe, false)
+})
+
+test('i5 + GTX 1660 Super: o processador deixa o baixo ir a 5 câmeras', () => {
+  const cliente = maquina({
+    processador: 'Intel(R) Core(TM) i5-10400',
+    nucleos: 6,
+    threads: 12,
+    placas: [GTX_1660_SUPER],
+  })
+  assert.equal(perfil(cliente, 'baixo').cameras, 5)
+})
+
+test('i3 sem placa: vídeo em 4 câmeras, detecção em 1, e o YOLO com teto', () => {
+  const cliente = maquina({})
+  const avaliacao = avaliarMaquina(cliente)
+  assert.equal(avaliacao.placa, null)
+  assert.equal(avaliacao.recomendado, 'medio')
+
+  const baixo = perfil(cliente, 'baixo')
+  assert.equal(baixo.ondeDetecta, 'cpu')
+  assert.equal(baixo.cameras, 4)
+  assert.equal(baixo.camerasComDeteccao, 1)
+  assert.equal(baixo.deteccoesPorCamera, 4)
+  assert.equal(baixo.deteccoesTotais, 4)
+  assert.equal(baixo.threadsDoYolo, 3)
+
+  assert.equal(perfil(cliente, 'medio').ondeOuve, 'cpu')
+  // Conversar a 10 palavras por segundo não é conversar.
+  assert.equal(perfil(cliente, 'alto').cabe, false)
+})
+
+test('i3 antigo de 4 threads sem placa: só o baixo, e com aviso de detecção lenta', () => {
+  const antigo = maquina({
+    processador: 'Intel(R) Core(TM) i3-7100',
+    nucleos: 2,
+    threads: 4,
+    ramGb: 8,
+  })
+  const avaliacao = avaliarMaquina(antigo)
+  assert.equal(avaliacao.recomendado, 'baixo')
+  const baixo = perfil(antigo, 'baixo')
+  assert.equal(baixo.cameras, 2)
+  assert.ok(baixo.deteccoesPorCamera < 3)
+  assert.ok(baixo.motivos.some((motivo) => motivo.includes('campainha')))
+  assert.equal(perfil(antigo, 'medio').cabe, false)
+})
+
+test('GTX 750 e RX 550 não rodam a IA: o caminho é o do processador', () => {
+  for (const placa of [GTX_750, RX_550]) {
+    const avaliacao = avaliarMaquina(maquina({ placas: [placa] }))
+    assert.equal(avaliacao.placa, null, placa.nome)
+    assert.equal(
+      perfil(maquina({ placas: [placa] }), 'baixo').ondeDetecta,
+      'cpu',
+    )
+  }
+  assert.match(
+    avaliarMaquina(maquina({ placas: [GTX_750] })).sobreAPlaca,
+    /anterior à série 16/,
+  )
+  assert.match(
+    avaliarMaquina(maquina({ placas: [RX_550] })).sobreAPlaca,
+    /AMD e Intel/,
+  )
+})
+
+test('NVIDIA sem nvidia-smi: a geração sai do nome', () => {
+  const semSmi = { ...GTX_1660_SUPER, computeCapability: null }
+  assert.notEqual(avaliarMaquina(maquina({ placas: [semSmi] })).placa, null)
+  const antigaSemSmi = { ...GTX_750, computeCapability: null }
+  assert.equal(avaliarMaquina(maquina({ placas: [antigaSemSmi] })).placa, null)
+})
+
+test('pouca RAM derruba o perfil e diz quanto falta', () => {
+  const pouca = maquina({ ramGb: 6 })
+  const baixo = perfil(pouca, 'baixo')
+  assert.equal(baixo.cabe, false)
+  assert.match(baixo.motivos[0] ?? '', /8 GB de RAM; a máquina tem 6 GB/)
+  // Nada cabe: o recomendado cai no degrau de baixo, com os motivos à vista.
+  assert.equal(avaliarMaquina(pouca).recomendado, 'baixo')
+})
+
+test('emulado na máquina do Jose: i3 sem placa vira o i3 de 8 threads, sem GPU', () => {
+  const daqui = maquina({
+    processador: '13th Gen Intel(R) Core(TM) i5-13400F',
+    nucleos: 10,
+    threads: 16,
+    ramGb: 32,
+    placas: [RTX_5070],
+  })
+  const avaliacao = avaliarMaquina(daqui, 'i3-sem-placa')
+  assert.equal(avaliacao.emulada, 'i3-sem-placa')
+  assert.equal(avaliacao.hardware.threads, 8)
+  assert.equal(avaliacao.placa, null)
+  assert.equal(avaliacao.recomendado, 'medio')
+
+  // Com placa, a emulada é a 1660 Super do relatório.
+  const comPlaca = avaliarMaquina(daqui, 'i3-com-placa')
+  assert.equal(comPlaca.placa?.vramMb, 6_144)
+  assert.equal(comPlaca.recomendado, 'alto')
+})
+
+test('emular nunca dá mais do que a máquina tem', () => {
+  const fraca = maquina({ threads: 4, nucleos: 2, ramGb: 8 })
+  const avaliacao = avaliarMaquina(fraca, 'i5-com-placa')
+  assert.equal(avaliacao.hardware.threads, 4)
+  // Sem NVIDIA de verdade, não existe 1660 emulada.
+  assert.equal(avaliacao.placa, null)
+})

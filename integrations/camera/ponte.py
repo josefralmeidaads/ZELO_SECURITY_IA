@@ -465,8 +465,31 @@ def _registrar_crash_nativo() -> None:
         faulthandler.enable(all_threads=True)
 
 
+def _aplicar_emulacao() -> None:
+    """A máquina de cliente que o painel mandou emular (`docs/teste-performance.md`).
+
+    `CAMERA_SEM_PLACA=1` esconde a GPU **antes** de o torch carregar: o YOLO
+    cai na CPU, e o NVDEC e o NVENC somem com ela — o vídeo vai para o
+    software, como num cliente sem placa. `CAMERA_NUCLEOS=8` prende a ponte
+    aos 8 primeiros processadores lógicos, o formato de um i3-10100.
+    """
+    if os.environ.get("CAMERA_SEM_PLACA") == "1":
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+        print("[camera] emulando máquina sem placa: YOLO e vídeo na CPU")
+    nucleos = int(os.environ.get("CAMERA_NUCLEOS", "0") or 0)
+    if nucleos > 0:
+        try:
+            import psutil
+
+            psutil.Process().cpu_affinity(list(range(nucleos)))
+            print(f"[camera] presa a {nucleos} processadores lógicos (emulação)")
+        except Exception as erro:  # noqa: BLE001 — sem psutil, sem emulação de núcleos
+            print(f"[camera] não consegui limitar os núcleos: {erro}")
+
+
 def main() -> None:
     _registrar_crash_nativo()
+    _aplicar_emulacao()
     gerente = Gerente()
     # Sem compressão: H.264 já é comprimido, e o deflate por mensagem só
     # gastaria CPU a cada quadro para não ganhar nada.

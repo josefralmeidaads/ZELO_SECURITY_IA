@@ -162,7 +162,14 @@ conhece?".
   com o mesmo caminho da ponte (decode, encode, um YOLO por câmera), emula i3/i5
   por afinidade (`--perfil`) e cliente sem placa (`--sem-gpu`). Resultados e
   conclusões: `docs/teste-performance.md`.
-- **Sem NVIDIA, o `_criar_decodificador` escolhe o `hevc_cuvid` mesmo assim**:
-  criar o contexto não abre o codec, a falha só vem no primeiro pacote e a
-  ponte engole pacote ruim → câmera muda. Achado da bancada, ainda não
-  corrigido (ver `docs/teste-performance.md`).
+- **Sem NVIDIA, o `hevc_cuvid` é criado sem erro e só falha no primeiro
+  pacote** (o `hevc_qsv` e o `hevc_amf` sem o hardware deles também). O
+  `_decodificar` troca sozinho para o próximo candidato depois de 10 exceções
+  seguidas sem nenhum quadro, reaproveitando o que chegou desde o último VPS —
+  sem NVIDIA, o software entra em ~1 s. Antes disso a câmera ficava muda.
+- **Perfil da máquina** (`docs/teste-performance.md`): `CAMERA_VIDEO`
+  (auto/gpu/cpu), `CAMERA_DETECCOES_TOTAIS` (teto dividido entre as câmeras
+  que detectam), `CAMERA_YOLO_THREADS`, `CAMERA_RASTREADOR`, e a emulação
+  `CAMERA_SEM_PLACA`/`CAMERA_NUCLEOS` (`_aplicar_emulacao` na ponte, antes do
+  torch). Quem define é o `infra/dev.mjs`; sem perfil, tudo como antes. O
+  estado da câmera publica `deteccoesPorSegundo` e `yoloNa`.

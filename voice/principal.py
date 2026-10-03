@@ -1471,6 +1471,99 @@ def conversar_por_voz(config: Config, dispositivo: int | None) -> int:
             print(f"{CINZA}áudio mudou — reabrindo os dispositivos.{FIM}")
 
 
+def so_avisos(config: Config) -> int:
+    """Perfil `baixo`: o Zelo **só fala** — avisos da câmera, campainha e sirene.
+
+    Sem microfone, wake word nem Whisper: o cliente de i3 sem placa não paga
+    por escuta que não usa (`docs/teste-performance.md`). O caminho dos avisos
+    é o mesmo do laço completo — a `FilaDeAvisos` e o `_tocar_campainha`, que
+    falam aqui e em todo painel aberto —, só que sem o microfone marcando o
+    ritmo: a fila é olhada vinte vezes por segundo.
+    """
+    try:
+        sintetizador = criar_sintetizador(config)
+    except VozIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+    print(f"{CINZA}voz carregada: {sintetizador.identificador}{FIM}")
+
+    cerebro = Cerebro(config.api_url, token=config.api_token)
+    avisos = FilaDeAvisos()
+    em_uso: dict[str, Falante | None] = {"falante": None}
+    avisado = {"escuta": False}
+
+    def atender_ordem(ordem: dict[str, object]) -> None:
+        tipo = ordem.get("tipo")
+        if tipo == "falar":
+            texto = str(ordem.get("texto", "")).strip()
+            if texto:
+                som = (
+                    "sirene"
+                    if ordem.get("sirene")
+                    else "campainha"
+                    if ordem.get("campainha")
+                    else ""
+                )
+                avisos.por(texto, som, time.monotonic())
+            return
+        if tipo == "calar":
+            falante = em_uso["falante"]
+            if falante is not None:
+                cerebro.reportar(tipo="calou", blocos=falante.calar())
+            return
+        if str(tipo).startswith("ouvir.") and not avisado["escuta"]:
+            # O microfone de um celular chegando: neste perfil não há quem
+            # transcreva. Uma linha só, para não encher o terminal.
+            avisado["escuta"] = True
+            print(f"{AMBAR}perfil sem escuta: o áudio dos painéis é ignorado{FIM}")
+
+    cerebro.ao_comando = atender_ordem
+
+    remota = cerebro.escolha_de_audio() or {}
+    escolhida = remota.get("saida")
+    saida, aviso_de_saida = achar_saida(
+        (escolhida or None) if escolhida is not None else config.voz_saida
+    )
+    if aviso_de_saida is not None:
+        print(f"{AMBAR}{aviso_de_saida}{FIM}")
+
+    cerebro.reportar(tipo="pronto", voz=sintetizador.identificador)
+    print(f"\n{AMBAR}Perfil sem escuta: o Zelo só fala os avisos. Ctrl+C encerra.{FIM}\n")
+
+    try:
+        with (
+            MonitorDaMaquina(lambda medidas: cerebro.reportar(tipo="maquina", **medidas)),
+            Falante(sintetizador.taxa_de_amostragem, saida) as falante,
+        ):
+            em_uso["falante"] = falante
+            while True:
+                aviso = avisos.tirar(time.monotonic())
+                if aviso is None:
+                    time.sleep(0.05)
+                    continue
+                rotulo = {"campainha": "CAMPAINHA", "sirene": "INVASÃO"}.get(aviso.som, "AVISO")
+                print(f"{AMBAR}● {rotulo}{FIM}  {aviso.texto}")
+                _tocar_campainha(cerebro, falante, sintetizador, aviso.texto, aviso.som)
+    except AltoFalanteIndisponivel as erro:
+        print(f"\n{VERMELHO}{erro}{FIM}\n")
+        return 1
+    except KeyboardInterrupt:
+        return 0
+
+
+def _prender_nucleos(nucleos: int) -> None:
+    """A emulação de um i3/i5 pelo painel: o pipeline fica nos primeiros núcleos."""
+    if nucleos <= 0:
+        return
+    try:
+        import psutil
+
+        psutil.Process().cpu_affinity(list(range(nucleos)))
+        print(f"{CINZA}preso a {nucleos} processadores lógicos (emulação){FIM}")
+    except Exception as erro:  # noqa: BLE001 — sem psutil, sem emulação de núcleos
+        print(f"{AMBAR}não consegui limitar os núcleos: {erro}{FIM}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pipeline de voz — fase 3")
     parser.add_argument("--dispositivo", type=int, default=None,
@@ -1508,8 +1601,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{CINZA}respondem — o agente fala em dobro. Encerre o outro.{FIM}\n")
         return 1
 
+    _prender_nucleos(config.nucleos)
     if args.so_ouvir:
         return escutar(config, args.dispositivo)
+    if not config.escuta:
+        return so_avisos(config)
     return conversar_por_voz(config, args.dispositivo)
 
 

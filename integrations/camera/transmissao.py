@@ -133,6 +133,44 @@ MODELO = os.environ.get("CAMERA_YOLO_MODELO", str(PASTA / "modelos" / "yolo26s.p
 # 960 o `26s` (treinado a 640) começa a perder gente por escala.
 TAMANHO_DE_ENTRADA = int(os.environ.get("CAMERA_YOLO_IMGSZ", "960"))
 
+# --- Perfil da máquina (2026-10-03, `docs/teste-performance.md`) ----------
+# Quem define é o `infra/dev.mjs`, pelo perfil escolhido no painel. Ausentes,
+# tudo como sempre foi: vídeo na placa se houver, YOLO a cada quadro.
+
+# Onde o vídeo é decodificado e codificado: `auto` (placa se houver), `gpu`
+# (o mesmo, dito com todas as letras) ou `cpu` (só software).
+VIDEO_NA = os.environ.get("CAMERA_VIDEO", "auto").strip().lower()
+
+# Teto de detecções por segundo **somando as câmeras**. Sem placa, o YOLO
+# tomava 96% da CPU (bancada); o teto deixa a API, a voz e o Windows
+# respirarem. Dividido igualmente entre as câmeras que estão detectando.
+DETECCOES_TOTAIS = float(os.environ.get("CAMERA_DETECCOES_TOTAIS", "0") or 0)
+
+# Threads do torch para o YOLO na CPU. Vazio: o padrão dele (todos os núcleos).
+THREADS_DO_YOLO = int(os.environ.get("CAMERA_YOLO_THREADS", "0") or 0)
+
+# Exceções seguidas, sem nenhum quadro ainda, para desistir de um
+# decodificador. Sem NVIDIA, o `hevc_cuvid` é criado sem erro e só falha ao
+# abrir, no primeiro pacote — e falha em todos. Medido também no `hevc_qsv` e
+# no `hevc_amf` sem o hardware deles: exceção a cada pacote.
+FALHAS_PARA_TROCAR_DE_DECODIFICADOR = 10
+# Pacotes guardados desde o último VPS, para o decodificador seguinte começar
+# sem esperar outro. Teto para a memória não crescer se o VPS sumir.
+GUARDADOS_ATE_O_PRIMEIRO_QUADRO = 300
+
+# As câmeras com YOLO carregado, para dividir o teto entre elas.
+_DETECTANDO: set[object] = set()
+_TRAVA_DO_TETO = threading.Lock()
+
+
+def _intervalo_de_deteccao() -> float:
+    """Segundos entre duas detecções de uma câmera. 0 = sem teto."""
+    if DETECCOES_TOTAIS <= 0:
+        return 0.0
+    with _TRAVA_DO_TETO:
+        return max(1, len(_DETECTANDO)) / DETECCOES_TOTAIS
+
+
 # Piso para desenhar e avisar. O vaso de flor do quintal saiu `pessoa` a
 # 41–42% no SAFE_HOUSE; 45% o deixa de fora. O custo é real e conhecido: pessoa
 # no infravermelho, à noite, pontua mais baixo que de dia.
@@ -144,7 +182,9 @@ CONFIANCA_MINIMA = float(os.environ.get("CAMERA_PESSOA_CONF", "0.45"))
 CONFIANCA_DO_RASTREADOR = 0.25
 
 # BoT-SORT e não ByteTrack: a câmera gira, e só ele compensa o movimento dela.
-RASTREADOR = "botsort.yaml"
+# A compensação custa ~20 ms de CPU por quadro (bancada de 2026-10-03), e por
+# isso dá para trocar: `CAMERA_RASTREADOR=bytetrack.yaml`.
+RASTREADOR = os.environ.get("CAMERA_RASTREADOR", "botsort.yaml")
 
 PESSOA_COCO = 0
 
@@ -242,9 +282,24 @@ class Espectador:
             self.fila.put_nowait(None)
 
 
-def _criar_decodificador() -> tuple[av.CodecContext, str]:
-    """NVDEC primeiro, e software só se nenhum decodificador de hardware subir."""
-    for nome in ("hevc_cuvid", "hevc_qsv", "hevc_amf", "hevc_mf", "hevc"):
+_DECODIFICADORES = ("hevc_cuvid", "hevc_qsv", "hevc_amf", "hevc_mf", "hevc")
+
+
+def _decodificadores() -> tuple[str, ...]:
+    """A ordem de tentativa, pela escolha de vídeo do perfil."""
+    return ("hevc",) if VIDEO_NA == "cpu" else _DECODIFICADORES
+
+
+def _criar_decodificador(
+    candidatos: tuple[str, ...] | None = None,
+) -> tuple[av.CodecContext, str]:
+    """NVDEC primeiro, e software só se nenhum decodificador de hardware subir.
+
+    "Subir" aqui é só ser **criado**: o codec abre no primeiro pacote. Quem
+    desiste de um que não abre é o `_decodificar`, que chama de novo com os
+    candidatos que sobraram.
+    """
+    for nome in candidatos if candidatos is not None else _decodificadores():
         try:
             contexto = av.CodecContext.create(nome, "r")
         except Exception:  # noqa: BLE001 — próximo candidato
@@ -290,6 +345,8 @@ _CODIFICADORES: tuple[tuple[str, str, dict[str, str]], ...] = (
 def _criar_codificador(largura: int, altura: int) -> tuple[av.CodecContext, str, str]:
     """Hardware primeiro; `libx264` só se nenhum codificador de GPU abrir."""
     for nome, formato, opcoes in _CODIFICADORES:
+        if VIDEO_NA == "cpu" and nome != "libx264":
+            continue
         try:
             contexto = av.CodecContext.create(nome, "w")
             contexto.width = largura
@@ -407,8 +464,10 @@ class Transmissao:
         self._inicio = time.monotonic()
         self._ultimo_instante = -1
         self._quadros: deque[float] = deque(maxlen=60)
+        self._deteccoes: deque[float] = deque(maxlen=60)
         self._descartados = 0
         self._inferencia_ms = 0.0
+        self.yolo_na: str | None = None
 
         self.fase = "conectando"
         self.mensagem = f"conectando à câmera {nome}…"
@@ -946,6 +1005,11 @@ class Transmissao:
             "fps": round(len(recentes) / 3.0, 1),
             "descartados": self._descartados,
             "inferenciaMs": round(self._inferencia_ms, 1),
+            # O que o perfil da máquina faz com o YOLO, à vista no painel.
+            "deteccoesPorSegundo": round(
+                len([t for t in self._deteccoes if agora - t <= 3.0]) / 3.0, 1
+            ),
+            "yoloNa": self.yolo_na,
             "seguindo": self._seguidor.ligado,
             "vigiaPessoas": self._vigiar_pessoas,
             "vigiaVeiculos": self._vigiar_veiculos,
@@ -1031,6 +1095,13 @@ class Transmissao:
             return
         self.decodificador = nome
         print(f"[camera] decode HEVC: {nome}{'' if nome != 'hevc' else ' (SOFTWARE)'}")
+        # Os que ainda dá para tentar, se este não abrir (A1, bancada de
+        # 2026-10-03: sem NVIDIA a câmera ficava muda com o `hevc_cuvid`).
+        candidatos = _decodificadores()
+        restantes = candidatos[candidatos.index(nome) + 1 :]
+        falhas_seguidas = 0
+        algum_quadro = False
+        desde_o_vps: list[bytes] = []
 
         codificador: av.CodecContext | None = None
         formato = "nv12"
@@ -1056,10 +1127,53 @@ class Transmissao:
                         continue
                     sincronizado = True
 
+                if not algum_quadro:
+                    # Guardado até o primeiro quadro sair: se este decodificador
+                    # não abrir, o próximo recomeça daqui, sem esperar outro VPS.
+                    if tipo_nal_hevc(payload) == 32:
+                        desde_o_vps = []
+                    if len(desde_o_vps) < GUARDADOS_ATE_O_PRIMEIRO_QUADRO:
+                        desde_o_vps.append(payload)
+
                 try:
                     quadros = [q for p in decodificador.parse(payload) for q in decodificador.decode(p)]
-                except Exception:  # noqa: BLE001 — um pacote ruim não derruba o fluxo
+                except Exception as erro:  # noqa: BLE001 — um pacote ruim não derruba o fluxo
+                    falhas_seguidas += 1
+                    if (
+                        not algum_quadro
+                        and restantes
+                        and falhas_seguidas >= FALHAS_PARA_TROCAR_DE_DECODIFICADOR
+                    ):
+                        # Nunca deu um quadro e falha em todo pacote: não é
+                        # pacote ruim, é decodificador que não abre nesta
+                        # máquina. Próximo da lista — o software no fim.
+                        anterior = nome
+                        try:
+                            decodificador, nome = _criar_decodificador(restantes)
+                        except Exception as falha:  # noqa: BLE001
+                            self._falhar(str(falha))
+                            return
+                        restantes = restantes[restantes.index(nome) + 1 :]
+                        self.decodificador = nome
+                        falhas_seguidas = 0
+                        # O novo recebe o que chegou desde o último VPS, e não
+                        # espera o próximo: numa câmera de intra-refresh, VPS
+                        # pode demorar segundos, e cada candidato custaria isso.
+                        for guardado in desde_o_vps:
+                            try:
+                                if [q for p in decodificador.parse(guardado) for q in decodificador.decode(p)]:
+                                    algum_quadro = True
+                            except Exception:  # noqa: BLE001 — conta como falha deste
+                                falhas_seguidas += 1
+                        print(
+                            f"[camera] decode {anterior} não abriu ({erro}) — usando {nome}"
+                            f"{'' if nome != 'hevc' else ' (SOFTWARE)'}"
+                        )
+                        self._publicar_estado()
                     continue
+                falhas_seguidas = 0
+                if quadros:
+                    algum_quadro = True
 
                 for quadro in quadros:
                     if quadro.is_corrupt:
@@ -1161,7 +1275,21 @@ class Transmissao:
             self._publicar_estado()
             return
         self.modelo = Path(MODELO).stem
-        print(f"[camera] YOLO carregado: {self.modelo} · pessoa ≥ {CONFIANCA_MINIMA:.0%}")
+        try:
+            import torch
+
+            if THREADS_DO_YOLO > 0:
+                torch.set_num_threads(THREADS_DO_YOLO)
+            self.yolo_na = "placa" if torch.cuda.is_available() else "processador"
+        except Exception:  # noqa: BLE001 — só informativo
+            self.yolo_na = None
+        print(
+            f"[camera] YOLO carregado: {self.modelo} · pessoa ≥ {CONFIANCA_MINIMA:.0%}"
+            f" · na {self.yolo_na or '?'}"
+            + (f" · teto {DETECCOES_TOTAIS:g}/s somando as câmeras" if DETECCOES_TOTAIS > 0 else "")
+        )
+        with _TRAVA_DO_TETO:
+            _DETECTANDO.add(self)
         self._publicar_estado()
 
         try:
@@ -1173,18 +1301,27 @@ class Transmissao:
             self._rostos = None
 
         falhas = 0
+        ultima_deteccao = 0.0
         try:
             while self._rodando:
                 try:
                     quadro = self._fila_de_deteccao.get(timeout=0.5)
                 except queue.Empty:
                     continue
+                # O teto do perfil: abaixo do intervalo, o quadro passa sem
+                # detecção — o vídeo segue a 15 fps, só o YOLO espera.
+                intervalo = _intervalo_de_deteccao()
+                if intervalo and time.monotonic() - ultima_deteccao < intervalo:
+                    quadro = None
+                    continue
+                ultima_deteccao = time.monotonic()
                 try:
                     bgr = quadro.to_ndarray(format="bgr24")
                     # A cópia em `bgr` é tudo o que a detecção usa: o quadro da
                     # GPU sai agora, na thread em que o decodificador vive.
                     quadro = None
                     self._pessoas, self._veiculos = self._inferir(modelo, bgr)
+                    self._deteccoes.append(time.monotonic())
                 except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
                     print(f"[camera] detecção falhou num quadro: {erro}")
                     continue
@@ -1198,6 +1335,8 @@ class Transmissao:
                         print(f"[camera] o pós-detecção falhou ({falhas}x):")
                         traceback.print_exc()
         finally:
+            with _TRAVA_DO_TETO:
+                _DETECTANDO.discard(self)
             self._pessoas = []
             self._veiculos = []
             del modelo

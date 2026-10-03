@@ -12,14 +12,14 @@ da ponte e da voz; os resultados brutos estão em
 
 ## Respostas diretas
 
-| Pergunta                                              | Resposta                                                                                                                                                                                                       |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| i3 + GTX 1660 Super + 16 GB aguenta o YOLO como está? | **Sim, 3 câmeras com folga** (YOLO e vídeo a 15 fps cada). 4 câmeras no limite da CPU; 5 não recomendado (~80% do i3 só para câmera).                                                                          |
-| E com i5?                                             | **4 câmeras com folga**, 5 possível (~59% do i5-10400).                                                                                                                                                        |
-| E sem placa de vídeo nenhuma?                         | **Hoje não funciona** (defeito achado, ver A1). Com o defeito corrigido: o **vídeo segue fluido (15 fps) até 5 câmeras**, mas o YOLO cai para ~4 detecções/s com 1 câmera e ~1/s com 5, e ocupa a CPU inteira. |
-| Tirar o Ollama no perfil baixo resolve?               | Libera 2,4 GB de VRAM (3B) e é o que permite 4–5 câmeras numa placa de 6 GB. **Não muda nada no cliente sem placa**: lá o gargalo é o YOLO na CPU.                                                             |
-| Avisos falados e Alexa continuam sem o Ollama?        | **Sim.** Todas as frases de aviso são montadas no código, não pelo LLM. A voz (Piper) custa 0,3 s de CPU por frase num i3 e 0,25 GB de RAM.                                                                    |
-| 16 GB de RAM bastam?                                  | **Sim, em todos os perfis** (o pior fica em ~10 GB). RAM não é o gargalo — CPU e VRAM são.                                                                                                                     |
+| Pergunta                                              | Resposta                                                                                                                                                                                                                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| i3 + GTX 1660 Super + 16 GB aguenta o YOLO como está? | **Sim, 3 câmeras com folga** (YOLO e vídeo a 15 fps cada). 4 câmeras no limite da CPU; 5 não recomendado (~80% do i3 só para câmera).                                                                                                        |
+| E com i5?                                             | **4 câmeras com folga**, 5 possível (~59% do i5-10400).                                                                                                                                                                                      |
+| E sem placa de vídeo nenhuma?                         | Não funcionava (defeito A1, **já corrigido**). Agora: o **vídeo segue fluido (15 fps) até 5 câmeras**, e o YOLO faz ~4 detecções/s com 1 câmera e ~1/s com 5 — com teto de detecções e de threads pelo perfil, para não tomar a CPU inteira. |
+| Tirar o Ollama no perfil baixo resolve?               | Libera 2,4 GB de VRAM (3B) e é o que permite 4–5 câmeras numa placa de 6 GB. **Não muda nada no cliente sem placa**: lá o gargalo é o YOLO na CPU.                                                                                           |
+| Avisos falados e Alexa continuam sem o Ollama?        | **Sim.** Todas as frases de aviso são montadas no código, não pelo LLM. A voz (Piper) custa 0,3 s de CPU por frase num i3 e 0,25 GB de RAM.                                                                                                  |
+| 16 GB de RAM bastam?                                  | **Sim, em todos os perfis** (o pior fica em ~10 GB). RAM não é o gargalo — CPU e VRAM são.                                                                                                                                                   |
 
 ---
 
@@ -128,9 +128,12 @@ com a GPU escondida: **0 quadros**, e a câmera cairia em "a câmera parou de
 mandar vídeo" depois de 15 s. Abrir antes de escolher também não basta: o
 `hevc_qsv` "abriu" num i5-13400F, que não tem vídeo integrado.
 
-**Correção** (não aplicada nesta branch de teste): escolher o decodificador
-decodificando o primeiro quadro-chave, e só então fixá-lo. O codificador não
-tem o problema — ele abre cada candidato e já caiu sozinho no `libx264`.
+**Corrigido** (`_decodificar`): depois de 10 exceções seguidas sem nenhum
+quadro, a ponte troca para o próximo decodificador da lista e reaproveita o
+que chegou desde o último VPS. Provado com o `_decodificar` real e a GPU
+escondida: `hevc_cuvid` → `hevc_qsv` → `hevc_amf` → `hevc` (software), primeiro
+quadro em 0,95 s. Com a GPU, nada muda: `hevc_cuvid` → `h264_nvenc`, como
+antes. O codificador não tinha o problema — ele já abria cada candidato.
 
 ### Medições (com o decode em software, como ficaria corrigido)
 
@@ -269,26 +272,26 @@ câmeras (~3,2 GB); LLM na placa, não.
 
 ## 7. Perfis propostos — o que cada função faz ou deixa de fazer
 
-| Função                                                               | Alto (hoje: RTX 8 GB+) | Médio (i3/i5 + 1660 Super)                         | Vigia com placa (i3 + 1650/1660)      | Vigia sem placa (i3)                  |
-| -------------------------------------------------------------------- | ---------------------- | -------------------------------------------------- | ------------------------------------- | ------------------------------------- |
-| Wake word ("hey Jarvis")                                             | ✅                     | ✅                                                 | ❌ não escuta                         | ❌                                    |
-| Whisper (comando falado vira texto)                                  | ✅ GPU, 0,08 s         | ✅ GPU                                             | ❌                                    | ❌                                    |
-| Comandos por regra (luz, câmera, programas, desligar, rotinas, hora) | ✅                     | ✅                                                 | ❌ por voz; ficam os botões do painel | ❌ por voz; ficam os botões do painel |
-| Interpretador (frase fora das regras → comando)                      | ✅ 8B                  | ✅ 3B                                              | ❌                                    | ❌                                    |
-| Conversa livre                                                       | ✅ 8B                  | ✅ 3B (respostas mais simples)                     | ❌                                    | ❌                                    |
-| Memória pessoal na conversa                                          | ✅                     | ✅                                                 | ❌ (só existe na conversa)            | ❌                                    |
-| Voz do Zelo nos avisos (Piper, PC e celular)                         | ✅                     | ✅                                                 | ✅                                    | ✅                                    |
-| Alexa (campainha, "pessoa identificada", sirene)                     | ✅                     | ✅                                                 | ✅                                    | ✅                                    |
-| Push e WhatsApp com foto, "você conhece?"                            | ✅                     | ✅                                                 | ✅                                    | ✅                                    |
-| Vídeo ao vivo no painel e no celular                                 | ✅ 5+ câmeras          | ✅ até 3                                           | ✅ até 3 (i3) / 4 (i5)                | ✅ até 5, 15 fps                      |
-| YOLO pessoas e veículos                                              | ✅ 15 fps/câmera       | ✅ 15 fps, até 2–3 câmeras                         | ✅ 15 fps, 3 (i3) / 4 (i5)            | ⚠️ ~4/s com 1 câmera                  |
-| Campainha e invasão por zona                                         | ✅                     | ✅                                                 | ✅                                    | ⚠️ 1 câmera; 2 no limite              |
-| Biometria (rosto e roupa)                                            | ✅                     | ✅                                                 | ✅                                    | ⚠️ mais lenta, mesma CPU              |
-| Placa do veículo e consulta                                          | ✅                     | ✅                                                 | ✅                                    | ⚠️ disputa CPU com o YOLO             |
-| Foto do rosto melhorada por IA (GFPGAN)                              | ✅                     | ✅                                                 | ✅                                    | ❌ recomendo desligar                 |
-| Seguir pessoa (PTZ)                                                  | ✅                     | ✅                                                 | ✅                                    | ⚠️ resposta lenta (~1/s)              |
-| Voz privada (XTTS)                                                   | ✅ (+2–3 GB)           | ❌ não cabe                                        | ❌                                    | ❌                                    |
-| Funciona hoje sem mudar código?                                      | ✅                     | ⚠️ falta perfil (modelo 3B por `.env` já funciona) | ❌ falta rodar sem Ollama e sem voz   | ❌ defeito A1 + limite de threads     |
+| Função                                                               | Alto (hoje: RTX 8 GB+) | Médio (i3/i5 + 1660 Super)     | Vigia com placa (i3 + 1650/1660)      | Vigia sem placa (i3)                  |
+| -------------------------------------------------------------------- | ---------------------- | ------------------------------ | ------------------------------------- | ------------------------------------- |
+| Wake word ("hey Jarvis")                                             | ✅                     | ✅                             | ❌ não escuta                         | ❌                                    |
+| Whisper (comando falado vira texto)                                  | ✅ GPU, 0,08 s         | ✅ GPU                         | ❌                                    | ❌                                    |
+| Comandos por regra (luz, câmera, programas, desligar, rotinas, hora) | ✅                     | ✅                             | ❌ por voz; ficam os botões do painel | ❌ por voz; ficam os botões do painel |
+| Interpretador (frase fora das regras → comando)                      | ✅ 8B                  | ✅ 3B                          | ❌                                    | ❌                                    |
+| Conversa livre                                                       | ✅ 8B                  | ✅ 3B (respostas mais simples) | ❌                                    | ❌                                    |
+| Memória pessoal na conversa                                          | ✅                     | ✅                             | ❌ (só existe na conversa)            | ❌                                    |
+| Voz do Zelo nos avisos (Piper, PC e celular)                         | ✅                     | ✅                             | ✅                                    | ✅                                    |
+| Alexa (campainha, "pessoa identificada", sirene)                     | ✅                     | ✅                             | ✅                                    | ✅                                    |
+| Push e WhatsApp com foto, "você conhece?"                            | ✅                     | ✅                             | ✅                                    | ✅                                    |
+| Vídeo ao vivo no painel e no celular                                 | ✅ 5+ câmeras          | ✅ até 3                       | ✅ até 3 (i3) / 4 (i5)                | ✅ até 5, 15 fps                      |
+| YOLO pessoas e veículos                                              | ✅ 15 fps/câmera       | ✅ 15 fps, até 2–3 câmeras     | ✅ 15 fps, 3 (i3) / 4 (i5)            | ⚠️ ~4/s com 1 câmera                  |
+| Campainha e invasão por zona                                         | ✅                     | ✅                             | ✅                                    | ⚠️ 1 câmera; 2 no limite              |
+| Biometria (rosto e roupa)                                            | ✅                     | ✅                             | ✅                                    | ⚠️ mais lenta, mesma CPU              |
+| Placa do veículo e consulta                                          | ✅                     | ✅                             | ✅                                    | ⚠️ disputa CPU com o YOLO             |
+| Foto do rosto melhorada por IA (GFPGAN)                              | ✅                     | ✅                             | ✅                                    | ❌ recomendo desligar                 |
+| Seguir pessoa (PTZ)                                                  | ✅                     | ✅                             | ✅                                    | ⚠️ resposta lenta (~1/s)              |
+| Voz privada (XTTS)                                                   | ✅ (+2–3 GB)           | ❌ não cabe                    | ❌                                    | ❌                                    |
+| Funciona com esta branch?                                            | ✅ (perfil `ultra`)    | ✅ (perfil `alto`)             | ✅ (perfil `baixo`)                   | ✅ (perfil `baixo`, A1 corrigido)     |
 
 **Carga por evento** (só com gente ou carro em cena, CPU, × 1,4 num i3):
 rosto e roupa ~20 ms por olhada, uma por segundo por pessoa; placa ~100 ms a
@@ -298,18 +301,84 @@ compete com o YOLO.
 
 ---
 
-## 8. Achados para corrigir (fora desta branch)
+## 8. Achados — e o que já foi feito nesta branch
 
-1. **A1 — decodificador sem NVIDIA** (seção 2). Bloqueia qualquer cliente
-   AMD, Intel ou sem placa. Correção pequena e localizada.
-2. **O YOLO na CPU toma todos os núcleos.** Sem placa, a máquina inteira para
-   em 96%. Precisa de limite de threads por perfil.
-3. **`pnpm dev` não sobe sem Ollama** ([dev.mjs:212](../infra/dev.mjs#L212)) e a
-   API não tem conversador "desligado" — necessário para os perfis Vigia.
-4. **O rastreador custa 2,5× o YOLO.** O BoT-SORT gasta ~20 ms de CPU por
-   quadro para compensar o giro da câmera. Câmera fixa (sem PTZ) poderia usar
-   ByteTrack, mais barato — muda comportamento, testar com `depurar_video`.
-5. **`maquina.py` só lê `nvidia-smi`** — em AMD/Intel o painel mostra GPU "—".
+1. **A1 — decodificador sem NVIDIA. ✅ Corrigido** (seção 2): troca sozinha
+   para o próximo decodificador; sem placa, o software entra em ~1 s.
+2. **O YOLO na CPU tomava todos os núcleos. ✅ Corrigido**: o perfil define
+   `CAMERA_YOLO_THREADS` e um teto de detecções por segundo somando as câmeras
+   (`CAMERA_DETECCOES_TOTAIS`), dividido entre as que detectam.
+3. **`pnpm dev` não subia sem Ollama. ✅ Corrigido**: perfis sem conversa não
+   conferem o Ollama, a API usa um conversador "desligado" (frase pronta) e
+   tira o interpretador de D31. Comando por regra segue igual.
+4. **O rastreador custava 2,5× o YOLO. ✅ Medido e aplicado nos perfis
+   baixo, médio e alto** (o ultra fica como hoje). Ver seção 9.
+5. **`maquina.py` só lia `nvidia-smi`. ✅ Corrigido**: sem ele, GPU e VRAM vêm
+   dos contadores do Windows (`voice/placa_pelo_windows.py`, PDH por
+   `ctypes`). Conferido nesta máquina contra o `nvidia-smi`: VRAM 61,9% × 62,3%.
+
+---
+
+## 9. Rastreador e teto de detecções — a campainha continua tocando?
+
+`depurar_video.py` (consertado nesta branch: desde os veículos, o `_inferir`
+devolve pessoas **e** veículos, e a ferramenta quebrava) rodou o YOLO, o
+rastreador e a `VigiaDaPorta` reais sobre os dois vídeos de erro, com uma zona
+sintética no caminho das pessoas (a zona salva do Quintal foi apagada).
+
+**Toques de campainha:**
+
+| Configuração               | ERRO_2 (117 s)           | ERROS (285 s)           |
+| -------------------------- | ------------------------ | ----------------------- |
+| BoT-SORT, 15/s (hoje)      | 2 toques (32,8 e 85,7 s) | 7 toques                |
+| ByteTrack, 15/s            | os mesmos 2 (±0,1 s)     | os mesmos 7 (±0,2 s)    |
+| 4/s (teto do i3 sem placa) | os mesmos 2, +0,2–0,6 s  | os mesmos 7, +0,2–0,9 s |
+| 2/s (i3 antigo)            | os mesmos 2, +0,7–1,3 s  | os mesmos 7, +0,7–1,2 s |
+
+Nenhum toque perdido; só mais tarde. Os toques destes vídeos são de gente que
+**para** na zona — quem passa correndo é o caso mais duro, e não está nestes
+vídeos. A 4 detecções/s a cobertura também é a mesma: pessoa vista em 35% do
+ERROS, igual a 15/s, e com menos trilhas-fantasma de menos de 1 s (0 × 11).
+
+**Custo, 3 câmeras no i3 emulado:**
+
+| Rastreador | Com placa: CPU / YOLO p50 | Sem placa: detecções por câmera |
+| ---------- | ------------------------- | ------------------------------- |
+| BoT-SORT   | 2,39 núcleos / 47 ms      | 2,4/s                           |
+| ByteTrack  | **1,40 núcleos / 16 ms**  | 2,7/s                           |
+
+Com placa, o ByteTrack corta **41%** da CPU das câmeras — e é a CPU que limita
+o i3. Por isso **baixo, médio e alto usam ByteTrack**, e o i3 + 1660 Super
+passa de 3 para **5 câmeras** nos perfis sem LLM. O **ultra fica com o
+BoT-SORT**: ele compensa o giro da câmera, e o "siga a pessoa" com PTZ perde
+menos o nome. A troca está escrita no cartão de cada perfil.
+
+---
+
+## 10. O painel de perfis (camada "máquina", atalho `m`, só no PC)
+
+- **Avaliar esta máquina:** lê processador, threads, RAM e placas (PowerShell,
+  registro e `nvidia-smi`) e mostra, para os quatro perfis, se cabe, quantas
+  câmeras, onde o YOLO e o Whisper rodam, o teto de detecções e por quê.
+- **Emular um cliente:** i5 + 1660 Super, i3 + 1660 Super, i3 sem placa, i3
+  antigo. A câmera e a voz ficam presas aos núcleos daquela máquina e, sem
+  placa, a GPU some delas — o YOLO e o vídeo vão para a CPU **de verdade**. Não
+  emula a velocidade de cada núcleo (~1,4× mais rápidos aqui) nem a da placa.
+- **Vídeo da câmera:** automático (placa se houver, como sempre), placa ou
+  processador — decode e encode.
+- **Aplicar:** grava `apps/api/dados/perfil-da-maquina.json`; o `pnpm dev` vê
+  o arquivo mudar e reinicia câmera, API e voz com o perfil (20–40 s). A
+  câmera (7) mostra ao vivo as **detecções por segundo** e se o YOLO roda **na
+  placa** ou **no processador**.
+- **Sem arquivo, nada muda.** A máquina do Jose está gravada como **ultra**:
+  tudo ligado, 8B, BoT-SORT, sem teto — o mesmo de antes.
+
+| Perfil | Sobe                                                 | Não sobe                                                    |
+| ------ | ---------------------------------------------------- | ----------------------------------------------------------- |
+| baixo  | YOLO, voz do Zelo (só avisos), Alexa, push, WhatsApp | Ollama, wake word, Whisper (o celular não abre o microfone) |
+| médio  | + wake word e Whisper (comandos por regra)           | Ollama (conversa vira frase pronta)                         |
+| alto   | + Ollama `llama3.2:3b`                               | —                                                           |
+| ultra  | tudo, `llama3.1:8b` do `.env`, BoT-SORT              | —                                                           |
 
 ---
 
@@ -321,6 +390,10 @@ py -V:3.12 -m integrations.camera.bancada_cameras preparar
 py -V:3.12 -m integrations.camera.bancada_cameras tudo --perfis maquina i5 i3
 py -V:3.12 -m integrations.camera.bancada_cameras tudo --maximo 5 --perfis i3 --sem-gpu
 py -V:3.12 -m integrations.camera.bancada_cameras tudo --perfis i3 --sem-gpu --sem-yolo
+$env:CAMERA_RASTREADOR='bytetrack.yaml'; py -V:3.12 -m integrations.camera.bancada_cameras medir --cameras 3 --perfil i3
+
+# campainha com outro rastreador ou outro teto
+py -V:3.12 -m integrations.camera.depurar_video ERROS.mp4 --zona "0.25,0.90;0.35,0.90;0.35,1.0;0.25,1.0" --rastreador bytetrack.yaml --fps 4
 
 # voz e LLM (descarrega e recarrega o llama3.1:8b do agente)
 voice\.venv\Scripts\python.exe -m voice.bancada_maquina tudo

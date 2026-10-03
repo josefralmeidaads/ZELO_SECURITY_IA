@@ -58,8 +58,39 @@ def _processador_e_memoria() -> dict[str, float]:
         return {}
 
 
+# Sem `nvidia-smi` (placa AMD ou Intel, ou NVIDIA sem driver), os contadores
+# do Windows — `voice/placa_pelo_windows.py`. Decidido na primeira leitura:
+# tentar o `nvidia-smi` a cada segundo numa máquina que não o tem é abrir um
+# processo por segundo para ouvir "não existe".
+_pelo_windows: object | None = None
+_sem_nvidia_smi = False
+
+
 def _placa_de_video() -> dict[str, float]:
-    """Uso da GPU e da VRAM, pelo `nvidia-smi`.
+    """Uso da GPU e da VRAM: `nvidia-smi` se houver, contadores do Windows se não."""
+    global _pelo_windows, _sem_nvidia_smi
+    if not _sem_nvidia_smi:
+        medidas = _pelo_nvidia_smi()
+        if medidas is not None:
+            return medidas
+        _sem_nvidia_smi = True
+    if _pelo_windows is None:
+        try:
+            from .placa_pelo_windows import PlacaPeloWindows
+
+            _pelo_windows = PlacaPeloWindows()
+        except Exception:  # noqa: BLE001 — fora do Windows, ou PDH sem os contadores
+            _pelo_windows = False
+    if _pelo_windows is False:
+        return {}
+    try:
+        return _pelo_windows.ler()  # type: ignore[union-attr]
+    except Exception:  # noqa: BLE001 — ver docstring do módulo: campo ausente
+        return {}
+
+
+def _pelo_nvidia_smi() -> dict[str, float] | None:
+    """Uso da GPU e da VRAM, pelo `nvidia-smi`. `None`: ele não existe aqui.
 
     Sem biblioteca de CUDA: o `nvidia-smi` vem com o driver, já está no PATH
     desta máquina, e trazer `pynvml` para ler dois números seria dependência
@@ -80,8 +111,12 @@ def _placa_de_video() -> dict[str, float]:
                 subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             ),
         )
-    except Exception:  # noqa: BLE001 — máquina sem NVIDIA, driver ausente, timeout
+    except FileNotFoundError:
+        return None  # máquina sem NVIDIA: os contadores do Windows assumem
+    except Exception:  # noqa: BLE001 — driver ausente, timeout
         return {}
+    if resultado.returncode != 0 and not resultado.stdout.strip():
+        return None  # o `nvidia-smi` existe, mas sem placa ou driver para ler
 
     partes = resultado.stdout.strip().split(",")
     if len(partes) < 3:
