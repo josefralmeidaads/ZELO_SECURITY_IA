@@ -113,3 +113,66 @@ def test_overlay_leva_o_tipo_o_nome_e_a_placa():
     assert caixa["n"] == "Palio do José"
     assert caixa["p"] == "HEO2C84"
     assert (caixa["m"], caixa["o"]) == ("Fiat Palio", "cinza")
+
+
+def _fraco(x: float, classe: str = "carro", confianca: float = 0.15, w: float = 0.14) -> Pessoa:
+    return Pessoa(x=x, y=0.4, w=w, h=0.2, confianca=confianca, classe=classe)
+
+
+def test_veiculo_de_relance_e_nota_fraca_mais_movimento() -> None:
+    """MELHORIA_4.mp4: o carro da noite, 0,08 a 0,32, atravessando a cena."""
+    from integrations.camera.veiculo import VigiaDeRelance
+
+    vigia = VigiaDeRelance()
+    # Três vistas fracas em 0,3 s, andando 10% do quadro: passou.
+    assert vigia.observar([_fraco(0.30)], 10.0) is None
+    assert vigia.observar([_fraco(0.35, confianca=0.32)], 10.1) is None
+    passou = vigia.observar([_fraco(0.40)], 10.3)
+    assert passou is not None
+    caixa, primeira_vista = passou
+    assert caixa.classe == "carro"
+    assert caixa.confianca == 0.32  # a melhor nota da janela
+    assert primeira_vista == 10.0
+    # O mesmo carro, ainda passando, não vira outro aviso.
+    assert vigia.observar([_fraco(0.45)], 10.4) is None
+    assert vigia.observar([_fraco(0.50)], 10.5) is None
+    assert vigia.observar([_fraco(0.55)], 10.6) is None
+
+
+def test_relance_nao_dispara_com_o_que_esta_parado_nem_com_o_clarao() -> None:
+    from integrations.camera.veiculo import VigiaDeRelance
+
+    parado = VigiaDeRelance()
+    for i in range(20):
+        assert parado.observar([_fraco(0.30)], 10.0 + i * 0.1) is None
+
+    # O clarão do farol: uma caixa "carro" do tamanho da cena, que anda.
+    clarao = VigiaDeRelance()
+    for i in range(6):
+        caixa = Pessoa(x=0.05 + i * 0.05, y=0.0, w=0.6, h=0.95, confianca=0.2, classe="carro")
+        assert clarao.observar([caixa], 10.0 + i * 0.1) is None
+
+    # Abaixo do piso de 0,10 nem entra na conta.
+    fraco_demais = VigiaDeRelance()
+    for i in range(6):
+        assert fraco_demais.observar([_fraco(0.3 + i * 0.05, confianca=0.07)], 10 + i * 0.1) is None
+
+
+def test_relance_vota_a_classe_e_a_passagem_sai_logo() -> None:
+    from integrations.camera.veiculo import VigiaDeRelance, VigiaDeVeiculos
+
+    relance = VigiaDeRelance()
+    # A moto da noite: ora "moto", ora "carro" — vale a que somou mais nota.
+    relance.observar([_fraco(0.30, "moto", 0.28)], 20.0)
+    relance.observar([_fraco(0.36, "carro", 0.12)], 20.1)
+    passou = relance.observar([_fraco(0.42, "moto", 0.25)], 20.3)
+    assert passou is not None and passou[0].classe == "moto"
+
+    vigia = VigiaDeVeiculos()
+    passagem = vigia.de_relance(passou[0], passou[1], 20.3)
+    assert passagem.confirmada and passagem.de_relance
+    # Sem trilha e sem ninguém em cena: sai em 2 s, não nos 15 de um carro parado.
+    assert vigia.observar([], 21.0) == ([], [])
+    chegadas, saidas = vigia.observar([], 22.4)
+    assert chegadas == [] and len(saidas) == 1
+    assert saidas[0][0] is passagem

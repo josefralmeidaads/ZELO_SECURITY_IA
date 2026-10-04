@@ -238,6 +238,109 @@ class EsperaDaFoto:
         self._inicio = None
 
 
+class EscolhaDoRosto:
+    """Espera o rosto **assentar** antes de tirar a foto — até `janela_s`.
+
+    Pedido do Jose em 2026-10-03, com o MELHORIA_3.mp4: a foto saía no primeiro
+    quadro em que a pessoa estava inteira, que é o pior — ela acabou de entrar,
+    está andando, e a câmera gasta poucos bits no que se move. O rosto saiu
+    metade liso, metade lixo de compressão, e o GFPGAN desenhou óculos em cima.
+    Dois segundos depois, parada na grade, o rosto estava limpo.
+
+    Medido naquele vídeo, a 15 fps:
+
+    - andando: a caixa anda 3 a 15 milésimos do quadro por detecção, e o rosto
+      de um quadro parece 0,56 a 0,68 com o do anterior (cosseno do SFace);
+    - parada: menos de 1,5 milésimo, e 0,88 a 1,00.
+
+    A `qualidade` sozinha não serve de juiz: ela mede nitidez, e bloco de
+    compressão é "nítido" — o quadro estragado de 17:42 tirou 0,71. Por isso a
+    nota é **qualidade × firmeza**, e firmeza é o rosto parado **e** igual ao
+    do quadro anterior.
+
+    Fotografa quando a nota passa de `nota_boa`, quando a janela vence (com o
+    melhor quadro visto), ou em `sem_rosto_s` se ninguém mostrou o rosto — quem
+    passa de costas não tem por que esperar.
+    """
+
+    # Abaixo disto, dois quadros seguidos não são o mesmo rosto limpo.
+    COSSENO_RUIM, COSSENO_BOM = 0.6, 0.9
+    # Fração do quadro por segundo: 0,10 é andando; parada fica abaixo de 0,02.
+    VELOCIDADE_DE_QUEM_ANDA = 0.10
+
+    def __init__(
+        self, janela_s: float = 2.0, nota_boa: float = 0.5, sem_rosto_s: float = 0.5
+    ) -> None:
+        self._janela_s = janela_s
+        self._nota_boa = nota_boa
+        self._sem_rosto_s = sem_rosto_s
+        self._inicio: float | None = None
+        self._anterior: tuple[float, tuple[float, float], tuple[float, ...]] | None = None
+        self._viu_rosto = False
+        self.melhor_nota = -1.0
+        # A firmeza (0 a 1) do melhor quadro: é ela que libera a foto por IA.
+        self.firmeza_do_melhor = 0.0
+
+    @property
+    def aberta(self) -> bool:
+        return self._inicio is not None
+
+    def comecar(self, agora: float) -> None:
+        self._inicio = agora
+        self._anterior = None
+        self._viu_rosto = False
+        self.melhor_nota = -1.0
+        self.firmeza_do_melhor = 0.0
+
+    def concluir(self) -> None:
+        self._inicio = None
+        self._anterior = None
+
+    def observar(
+        self,
+        agora: float,
+        pessoa: Pessoa,
+        qualidade: float | None,
+        assinatura: list[float] | tuple[float, ...] | None,
+    ) -> tuple[bool, bool]:
+        """`(melhorou, fotografar)`: este é o melhor quadro até aqui; é hora da foto."""
+        if self._inicio is None:
+            self.comecar(agora)
+        firmeza = 0.0
+        if assinatura is None or qualidade is None:
+            # Sem rosto: entre estes, vale o de sempre — mais pixel de gente.
+            nota = qualidade_da_foto(pessoa) * 0.01
+            self._anterior = None
+        else:
+            self._viu_rosto = True
+            centro = (pessoa.x + pessoa.w / 2, pessoa.y + pessoa.h / 2)
+            atual = tuple(assinatura)
+            if self._anterior is not None:
+                quando, onde, rosto = self._anterior
+                cosseno = sum(a * b for a, b in zip(atual, rosto, strict=False))
+                estavel = (cosseno - self.COSSENO_RUIM) / (self.COSSENO_BOM - self.COSSENO_RUIM)
+                passo = ((centro[0] - onde[0]) ** 2 + (centro[1] - onde[1]) ** 2) ** 0.5
+                velocidade = passo / max(agora - quando, 1e-3)
+                parado = 1 - velocidade / self.VELOCIDADE_DE_QUEM_ANDA
+                firmeza = max(0.0, min(1.0, estavel)) * max(0.0, min(1.0, parado))
+            self._anterior = (agora, centro, atual)
+            # Um quarto da nota é da qualidade sozinha: quem nunca para ainda
+            # tem um melhor quadro.
+            nota = 0.02 + qualidade * (0.25 + 0.75 * firmeza)
+
+        melhorou = nota > self.melhor_nota
+        if melhorou:
+            self.melhor_nota = nota
+            self.firmeza_do_melhor = firmeza
+        passou = agora - self._inicio
+        fotografar = (
+            self.melhor_nota >= self._nota_boa
+            or passou >= self._janela_s
+            or (not self._viu_rosto and passou >= self._sem_rosto_s)
+        )
+        return melhorou, fotografar
+
+
 @dataclass(frozen=True, slots=True)
 class Chegada:
     """Alguém apareceu. É o quadro em que o aviso sai e a foto é tirada."""
@@ -261,13 +364,30 @@ class VigiaDePessoa:
     árvore. O que o dono quer saber é **que alguém apareceu**, e depois
     **quanto tempo ficou**.
 
-    A saída só é declarada depois de `ausencia_s` sem ninguém: quem some atrás
-    do muro e volta em dois segundos continua na mesma passagem. O tempo de
-    permanência não conta essa espera — vai até a última vez que foi visto.
+    A saída só é declarada depois de um tempo sem ninguém, e o tempo depende
+    de **por onde** a pessoa foi vista pela última vez (pedido do Jose em
+    2026-10-03, MELHORIA_4.mp4: a frase "saiu da entrada" vinha 10 s depois de
+    ele entrar em casa, e parecia que ainda estava lá):
+
+    - **na zona da porta**: entrou em casa. 2 s.
+    - **na borda da imagem**: saiu de cena — ou está parada meio fora do
+      quadro, sumindo e voltando. 3 s: no ERROS.mp4 quem ficava na borda do
+      Quintal sumia por 2,4 e 2,8 s, e com 2 s cada sumiço virava uma saída e
+      uma chegada novas.
+    - **no meio da cena**: pode estar atrás do muro e voltar. `ausencia_s`.
+
+    Quem diz qual é o caso é a ponte, a cada vez que vê a pessoa (`espera_s`).
+    O tempo de permanência não conta essa espera — vai até a última vez que foi
+    visto.
     """
 
-    def __init__(self, ausencia_s: float = 10.0, confirmacao: int = 3) -> None:
+    # Quanto esperar pela pessoa vista por último na porta e na borda.
+    SAIDA_PELA_PORTA_S = 2.0
+    SAIDA_PELA_BORDA_S = 3.0
+
+    def __init__(self, ausencia_s: float = 5.0, confirmacao: int = 3) -> None:
         self._ausencia_s = ausencia_s
+        self._espera_s: float | None = None
         self._confirmacao = confirmacao
         self._chegada: float | None = None
         self._ultima_vista: float | None = None
@@ -279,7 +399,9 @@ class VigiaDePessoa:
     def ocupada(self) -> bool:
         return self._chegada is not None
 
-    def observar(self, ha_pessoa: bool, agora: float) -> Chegada | Saida | None:
+    def observar(
+        self, ha_pessoa: bool, agora: float, espera_s: float | None = None
+    ) -> Chegada | Saida | None:
         """**A chegada exige `confirmacao` detecções seguidas** (1s entre elas).
 
         Medido no uso de 2026-09-30: passagens de "1 segundo" chegaram ao
@@ -290,6 +412,7 @@ class VigiaDePessoa:
         if ha_pessoa:
             if self._chegada is not None:
                 self._ultima_vista = agora
+                self._espera_s = espera_s
                 return None
             if self._primeira_vista is None or (
                 self._ultima_vista is not None and agora - self._ultima_vista > 1.0
@@ -298,6 +421,7 @@ class VigiaDePessoa:
                 self._vistas = 0
             self._vistas += 1
             self._ultima_vista = agora
+            self._espera_s = espera_s
             if self._vistas >= self._confirmacao:
                 self._chegada = self._primeira_vista
                 return Chegada(self._primeira_vista)
@@ -310,9 +434,8 @@ class VigiaDePessoa:
                 self._vistas = 0
             return None
 
-        if (
-            self._ultima_vista is not None
-            and agora - self._ultima_vista >= self._ausencia_s
+        if self._ultima_vista is not None and agora - self._ultima_vista >= (
+            self._ausencia_s if self._espera_s is None else self._espera_s
         ):
             duracao = self._ultima_vista - self._chegada
             self._chegada = None

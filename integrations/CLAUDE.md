@@ -173,3 +173,39 @@ conhece?".
   `CAMERA_SEM_PLACA`/`CAMERA_NUCLEOS` (`_aplicar_emulacao` na ponte, antes do
   torch). Quem define é o `infra/dev.mjs`; sem perfil, tudo como antes. O
   estado da câmera publica `deteccoesPorSegundo` e `yoloNa`.
+- **A foto espera o rosto assentar** (`EscolhaDoRosto`, 2026-10-03, MELHORIA_3.mp4):
+  com a pessoa inteira no quadro, até 2 s escolhendo o quadro de maior
+  _qualidade × firmeza_ — firmeza é o rosto parado **e** igual ao do quadro
+  anterior. O primeiro quadro é o pior (andando, a compressão estraga o
+  rosto), e a `qualidade` sozinha se engana: bloco de compressão é "nítido".
+  Sem rosto nenhum em 0,5 s, fotografa como antes.
+- **A IA do rosto (GFPGAN) só com firmeza ≥ 0,6, e só no miolo do rosto**
+  (`_so_o_miolo`): cabelo, orelhas e fundo são os pixels da câmera. A saída
+  inteira do modelo desenhava óculos e cabelo grisalho em quem não tem.
+  Testados e descartados para rosto de ~40 px: Real-ESRGAN x4, SPAN e
+  ClearReality (FaceFusion) — com quadro ruim deformam também.
+- **Recorte ampliado: no máximo 3×**, Lanczos, com limpeza leve dos blocos.
+- Foto e rosto revisto levam `naPorta`/`naInvasao` (a pessoa está **agora**
+  na zona): com eles a API diz "José está na entrada" quando o nome chega
+  depois da campainha.
+- **Veículo de relance** (`VigiaDeRelance`, 2026-10-03, MELHORIA_4.mp4): à
+  noite o YOLO vê o carro com 0,08–0,32 e a moto com 0,13–0,31 — abaixo do
+  piso de 0,45. Três vistas fracas (≥ 0,10) em 1,5 s **e** o objeto andando
+  ≥ 25% do quadro por segundo viram uma passagem de veículo (`deRelance`),
+  com foto e saída em 2 s. O `track` roda com piso 0,10 e o gancho
+  `_antes_do_rastreador` devolve ao rastreador só o que passa de 0,25 — as
+  trilhas e as pessoas não mudam. Caixa do tamanho da cena (clarão do farol)
+  e objeto parado não contam.
+- **Saída da pessoa em 2 s** quando vista por último na borda da imagem ou
+  na zona da porta (`_todos_na_saida`); 5 s no meio da cena. Eram 10 s
+  fixos, e "saiu da entrada" vinha com a pessoa já dentro de casa.
+- **Vídeo noturno engana o `achar_recorte`** do `depurar_video` (ele procura
+  a região clara): passe `--recorte 55,628,1809,1018` (o painel em tela cheia).
+- **O YOLO de uma câmera fechada volta à reserva** (`_YoloEmprestado`,
+  2026-10-03) e a próxima sessão o reaproveita. Solto, ele era o único lixo
+  da sessão para a coleta cíclica (192 parâmetros do torch), e era nessa coleta
+  — no `gc.collect()` do `parar` ou na automática durante o carregamento do
+  YOLO seguinte — que a ponte morria com outra câmera ao vivo ("a conexão cai
+  ao trocar de câmera"; `ponte-crash.log`, três quedas em três minutos). Não
+  há mais `gc.collect()` no `parar`. Limpar as trilhas é à mão: o `reset()` do
+  rastreador zera o contador de ids do processo inteiro.

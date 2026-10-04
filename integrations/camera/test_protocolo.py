@@ -393,3 +393,98 @@ def test_qualquer_parte_do_corpo_na_zona_toca() -> None:
     # Inteira fora.
     fora = Pessoa(x=0.75, y=0.10, w=0.20, h=0.60, confianca=0.9, id=1)
     assert not encosta(fora, zona)
+
+
+
+def test_a_foto_espera_o_rosto_assentar() -> None:
+    """MELHORIA_3.mp4: andando o rosto sai estragado; parada, limpo."""
+    from integrations.camera.protocolo import EscolhaDoRosto, Pessoa
+
+    escolha = EscolhaDoRosto(janela_s=2.0, nota_boa=0.5)
+    rosto = [1.0, 0.0]
+    outro = [0.6, 0.8]  # cosseno 0,6 com o de cima: rosto que muda de quadro a quadro
+
+    def pessoa(x: float) -> Pessoa:
+        return Pessoa(x=x, y=0.3, w=0.1, h=0.4, confianca=0.9, id=1)
+
+    # Andando: 1,5% do quadro a cada 1/15 s, e o rosto trocando — a
+    # "qualidade" alta do quadro estragado não fotografa.
+    assert escolha.observar(0.00, pessoa(0.300), 0.71, rosto) == (True, False)
+    assert escolha.observar(0.07, pessoa(0.315), 0.71, outro)[1] is False
+    assert escolha.observar(0.13, pessoa(0.330), 0.71, rosto)[1] is False
+    # Parou, e o rosto é o mesmo do quadro anterior: é este.
+    assert escolha.observar(0.20, pessoa(0.331), 0.74, rosto) == (True, True)
+    assert escolha.firmeza_do_melhor > 0.8
+
+
+def test_quem_nunca_para_ganha_o_melhor_quadro_no_fim_da_janela() -> None:
+    from integrations.camera.protocolo import EscolhaDoRosto, Pessoa
+
+    escolha = EscolhaDoRosto(janela_s=2.0)
+    rosto = [1.0, 0.0]
+    melhores = []
+    fotografar = False
+    for i in range(31):
+        agora = i / 15
+        pessoa = Pessoa(x=0.1 + i * 0.015, y=0.3, w=0.1, h=0.4, confianca=0.9, id=1)
+        melhorou, fotografar = escolha.observar(agora, pessoa, 0.3 + (0.3 if i == 12 else 0), rosto)
+        if melhorou:
+            melhores.append(i)
+        if fotografar:
+            break
+    # Só no fim da janela, e com o quadro de maior qualidade.
+    assert fotografar and i == 30
+    assert melhores[-1] == 12
+    assert escolha.firmeza_do_melhor == 0.0
+
+
+def test_de_costas_nao_espera_a_janela_inteira() -> None:
+    from integrations.camera.protocolo import EscolhaDoRosto, Pessoa
+
+    escolha = EscolhaDoRosto(janela_s=2.0, sem_rosto_s=0.5)
+    pessoa = Pessoa(x=0.3, y=0.3, w=0.1, h=0.4, confianca=0.9, id=1)
+    assert escolha.observar(0.0, pessoa, None, None) == (True, False)
+    assert escolha.observar(0.3, pessoa, None, None)[1] is False
+    assert escolha.observar(0.5, pessoa, None, None)[1] is True
+
+
+
+def test_quem_sai_pela_borda_ou_pela_porta_sai_logo() -> None:
+    """MELHORIA_4.mp4: "saiu da entrada" vinha 10 s depois de ele entrar em casa."""
+    from integrations.camera.protocolo import Chegada, Saida, VigiaDePessoa
+
+    vigia = VigiaDePessoa()
+    assert vigia.observar(True, 0.0) is None
+    assert vigia.observar(True, 0.1) is None
+    assert isinstance(vigia.observar(True, 0.2), Chegada)
+    # Visto por último na zona da porta: 2 s bastam.
+    assert vigia.observar(True, 5.0, espera_s=VigiaDePessoa.SAIDA_PELA_PORTA_S) is None
+    assert vigia.observar(False, 6.5) is None
+    saida = vigia.observar(False, 7.0)
+    assert isinstance(saida, Saida)
+    assert saida.duracao_s == 5.0
+
+    # Na borda da imagem, 3 s: quem some por 2,8 s e volta é a mesma passagem
+    # (ERROS.mp4, a pessoa meio fora do quadro no Quintal).
+    for i in range(3):
+        vigia.observar(True, 20.0 + i * 0.1)
+    assert vigia.observar(True, 25.0, espera_s=VigiaDePessoa.SAIDA_PELA_BORDA_S) is None
+    assert vigia.observar(False, 27.8) is None
+    assert vigia.observar(True, 27.9, espera_s=VigiaDePessoa.SAIDA_PELA_BORDA_S) is None
+    assert vigia.observar(False, 30.8) is None
+    assert isinstance(vigia.observar(False, 30.9), Saida)
+
+
+def test_quem_some_no_meio_da_cena_ganha_mais_tempo() -> None:
+    from integrations.camera.protocolo import Chegada, Saida, VigiaDePessoa
+
+    vigia = VigiaDePessoa()
+    for i in range(3):
+        chegada = vigia.observar(True, i * 0.1)
+    assert isinstance(chegada, Chegada)
+    # Atrás do muro, no meio da imagem: pode voltar.
+    assert vigia.observar(True, 5.0) is None
+    assert vigia.observar(False, 7.5) is None
+    assert vigia.observar(True, 8.0) is None  # voltou: a mesma passagem
+    assert vigia.observar(False, 12.9) is None
+    assert isinstance(vigia.observar(False, 13.0), Saida)

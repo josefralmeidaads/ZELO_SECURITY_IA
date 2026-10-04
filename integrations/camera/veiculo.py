@@ -25,7 +25,7 @@ import queue
 import re
 import threading
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .protocolo import Pessoa
 
@@ -380,7 +380,7 @@ def ampliar_veiculo(bgr, veiculo: Pessoa) -> bytes:  # noqa: ANN001
     return jpeg.tobytes()
 
 
-def _iou(a: Pessoa, b: Pessoa) -> float:
+def iou(a: Pessoa, b: Pessoa) -> float:
     x1, y1 = max(a.x, b.x), max(a.y, b.y)
     x2, y2 = min(a.x + a.w, b.x + b.w), min(a.y + a.h, b.y + b.h)
     inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
@@ -413,6 +413,89 @@ class PassagemDeVeiculo:
     rotulo: dict[str, str] | None = None
     # A cor vista na foto — vai ao overlay até a consulta trazer a do documento.
     cor: str | None = None
+    # Veículo visto só de relance (`VigiaDeRelance`): sem trilha, e a saída é
+    # declarada logo — ele já passou.
+    de_relance: bool = False
+
+
+# Quanto esperar sem ver o veículo de relance para dizer que saiu.
+AUSENCIA_DO_RELANCE_S = 2.0
+
+
+class VigiaDeRelance:
+    """O veículo que o YOLO só vê **de relance** — e que passa mesmo assim.
+
+    Pedido do Jose em 2026-10-03, com o MELHORIA_4.mp4: à noite, um carro e uma
+    moto atravessaram a Entrada e nada foi avisado. O YOLO os viu — o carro com
+    0,08 a 0,32 em sete quadros, a moto com 0,13 a 0,31 em nove — mas o piso de
+    aviso é 0,45: farol estourado e borrão de movimento derrubam a nota.
+
+    Baixar o piso faria o vaso de planta virar carro. Aqui a nota fraca só vale
+    **somada ao movimento**: `vistas` detecções fracas em `janela_s`, e o
+    objeto andando a pelo menos `velocidade` (fração do quadro por segundo).
+    Carro estacionado, sombra e reflexo não andam; gente andando não é veículo
+    para o YOLO nem de relance.
+
+    Fica de fora a caixa do tamanho da cena (`area_max`): é o clarão do farol
+    no quadro inteiro, que o modelo às vezes chama de carro.
+    """
+
+    def __init__(  # noqa: PLR0913
+        self,
+        janela_s: float = 1.5,
+        vistas: int = 3,
+        piso: float = 0.10,
+        velocidade: float = 0.25,
+        descanso_s: float = 4.0,
+        area_max: float = 0.45,
+    ) -> None:
+        self._janela_s = janela_s
+        self._vistas = vistas
+        self.piso = piso
+        self._velocidade = velocidade
+        self._descanso_s = descanso_s
+        self._area_max = area_max
+        self._vistos: list[tuple[float, Pessoa]] = []
+        self._descansa_ate = 0.0
+
+    def esquecer(self) -> None:
+        self._vistos = []
+
+    def observar(self, fracos: list[Pessoa], agora: float) -> tuple[Pessoa, float] | None:
+        """`(caixa, primeira_vista)` quando um veículo de relance passou.
+
+        A caixa é a do quadro de agora, com a classe mais votada da janela.
+        """
+        self._vistos = [(t, c) for t, c in self._vistos if agora - t <= self._janela_s]
+        validos = [
+            c for c in fracos if c.confianca >= self.piso and c.w * c.h <= self._area_max
+        ]
+        if not validos or agora < self._descansa_ate:
+            return None
+        atual = max(validos, key=lambda c: c.confianca)
+        self._vistos.append((agora, atual))
+        if len(self._vistos) < self._vistas:
+            return None
+
+        quando, primeira = self._vistos[0]
+        duracao = agora - quando
+        if duracao < 0.15:
+            return None
+        andou = (
+            (atual.x + atual.w / 2 - primeira.x - primeira.w / 2) ** 2
+            + (atual.y + atual.h / 2 - primeira.y - primeira.h / 2) ** 2
+        ) ** 0.5
+        if andou / duracao < self._velocidade or andou < 0.06:
+            return None
+
+        votos: dict[str, float] = {}
+        for _, caixa in self._vistos:
+            votos[caixa.classe] = votos.get(caixa.classe, 0.0) + caixa.confianca
+        classe = max(votos, key=lambda nome: votos[nome])
+        melhor = max(caixa.confianca for _, caixa in self._vistos)
+        self._vistos = []
+        self._descansa_ate = agora + self._descanso_s
+        return replace(atual, classe=classe, confianca=melhor), quando
 
 
 class VigiaDeVeiculos:
@@ -439,6 +522,25 @@ class VigiaDeVeiculos:
         self._sobreposicao = sobreposicao
         self._numero = 0
         self.passagens: dict[int, PassagemDeVeiculo] = {}
+
+    def de_relance(self, caixa: Pessoa, inicio: float, agora: float) -> PassagemDeVeiculo:
+        """Abre, já confirmada, a passagem de um veículo visto de relance.
+
+        Sem trilha: o rastreador nunca o pegou. Sai sozinha em
+        `AUSENCIA_DO_RELANCE_S`.
+        """
+        self._numero += 1
+        passagem = PassagemDeVeiculo(
+            numero=self._numero,
+            inicio=inicio,
+            ultima_vista=agora,
+            caixa=caixa,
+            vistas=self._confirmacao,
+            confirmada=True,
+            de_relance=True,
+        )
+        self.passagens[passagem.numero] = passagem
+        return passagem
 
     def da_trilha(self, trilha: int | None) -> PassagemDeVeiculo | None:
         if trilha is None:
@@ -478,7 +580,13 @@ class VigiaDeVeiculos:
         for numero, passagem in list(self.passagens.items()):
             if passagem.trilhas & presentes:
                 continue
-            limite = self._ausencia_s if passagem.confirmada else 1.0
+            limite = (
+                AUSENCIA_DO_RELANCE_S
+                if passagem.de_relance
+                else self._ausencia_s
+                if passagem.confirmada
+                else 1.0
+            )
             if agora - passagem.ultima_vista >= limite:
                 del self.passagens[numero]
                 if passagem.confirmada:
@@ -493,9 +601,9 @@ class VigiaDeVeiculos:
         for passagem in self.passagens.values():
             if passagem.trilhas & presentes:
                 continue
-            iou = _iou(passagem.caixa, veiculo)
-            if iou >= maior:
-                melhor, maior = passagem, iou
+            sobreposta = iou(passagem.caixa, veiculo)
+            if sobreposta >= maior:
+                melhor, maior = passagem, sobreposta
         return melhor
 
     def esquecer(self) -> None:

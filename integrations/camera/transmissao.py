@@ -28,7 +28,6 @@ decodifica com WebCodecs, também em hardware.
 from __future__ import annotations
 
 import base64
-import gc
 import os
 import queue
 import threading
@@ -47,6 +46,7 @@ from av.video.frame import PictureType
 from . import protocolo
 from .protocolo import (
     Chegada,
+    EscolhaDoRosto,
     EsperaDaFoto,
     FimDoSeguir,
     Identidade,
@@ -58,6 +58,7 @@ from .protocolo import (
     VigiaDePessoa,
     herdar_identidade,
     ler_zona,
+    encosta,
     pessoa_inteira,
     qualidade_da_foto,
     separar_adts,
@@ -68,8 +69,10 @@ from .veiculo import (
     TIPO_DA_CLASSE,
     LeitorDePlacas,
     PassagemDeVeiculo,
+    VigiaDeRelance,
     VigiaDeVeiculos,
     ampliar_placa,
+    iou,
     ampliar_veiculo,
     cor_do_veiculo,
     rotulo_do_veiculo,
@@ -169,6 +172,73 @@ def _intervalo_de_deteccao() -> float:
         return 0.0
     with _TRAVA_DO_TETO:
         return max(1, len(_DETECTANDO)) / DETECCOES_TOTAIS
+
+
+class _YoloEmprestado:
+    """Um YOLO carregado, que passa de uma câmera fechada para a próxima.
+
+    **O modelo nunca vira lixo.** Medido em 2026-10-03: o que uma sessão
+    parada deixa para a coleta cíclica do Python é só o YOLO — 192 parâmetros
+    do torch na placa. E era nessa coleta que a ponte morria, com a outra
+    câmera ao vivo: no `gc.collect()` do `parar` (19:10) e na coleta automática
+    durante o carregamento do YOLO seguinte (19:08), as duas em
+    `ponte-crash.log` — a "conexão cai ao trocar de câmera" do Jose.
+
+    Devolvido à reserva em vez de solto, não há o que coletar; e a câmera
+    reabre sem recarregar o modelo. O custo é a VRAM dele (~600 MB) ficar
+    ocupada entre uma abertura e outra.
+    """
+
+    def __init__(self) -> None:
+        from ultralytics import YOLO  # importa torch: segundos, só aqui
+
+        self.modelo = YOLO(MODELO)
+        self.dono: Transmissao | None = None
+        # Antes do primeiro `track`: o ultralytics pendura o rastreador no
+        # mesmo evento, depois, e os ganchos correm na ordem — este vê o
+        # resultado cru, e o rastreador recebe o que sempre recebeu.
+        self.modelo.add_callback("on_predict_postprocess_end", self._antes_do_rastreador)
+
+    def _antes_do_rastreador(self, preditor) -> None:  # noqa: ANN001
+        dono = self.dono
+        if dono is not None:
+            dono._antes_do_rastreador(preditor)  # noqa: SLF001 — a câmera da vez
+
+    def limpar(self) -> None:
+        """Esquece as trilhas da câmera que fechou — a próxima começa sem elas.
+
+        Não é o `reset()` do rastreador: ele zera o contador de ids **do
+        processo**, e a câmera que segue ao vivo passaria a repetir ids.
+        """
+        self.dono = None
+        preditor = getattr(self.modelo, "predictor", None)
+        for rastreador in getattr(preditor, "trackers", None) or []:
+            rastreador.tracked_stracks = []
+            rastreador.lost_stracks = []
+            rastreador.removed_stracks = []
+            rastreador.frame_id = 0
+            rastreador.kalman_filter = rastreador.get_kalmanfilter()
+            compensador = getattr(rastreador, "gmc", None)
+            if compensador is not None:
+                compensador.reset_params()
+
+
+_RESERVA_DE_YOLOS: list[_YoloEmprestado] = []
+_TRAVA_DA_RESERVA = threading.Lock()
+
+
+def _pegar_yolo() -> tuple[_YoloEmprestado, bool]:
+    """Um YOLO da reserva, ou um novo. O segundo valor: veio da reserva."""
+    with _TRAVA_DA_RESERVA:
+        if _RESERVA_DE_YOLOS:
+            return _RESERVA_DE_YOLOS.pop(), True
+    return _YoloEmprestado(), False
+
+
+def _devolver_yolo(emprestado: _YoloEmprestado) -> None:
+    emprestado.limpar()
+    with _TRAVA_DA_RESERVA:
+        _RESERVA_DE_YOLOS.append(emprestado)
 
 
 # Piso para desenhar e avisar. O vaso de flor do quintal saiu `pessoa` a
@@ -415,12 +485,22 @@ class Transmissao:
         # placa numa thread só dele, e o que o overlay escreve em cada um.
         self._veiculos: list[Pessoa] = []
         self._vigia_de_veiculos = VigiaDeVeiculos()
+        # O veículo que o YOLO só vê de relance (noite, farol, borrão): as
+        # caixas abaixo do piso, guardadas antes de o rastreador as descartar.
+        self._relance = VigiaDeRelance()
+        self._fracos: list[Pessoa] = []
+        self._capta_fracos = False
         self._leitor: LeitorDePlacas | None = None
         self._ultima_placa_pedida = 0.0
         self._rotulos_de_veiculos: dict[int, protocolo.RotuloDeVeiculo] = {}
         self._rostos = None  # carregado junto com o YOLO, em _detectar
         self._espera = EsperaDaFoto()
         self._candidato: tuple[float, object, list[Pessoa]] | None = None
+        # A pessoa já está inteira: daqui a foto espera o rosto assentar, e
+        # guarda o melhor quadro — o quadro, as pessoas, a fotografada e a
+        # análise do rosto dela, que não se refaz.
+        self._escolha = EscolhaDoRosto()
+        self._melhor: tuple[object, list[Pessoa], Pessoa, object] | None = None
         # Trilha do rastreador → quem a API reconheceu nela. Trocado inteiro,
         # nunca alterado no lugar: a thread do encode lê sem trava.
         self._identidades: dict[int, Identidade] = {}
@@ -495,14 +575,16 @@ class Transmissao:
             if thread is not threading.current_thread():
                 thread.join(timeout=5)
         self._esvaziar_filas()
-        # O lixo desta sessão (YOLO, quadros, o rastreador) é coletado agora,
-        # nesta thread e com a sessão parada — e não no meio do carregamento
-        # do YOLO da sessão seguinte, onde a ponte caía.
+        # Sem `gc.collect()` aqui. Ele existia para o lixo desta sessão — o
+        # YOLO — não ser coletado no meio do carregamento do YOLO seguinte; mas
+        # a própria coleta, com outra câmera ao vivo, derrubava a ponte. O YOLO
+        # agora volta à reserva (`_YoloEmprestado`) e não há lixo dele.
         self._pessoas = []
         self._veiculos = []
         self._vigia_de_veiculos.esquecer()
+        self._relance.esquecer()
+        self._fracos = []
         self._candidato = None
-        gc.collect()
         canal = self._canal
         self._canal = None
         if canal is not None:
@@ -969,6 +1051,7 @@ class Transmissao:
                         "trilha": pessoa.id,
                         "assinatura": None,
                         "aparencia": analise.aparencia,
+                        **self._na_zona(pessoa),
                     }
                 )
             )
@@ -986,6 +1069,7 @@ class Transmissao:
                     "assinatura": analise.assinatura,
                     "aparencia": analise.aparencia,
                     **_biometria(analise),
+                    **self._na_zona(pessoa),
                 }
             )
         )
@@ -1266,15 +1350,16 @@ class Transmissao:
 
     def _detectar(self) -> None:
         try:
-            from ultralytics import YOLO  # importa torch: segundos, só aqui
-
-            modelo = YOLO(MODELO)
+            emprestado, da_reserva = _pegar_yolo()
         except Exception as erro:  # noqa: BLE001 — sem detecção o vídeo segue
             print(f"[camera] YOLO indisponível ({erro}) — seguindo só com vídeo")
             self.modelo = None
             self._publicar_estado()
             return
+        emprestado.dono = self
+        modelo = emprestado.modelo
         self.modelo = Path(MODELO).stem
+        self._capta_fracos = True
         try:
             import torch
 
@@ -1284,7 +1369,8 @@ class Transmissao:
         except Exception:  # noqa: BLE001 — só informativo
             self.yolo_na = None
         print(
-            f"[camera] YOLO carregado: {self.modelo} · pessoa ≥ {CONFIANCA_MINIMA:.0%}"
+            f"[camera] YOLO {'reaproveitado' if da_reserva else 'carregado'}: "
+            f"{self.modelo} · pessoa ≥ {CONFIANCA_MINIMA:.0%}"
             f" · na {self.yolo_na or '?'}"
             + (f" · teto {DETECCOES_TOTAIS:g}/s somando as câmeras" if DETECCOES_TOTAIS > 0 else "")
         )
@@ -1339,7 +1425,58 @@ class Transmissao:
                 _DETECTANDO.discard(self)
             self._pessoas = []
             self._veiculos = []
+            # De volta à reserva, e não solto: ver `_YoloEmprestado`.
             del modelo
+            _devolver_yolo(emprestado)
+
+    def _antes_do_rastreador(self, preditor) -> None:  # noqa: ANN001
+        """Guarda os veículos abaixo do piso e devolve ao rastreador só o de sempre.
+
+        O `track` roda com o piso do relance (0,10) para o YOLO entregar o
+        carro borrado da noite; daqui para baixo, tudo que está abaixo de
+        `CONFIANCA_DO_RASTREADOR` sai do resultado — o rastreador, as trilhas e
+        as pessoas ficam exatamente como eram com o piso de 0,25.
+        """
+        resultado = preditor.results[0]
+        caixas = resultado.boxes
+        fracos: list[Pessoa] = []
+        if caixas is not None and len(caixas):
+            altura, largura = resultado.orig_shape
+            for (x1, y1, x2, y2), confianca, classe in zip(
+                caixas.xyxy.tolist(), caixas.conf.tolist(), caixas.cls.tolist(), strict=False
+            ):
+                if int(classe) in CLASSES_DE_VEICULO and confianca < CONFIANCA_DO_VEICULO:
+                    fracos.append(
+                        Pessoa(
+                            x=x1 / largura,
+                            y=y1 / altura,
+                            w=(x2 - x1) / largura,
+                            h=(y2 - y1) / altura,
+                            confianca=float(confianca),
+                            classe=TIPO_DA_CLASSE[int(classe)],
+                        )
+                    )
+            fortes = caixas.conf >= CONFIANCA_DO_RASTREADOR
+            if not bool(fortes.all()):
+                preditor.results[0] = resultado[fortes]
+        self._fracos = fracos
+
+    def _espera_da_saida(self, pessoas: list[Pessoa]) -> float | None:
+        """Quanto esperar para dizer que saíram, se sumirem **daqui**.
+
+        Todos na zona da porta: entraram em casa, 2 s — é o que faz a frase
+        "saiu da entrada" vir na hora, e não 10 s depois (pedido do Jose em
+        2026-10-03). Todos na porta ou na borda da imagem: 3 s. Alguém no meio
+        da cena: `None`, a espera longa do `VigiaDePessoa`.
+        """
+        if not pessoas:
+            return None
+        na_porta = [self._na_zona(p)["naPorta"] for p in pessoas]
+        if all(na_porta):
+            return VigiaDePessoa.SAIDA_PELA_PORTA_S
+        if all(porta or not pessoa_inteira(p) for porta, p in zip(na_porta, pessoas, strict=True)):
+            return VigiaDePessoa.SAIDA_PELA_BORDA_S
+        return None
 
     def _depois_da_deteccao(self, bgr, agora: float) -> None:  # noqa: ANN001
         """Nomes, seguir, zona, campainha, fotos e saída — a cada quadro detectado."""
@@ -1359,12 +1496,16 @@ class Transmissao:
             self._coletar(bgr, self._pessoas, agora)
         else:
             self._vigiar_porta(self._pessoas, agora)
-        mudanca = self._vigia.observar(bool(self._pessoas), agora)
+        mudanca = self._vigia.observar(
+            bool(self._pessoas), agora, espera_s=self._espera_da_saida(self._pessoas)
+        )
         if isinstance(mudanca, Chegada):
             # A detecção sai na hora — é o push imediato. A foto espera.
             self._avisar_chegada(self._pessoas)
             self._espera.comecar(agora)
             self._candidato = None
+            self._escolha.concluir()
+            self._melhor = None
 
         if self._espera.pendente:
             self._talvez_fotografar(bgr, self._pessoas, agora)
@@ -1428,6 +1569,35 @@ class Transmissao:
                 passagem.melhor_leitura = (leitura, quadro)
 
         chegadas, saidas = vigia.observar(self._veiculos, agora)
+
+        # O veículo de relance: confirmado pela soma de nota fraca e movimento.
+        de_relance = [p for p in vigia.passagens.values() if p.de_relance]
+        if self._fracos:
+            for passagem in de_relance:
+                passagem.ultima_vista = agora  # ainda passando: a saída espera
+        passou = None if de_relance else self._relance.observar(self._fracos, agora)
+        if passou is not None:
+            caixa, primeira_vista = passou
+            passagem = vigia.de_relance(caixa, primeira_vista, agora)
+            passagem.candidato = (qualidade_da_foto(caixa), bgr, [caixa], caixa)
+            print(
+                f"[camera] {rotulo_do_veiculo(caixa)} de relance — "
+                "nota fraca, mas atravessando a cena"
+            )
+            self._transmitir(
+                protocolo.evento(
+                    {
+                        "tipo": "veiculo",
+                        "passagem": passagem.numero,
+                        "classe": caixa.classe,
+                        "confianca": round(caixa.confianca, 3),
+                        "trilha": None,
+                        "deRelance": True,
+                    }
+                )
+            )
+            self._fotografar_veiculo(passagem)
+
         for passagem in chegadas:
             caixa = passagem.caixa
             print(f"[camera] {rotulo_do_veiculo(caixa)} identificado — lendo a placa")
@@ -1644,6 +1814,23 @@ class Transmissao:
                 )
             )
 
+    def _na_zona(self, pessoa: Pessoa) -> dict[str, bool]:
+        """Se a pessoa está **agora** na zona da campainha e na da invasão.
+
+        Vai junto da foto e do rosto revisto: o nome que chega com ela ainda na
+        zona é dito com a frase da campainha — "José Francisco está na
+        entrada" (pedido do Jose em 2026-10-03, MELHORIA_3.mp4). Com a câmera
+        girada, a zona não vale, e a resposta é não.
+        """
+        if self._ancora.referencia is not None and not self._ancora.alinhada:
+            return {"naPorta": False, "naInvasao": False}
+        dx, dy = self._ancora.dx, self._ancora.dy
+        no_lugar = replace(pessoa, x=pessoa.x - dx, y=pessoa.y - dy) if dx or dy else pessoa
+        return {
+            "naPorta": bool(self._porta and encosta(no_lugar, self._porta.zona)),
+            "naInvasao": bool(self._invasao and encosta(no_lugar, self._invasao.zona)),
+        }
+
     def _avisar_chegada(self, pessoas: list[Pessoa]) -> None:
         """A detecção, na hora: é ela que vira o push imediato."""
         mais_certa = max(pessoas, key=lambda p: p.confianca)
@@ -1669,29 +1856,63 @@ class Transmissao:
             nota = qualidade_da_foto(mais_certa)
             if self._candidato is None or nota > self._candidato[0]:
                 self._candidato = (nota, bgr, pessoas)
-            if self._espera.pronta(pessoas):
-                self._fotografar(bgr, pessoas)
-                return
+            # Inteira no quadro: a foto ainda espera o rosto assentar — até 2 s,
+            # ou meio segundo se ninguém mostra o rosto (`EscolhaDoRosto`).
+            if self._escolha.aberta or self._espera.pronta(pessoas):
+                analise = None
+                if self._rostos is not None:
+                    try:
+                        analise = self._rostos.analisar(bgr, mais_certa)
+                    except Exception as erro:  # noqa: BLE001 — sem rosto, a foto ainda sai
+                        print(f"[camera] o recorte da pessoa falhou: {erro}")
+                melhorou, fotografar_agora = self._escolha.observar(
+                    agora,
+                    mais_certa,
+                    analise.qualidade if analise is not None else None,
+                    analise.assinatura if analise is not None else None,
+                )
+                if melhorou or self._melhor is None:
+                    self._melhor = (bgr, pessoas, mais_certa, analise)
+                if fotografar_agora:
+                    self._fotografar_melhor()
+                    return
         if self._espera.vencida(agora):
             self._fotografar_melhor()
 
     def _fotografar_melhor(self) -> None:
-        if self._candidato is not None:
+        if self._melhor is not None:
+            bgr, pessoas, fotografada, analise = self._melhor
+            self._fotografar(
+                bgr, pessoas, fotografada, analise, self._escolha.firmeza_do_melhor
+            )
+        elif self._candidato is not None:
             _, bgr, pessoas = self._candidato
             self._fotografar(bgr, pessoas)
         else:
             self._espera.concluir()
 
-    def _fotografar(self, bgr, pessoas: list[Pessoa]) -> None:  # noqa: ANN001
+    def _fotografar(  # noqa: PLR0913
+        self,
+        bgr,  # noqa: ANN001
+        pessoas: list[Pessoa],
+        fotografada: Pessoa | None = None,
+        analise=None,  # noqa: ANN001 — rosto.Rosto, já feita pela escolha do quadro
+        firmeza: float = 0.0,
+    ) -> None:
         """As duas fotos da passagem — **uma vez** — e as assinaturas.
 
         A original com as caixas desenhadas; a segunda é o rosto de perto ou, sem
         rosto de frente, a pessoa inteira ampliada. As assinaturas (rosto e
         aparência) seguem para a API, que é quem reconhece.
+
+        `firmeza` é a do quadro escolhido (rosto parado e igual ao anterior): só
+        com ela alta a foto vai para a IA que redesenha o rosto.
         """
         self._espera.concluir()
+        self._escolha.concluir()
         self._candidato = None
-        mais_certa = max(pessoas, key=lambda p: p.confianca)
+        self._melhor = None
+        mais_certa = fotografada or max(pessoas, key=lambda p: p.confianca)
         foto = None
         try:
             foto = base64.b64encode(fotografar(bgr, pessoas)).decode("ascii")
@@ -1701,20 +1922,21 @@ class Transmissao:
         rosto = None
         assinatura = None
         aparencia = None
-        analise = None
-        if self._rostos is not None:
+        if analise is None and self._rostos is not None:
             try:
                 analise = self._rostos.analisar(bgr, mais_certa)
-                rosto = base64.b64encode(analise.jpeg).decode("ascii")
-                assinatura = analise.assinatura
-                aparencia = analise.aparencia
             except Exception as erro:  # noqa: BLE001 — sem recorte o aviso ainda sai
                 print(f"[camera] o recorte da pessoa falhou: {erro}")
+        if analise is not None:
+            rosto = base64.b64encode(analise.jpeg).decode("ascii")
+            assinatura = analise.assinatura
+            aparencia = analise.aparencia
 
         print(
             f"[camera] foto tirada ({'inteira' if pessoa_inteira(mais_certa) else 'melhor quadro'}"
             f"{', rosto visível' if assinatura is not None else ', sem rosto de frente'}"
-            f"{f', qualidade {analise.qualidade:.2f}' if analise and analise.qualidade is not None else ''})"
+            f"{f', qualidade {analise.qualidade:.2f}' if analise and analise.qualidade is not None else ''}"
+            f", firmeza {firmeza:.2f})"
         )
         self._transmitir(
             protocolo.evento(
@@ -1728,15 +1950,17 @@ class Transmissao:
                     # A trilha do fotografado: é nela que a API pendura o nome,
                     # se reconhecer.
                     "trilha": mais_certa.id,
+                    **self._na_zona(mais_certa),
                 }
             )
         )
-        from .rosto import QUALIDADE_PARA_MELHORAR
+        from .rosto import FIRMEZA_PARA_MELHORAR, QUALIDADE_PARA_MELHORAR
 
         if (
             analise is not None
             and analise.marcos is not None
             and (analise.qualidade or 0) >= QUALIDADE_PARA_MELHORAR
+            and firmeza >= FIRMEZA_PARA_MELHORAR
         ):
             # ~1 s de CPU: fora da thread da detecção, que é a da campainha.
             marcos = analise.marcos
@@ -1774,13 +1998,18 @@ class Transmissao:
         )
         if not classes:
             return [], []
+        # Com o gancho pendurado (`_preparar_modelo`) e veículos ligados, o
+        # YOLO entrega também as caixas fracas; o rastreador não as vê.
+        relance = self._vigiar_veiculos and getattr(self, "_capta_fracos", False)
+        if relance:
+            self._fracos = []
         inicio = time.monotonic()
         resultado = modelo.track(
             bgr,
             persist=True,
             tracker=RASTREADOR,
             classes=classes,
-            conf=CONFIANCA_DO_RASTREADOR,
+            conf=self._relance.piso if relance else CONFIANCA_DO_RASTREADOR,
             imgsz=TAMANHO_DE_ENTRADA,
             verbose=False,
         )[0]
@@ -1811,6 +2040,11 @@ class Transmissao:
                 classe=TIPO_DA_CLASSE[classe] if veiculo else "pessoa",
             )
             (veiculos if veiculo else pessoas).append(caixa)
+        if relance and veiculos:
+            # A caixa fraca em cima de um veículo já visto com certeza é ele.
+            self._fracos = [
+                fraco for fraco in self._fracos if all(iou(fraco, v) < 0.3 for v in veiculos)
+            ]
         return pessoas, veiculos
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -235,16 +236,26 @@ def _jpeg(imagem: np.ndarray, qualidade: int = 88) -> bytes:
     return jpeg.tobytes()
 
 
+# Um rosto de 40 px ampliado 5x é borrão com os blocos da compressão à mostra
+# (MELHORIA_3.mp4, 2026-10-03). Até 3x, e o navegador mostra do tamanho que
+# quiser: ampliar mais aqui só grava no JPEG o que a câmera não viu.
+AMPLIACAO_MAXIMA = 3.0
+
+
 def _ampliar(bgr: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> bytes:
     altura, largura = bgr.shape[:2]
     x1, y1 = max(0, x1), max(0, y1)
     x2, y2 = min(largura, max(x2, x1 + 1)), min(altura, max(y2, y1 + 1))
     recorte = bgr[y1:y2, x1:x2]
-    escala = ALTURA_DO_RECORTE / recorte.shape[0]
+    escala = min(ALTURA_DO_RECORTE / recorte.shape[0], AMPLIACAO_MAXIMA)
+    if escala > 1.5:
+        # Recorte pequeno: os blocos da compressão saem antes de ampliar, senão
+        # o Lanczos os amplia junto. Leve — não é para alisar o rosto.
+        recorte = cv2.fastNlMeansDenoisingColored(recorte, None, 3, 3, 5, 15)
     recorte = cv2.resize(
         recorte,
-        (max(1, int(recorte.shape[1] * escala)), ALTURA_DO_RECORTE),
-        interpolation=cv2.INTER_CUBIC if escala > 1 else cv2.INTER_AREA,
+        (max(1, int(recorte.shape[1] * escala)), max(1, int(recorte.shape[0] * escala))),
+        interpolation=cv2.INTER_LANCZOS4 if escala > 1 else cv2.INTER_AREA,
     )
     ok, jpeg = cv2.imencode(".jpg", recorte, [cv2.IMWRITE_JPEG_QUALITY, 90])
     if not ok:
@@ -282,6 +293,11 @@ MOLDE_FFHQ_512 = (
 # com 25 px, a IA não tem o que restaurar e desenha um rosto qualquer — foi o
 # que deformou as fotos de 2026-10-01 (qualidade 0, orelha virando bolha).
 QUALIDADE_PARA_MELHORAR = 0.5
+# E só rosto **firme** — parado e igual ao do quadro anterior (`EscolhaDoRosto`).
+# A qualidade mede nitidez, e bloco de compressão é nítido: o quadro estragado
+# de 2026-10-03 17:42 tirou 0,71, e a IA desenhou óculos em quem não usa. Com o
+# quadro limpo do mesmo vídeo, 2 s depois, o rosto saiu natural.
+FIRMEZA_PARA_MELHORAR = 0.6
 
 _melhorador: cv2.dnn.Net | None = None
 _melhorador_falhou = False
@@ -325,12 +341,56 @@ def melhorar(bgr: np.ndarray, marcos: tuple[tuple[float, float], ...]) -> bytes 
         if matriz is None:
             return None
         rosto = cv2.warpAffine(
-            bgr, matriz, (512, 512), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC
+            bgr, matriz, (512, 512), borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_LANCZOS4
         )
-        rosto = cv2.GaussianBlur(cv2.fastNlMeansDenoisingColored(rosto, None, 7, 7, 7, 21), (0, 0), 1.2)
+        # O que a câmera viu, só sem os blocos: é o que fica fora do miolo.
+        real = cv2.fastNlMeansDenoisingColored(rosto, None, 7, 7, 7, 21)
+        rosto = cv2.GaussianBlur(real, (0, 0), 1.2)
         entrada = rosto[:, :, ::-1].astype(np.float32) / 255.0
         entrada = ((entrada - 0.5) / 0.5).transpose(2, 0, 1)[np.newaxis]
         _melhorador.setInput(np.ascontiguousarray(entrada), "input")
         saida = _melhorador.forward("output")[0]
     imagem = ((np.clip(saida.transpose(1, 2, 0), -1, 1) + 1) / 2 * 255).astype(np.uint8)
-    return _jpeg(np.ascontiguousarray(imagem[:, :, ::-1]), 92)
+    return _jpeg(_so_o_miolo(np.ascontiguousarray(imagem[:, :, ::-1]), real), 92)
+
+
+# O miolo do rosto no molde FFHQ de 512: das sobrancelhas ao queixo, entre as
+# têmporas. Centro um pouco abaixo dos olhos (y≈240) e acima da boca (y≈371).
+_CENTRO_DO_MIOLO = (256, 318)
+_EIXOS_DO_MIOLO = (118, 140)
+_BORDA_DO_MIOLO = 22.0
+
+
+@lru_cache(maxsize=1)
+def _mascara_do_miolo() -> np.ndarray:
+    mascara = np.zeros((512, 512), dtype=np.float32)
+    cv2.ellipse(mascara, _CENTRO_DO_MIOLO, _EIXOS_DO_MIOLO, 0, 0, 360, 1.0, -1)
+    return cv2.GaussianBlur(mascara, (0, 0), _BORDA_DO_MIOLO)[:, :, np.newaxis]
+
+
+def _so_o_miolo(da_ia: np.ndarray, real: np.ndarray) -> np.ndarray:
+    """A IA vale **só no miolo do rosto**; cabelo, orelhas e fundo são os reais.
+
+    Pedido do Jose em 2026-10-03, vendo a própria foto: o GFPGAN devolve os
+    512x512 inteiros redesenhados, e o cabelo dele — escuro — saiu grisalho
+    num quadro e com mechas claras no outro. O modelo foi treinado para
+    restaurar rosto; cabelo e fundo ele inventa. Aqui a saída dele fica dentro
+    de uma elipse das sobrancelhas ao queixo, com a borda esfumada, e o resto
+    da foto é o que a câmera viu (sem os blocos da compressão).
+
+    A cor do miolo é acertada pela do rosto real — média e contraste de cada
+    canal —, senão a pele redesenhada destoa do pescoço e da testa.
+    """
+    mascara = _mascara_do_miolo()
+    dentro = mascara[:, :, 0] > 0.5
+    ia = da_ia.astype(np.float32)
+    foto = real.astype(np.float32)
+    for canal in range(3):
+        media_ia, desvio_ia = ia[:, :, canal][dentro].mean(), ia[:, :, canal][dentro].std()
+        media_real, desvio_real = foto[:, :, canal][dentro].mean(), foto[:, :, canal][dentro].std()
+        # O contraste só se aproxima do real: o rosto borrado tem menos, e
+        # copiá-lo inteiro apagaria o que a IA restaurou.
+        ganho = float(np.clip(desvio_real / max(desvio_ia, 1e-3), 0.85, 1.15))
+        ia[:, :, canal] = (ia[:, :, canal] - media_ia) * ganho + media_real
+    mistura = ia * mascara + foto * (1 - mascara)
+    return np.clip(mistura, 0, 255).astype(np.uint8)
