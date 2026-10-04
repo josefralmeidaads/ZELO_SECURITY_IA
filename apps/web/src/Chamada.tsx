@@ -18,7 +18,12 @@ import { enderecoDoSocket, enderecoHttp } from './api.js'
  * Passagem pela roupa ainda aparece aqui: a roupa só sugere. Confirmar o nome
  * é o que transforma a sugestão em biometria.
  */
-export function Chamada(): React.JSX.Element {
+export function Chamada({
+  aoAbrirFoto,
+}: {
+  /** Abre a tela da foto — a mesma que o push abre no celular. */
+  aoAbrirFoto?: (passagemId: string) => void
+}): React.JSX.Element {
   const socket = useRef<WebSocket | undefined>(undefined)
   const [pendentes, setPendentes] = useState<PassagemDaCamera[] | undefined>()
   const [conhecidos, setConhecidos] = useState<string[]>([])
@@ -85,6 +90,7 @@ export function Chamada(): React.JSX.Element {
             key={passagem.id}
             passagem={passagem}
             pedir={pedir}
+            aoAbrirFoto={aoAbrirFoto}
           />
         ))}
       </ul>
@@ -95,9 +101,11 @@ export function Chamada(): React.JSX.Element {
 function CartaoDaPassagem({
   passagem,
   pedir,
+  aoAbrirFoto,
 }: {
   passagem: PassagemDaCamera
   pedir: (pedido: PedidoDeNotificacao) => void
+  aoAbrirFoto: ((passagemId: string) => void) | undefined
 }): React.JSX.Element {
   // A sugestão pela roupa já vem escrita: confirmar é um clique.
   const [nome, setNome] = useState(
@@ -113,7 +121,17 @@ function CartaoDaPassagem({
 
   return (
     <li className="flex flex-col gap-2 border border-border p-3">
-      <div className="grid grid-cols-[2fr_1fr] gap-2">
+      {/* As mesmas fotos do push do celular — a inteira, a de perto e, quando
+          o rosto estava firme, a melhorada por IA (2026-10-03). Clicar abre a
+          tela da foto, grande, como no celular. */}
+      <button
+        type="button"
+        className={`grid cursor-pointer gap-2 text-left ${passagem.temRostoIA === true ? 'grid-cols-[2fr_1fr_1fr]' : 'grid-cols-[2fr_1fr]'}`}
+        onClick={() => {
+          aoAbrirFoto?.(passagem.id)
+        }}
+        title="ver as fotos grandes"
+      >
         {passagem.temFoto ? (
           <img
             src={foto('')}
@@ -132,7 +150,21 @@ function CartaoDaPassagem({
             loading="lazy"
           />
         )}
-      </div>
+        {passagem.temRostoIA === true && (
+          <img
+            src={foto('/rosto-ia')}
+            alt="O rosto melhorado por IA — só o miolo do rosto é redesenhado"
+            className="w-full border border-state-warn"
+            loading="lazy"
+          />
+        )}
+      </button>
+      {passagem.temRostoIA === true && (
+        <p className="text-2xs text-state-warn">
+          a terceira foto é melhorada por IA: confira na de perto antes de dar o
+          nome
+        </p>
+      )}
       <p className="text-xs">
         {passagem.camera === undefined ? '' : `Câmera ${passagem.camera} · `}
         {new Date(passagem.em).toLocaleString('pt-BR', {

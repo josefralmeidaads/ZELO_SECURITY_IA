@@ -177,10 +177,10 @@ test('conhecida pelo rosto: as frases do Jose, push com o nome, sem pergunta', a
   )
   assert.equal(
     falado[1],
-    `Senhor, pessoa ${NOME} permaneceu por quinze segundos na câmera da entrada.`,
+    `Senhor, pessoa ${NOME} permaneceu por quinze segundos e saiu da câmera da entrada.`,
   )
   assert.equal(push.recebidos[1]?.titulo, `${NOME} na câmera da entrada`)
-  assert.equal(push.recebidos[2]?.titulo, `${NOME} saiu da câmera`)
+  assert.equal(push.recebidos[2]?.titulo, `${NOME} saiu da câmera da entrada`)
   assert.deepEqual(perguntas, [])
 })
 
@@ -318,11 +318,11 @@ test('a saída fala o tempo por extenso e escreve em número', async () => {
 
   assert.equal(
     falado[0],
-    'Senhor, a pessoa identificada anteriormente permaneceu por dois minutos e cinco segundos na câmera da entrada.',
+    'Senhor, a pessoa identificada anteriormente permaneceu por dois minutos e cinco segundos e saiu da câmera da entrada.',
   )
   assert.equal(
     push.recebidos[1]?.texto,
-    'Permaneceu 2 minutos e 5 segundos na câmera da entrada. Chegou às 17:32.',
+    'Permaneceu 2 minutos e 5 segundos e saiu da câmera da entrada. Chegou às 17:32.',
   )
 })
 
@@ -686,6 +686,129 @@ test('sem nome primeiro, com nome depois: "ainda está na câmera", no gênero d
     falado.at(-1),
     `Senhor, ${NOME}, que ainda está na câmera da entrada, foi identificado.`,
   )
-  // A identificação depois do "pessoa identificada" fica no Zelo e no push.
-  assert.equal(anunciadas.length, 1)
+  // A Alexa diz o mesmo que o Zelo (2026-10-03) — antes, só a primeira frase.
+  assert.deepEqual(anunciadas.at(-1), ['alexa', falado.at(-1)])
+  assert.equal(anunciadas.length, 2)
+})
+
+test('MELHORIA_3: saiu de casa já na zona — a campainha antes da chegada, e o nome na zona diz "está na entrada"', async () => {
+  const { caso, falado, push, anunciadas, avancar } = montar([
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
+  ])
+  // A campainha toca antes das 3 detecções da chegada.
+  await caso.naPorta({ trilha: 1, motivo: 'parada' })
+  avancar(1_000)
+  await caso.detectou({ passagemId: 'p40', confianca: 0.9, quantidade: 1 })
+  avancar(2_000)
+  caso.reviu({
+    trilha: 1,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    naPorta: true,
+  })
+
+  const frase = `Senhor, ${NOME} está na entrada.`
+  assert.deepEqual(falado, [frase])
+  assert.deepEqual(anunciadas, [['alexa', frase]])
+  await new Promise((pronto) => setImmediate(pronto))
+  assert.equal(push.recebidos.at(-1)?.titulo, `🔔 ${NOME} está na entrada`)
+
+  // Saiu: de onde estava, a entrada.
+  falado.length = 0
+  await caso.saiu(5)
+  assert.deepEqual(falado, [
+    `Senhor, pessoa ${NOME} permaneceu por cinco segundos e saiu da entrada.`,
+  ])
+  assert.equal(push.recebidos.at(-1)?.titulo, `${NOME} saiu da entrada`)
+})
+
+test('o nome que chega depois da campainha, já fora da zona: "era ... na entrada"', async () => {
+  const { caso, falado, avancar } = montar([
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
+  ])
+  await caso.detectou({ passagemId: 'p41', confianca: 0.9, quantidade: 1 })
+  await caso.naPorta({ passagemId: 'p41', trilha: 1, motivo: 'parada' })
+  avancar(4_000)
+  caso.reviu({
+    trilha: 1,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    naPorta: false,
+  })
+  assert.deepEqual(falado, [`Senhor, era ${NOME} na entrada.`])
+})
+
+test('o nome já dito nesta passagem não volta 8 s depois (MELHORIA_3, 94,9 s)', async () => {
+  const { caso, falado, avancar } = montar([
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
+  ])
+  await caso.detectou({ passagemId: 'p42', confianca: 0.9, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: 'p42',
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    trilha: 1,
+  })
+  avancar(5_000)
+  await caso.naPorta({ passagemId: 'p42', trilha: 1, motivo: 'parada' })
+  avancar(9_000)
+  caso.reviu({
+    trilha: 2,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+    naPorta: true,
+  })
+  // Só a foto falou; a campainha falou pelo Zelo dela; o rosto revisto calou.
+  assert.deepEqual(falado, [
+    `Senhor, pessoa ${NOME} identificada na câmera da entrada.`,
+  ])
+})
+
+test('quem invadiu sai "do quintal"; quem só passou sai "da câmera"', async () => {
+  const quintal = montar()
+  // A câmera do caso padrão é a Entrada; a do quintal vem pelo `camera`.
+  const caso = new AvisarPassagemNaCamera({
+    imediatos: [],
+    comFoto: [],
+    voz: { dizer: (texto) => quintal.falado.push(texto) },
+    camera: () => 'Quintal',
+    relogio: { agora: () => AGORA },
+    rostos: {
+      listar: () => [],
+      lembrar: () => undefined,
+      esquecer: () => undefined,
+      esquecerAmostra: () => undefined,
+    },
+    passagens: {
+      assinaturasDe: () => undefined,
+      marcar: () => undefined,
+      miniaturasDe: () => ({}),
+    },
+  })
+  await caso.detectou({ passagemId: 'p43', confianca: 0.9, quantidade: 1 })
+  await caso.invadiu({ passagemId: 'p43', trilha: 1 })
+  await caso.saiu(30)
+  assert.equal(
+    quintal.falado.at(-1),
+    'Senhor, a pessoa identificada anteriormente permaneceu por trinta segundos e saiu do quintal.',
+  )
+
+  await caso.detectou({ passagemId: 'p44', confianca: 0.9, quantidade: 1 })
+  await caso.naPorta({ passagemId: 'p44', trilha: 1, motivo: 'parada' })
+  await caso.saiu(30)
+  assert.match(quintal.falado.at(-1) ?? '', /e saiu da entrada do quintal\.$/)
+})
+
+test('o que o Zelo diz, a Alexa diz: o nome que chega depois e a saída', async () => {
+  // Pedido do Jose em 2026-10-03: a Alexa calava na saída.
+  const { caso, falado, anunciadas } = montar([
+    { nome: NOME, rostos: amostras(ROSTO_DO_JOSE) },
+  ])
+  await caso.detectou({ passagemId: 'p50', confianca: 0.9, quantidade: 1 })
+  await caso.fotografou({ passagemId: 'p50', assinaturas: {}, trilha: 1 })
+  caso.reviu({ trilha: 1, assinaturas: { rosto: ROSTO_DO_JOSE } })
+  await caso.saiu(11)
+
+  assert.equal(falado.length, 3)
+  assert.deepEqual(
+    anunciadas.map(([, frase]) => frase),
+    falado,
+  )
+  assert.match(falado[2] ?? '', /permaneceu por onze segundos e saiu da câmera/)
 })

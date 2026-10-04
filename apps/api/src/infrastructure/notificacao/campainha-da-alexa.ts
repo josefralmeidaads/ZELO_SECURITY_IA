@@ -11,6 +11,11 @@ import { join } from 'node:path'
 import AlexaRemote, { type Serial } from 'alexa-remote2'
 
 import type { Campainha } from '../../domain/ports/canal-de-aviso.js'
+import {
+  FilaDaAlexa,
+  type FalaDaAlexa,
+  type RespostaDaAmazon,
+} from './fila-da-alexa.js'
 
 export type EstadoDaAlexa =
   'desligada' | 'iniciando' | 'aguardando_login' | 'conectada' | 'falhou'
@@ -29,7 +34,7 @@ const PRAZO_POR_ECHO_MS = 10_000
 
 /**
  * O que a lib expõe e a tipagem dela não declara: montar a sequência sem
- * mandar, e mandar uma sequência pronta.
+ * mandar, e o pedido HTTP cru à Amazon.
  */
 interface SequenciasDaLib {
   buildSequenceNodeStructure(
@@ -37,11 +42,58 @@ interface SequenciasDaLib {
     comandos: readonly { command: string; value: string }[],
     tipo: 'SerialNode',
   ): unknown
-  sendSequenceCommand(
-    serial: string,
-    sequencia: { sequence: { '@type': string; startNode: unknown } },
-    aoTerminar: (erro?: Error | null) => void,
+  httpsGet(
+    caminho: string,
+    aoTerminar: (erro: Error | null | undefined, corpo: unknown) => void,
+    opcoes: { method: 'POST'; data: string; isRetry: true },
   ): void
+}
+
+/** O que a Amazon responde quando a conta mandou comandos demais. */
+const LIMITE_DA_AMAZON = /ThrottlingException|Rate exceeded|Too many requests/i
+
+/** A resposta (ou o erro) diz que foi recusa por excesso de pedidos. */
+export function foiLimite(
+  erro: Error | null | undefined,
+  corpo: unknown,
+): boolean {
+  const texto = `${erro?.message ?? ''} ${
+    typeof corpo === 'string' ? corpo : JSON.stringify(corpo ?? '')
+  }`
+  return LIMITE_DA_AMAZON.test(texto)
+}
+
+/**
+ * O corpo do pedido de uma rotina para um Echo — o que o
+ * `sendSequenceCommand` da lib monta, sem o `de-DE` dela.
+ */
+export function corpoDaRotina(
+  rotina: { sequence: unknown },
+  echo: Pick<Serial, 'deviceType' | 'serialNumber' | 'deviceOwnerCustomerId'>,
+): string {
+  const sequencia = JSON.stringify(rotina.sequence)
+    .replace(
+      /"deviceType":"ALEXA_CURRENT_DEVICE_TYPE"/g,
+      `"deviceType":"${echo.deviceType}"`,
+    )
+    .replace(
+      /"deviceTypeId":"ALEXA_CURRENT_DEVICE_TYPE"/g,
+      `"deviceTypeId":"${echo.deviceType}"`,
+    )
+    .replace(
+      /"deviceSerialNumber":"ALEXA_CURRENT_DSN"/g,
+      `"deviceSerialNumber":"${echo.serialNumber}"`,
+    )
+    .replace(
+      /"customerId":"ALEXA_CUSTOMER_ID"/g,
+      `"customerId":"${echo.deviceOwnerCustomerId}"`,
+    )
+    .replace(/"locale":"ALEXA_CURRENT_LOCALE"/g, '"locale":"pt-BR"')
+  return JSON.stringify({
+    behaviorId: 'PREVIEW',
+    sequenceJson: sequencia,
+    status: 'ENABLED',
+  })
 }
 
 /**
@@ -133,6 +185,17 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
   #loginUrl: string | null = null
   #erro: string | null = null
   #alvos: Serial[] = []
+  /** Os Echos que ainda não receberam cada fala — só eles são tentados de novo. */
+  readonly #faltam = new WeakMap<
+    FalaDaAlexa,
+    { echos: Serial[]; tocou: boolean }
+  >()
+  /** Uma fala por vez, em ordem, e só enquanto vale (`fila-da-alexa.ts`). */
+  readonly #fila = new FilaDaAlexa({
+    enviar: (fala) => this.#mandar(fala),
+    agora: () => Date.now(),
+    esperar: (ms) => new Promise((pronto) => setTimeout(pronto, ms)),
+  })
 
   constructor(pasta: string, opcoes: OpcoesDaAlexa) {
     super()
@@ -244,12 +307,12 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
   }
 
   async tocar(frase: string): Promise<void> {
-    await this.#emTodos(frase, this.#opcoes.som)
+    await this.#falar({ frase, som: this.#opcoes.som })
   }
 
   /** A zona de invasão: a sirene no lugar da campainha, e a frase. */
   async sirene(frase: string): Promise<void> {
-    await this.#emTodos(frase, this.#opcoes.sirene ?? this.#opcoes.som)
+    await this.#falar({ frase, som: this.#opcoes.sirene ?? this.#opcoes.som })
   }
 
   /**
@@ -257,47 +320,70 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
    * José francisco na porta do quintal"). Tocar de novo seria outra visita.
    */
   async anunciar(frase: string): Promise<void> {
-    await this.#emTodos(frase, undefined)
+    await this.#falar({ frase })
   }
 
-  async #emTodos(frase: string, som: string | undefined): Promise<void> {
+  /** Confere a sessão e põe a fala na fila — quem manda é a `FilaDaAlexa`. */
+  #falar(fala: FalaDaAlexa): Promise<void> {
+    if (this.#alexa === undefined || this.#estado !== 'conectada') {
+      return Promise.reject(new Error('Alexa não conectada'))
+    }
+    if (this.#alvos.length === 0) {
+      return Promise.reject(new Error('nenhum Echo encontrado na conta'))
+    }
+    return this.#fila.por(fala)
+  }
+
+  /**
+   * Manda a fala a cada Echo que ainda não a recebeu.
+   *
+   * `limite` se a Amazon recusou algum por excesso de pedidos: a fila tenta
+   * de novo **só nesses**, enquanto a fala ainda vale. Echo que não respondeu
+   * ou deu erro não é tentado outra vez — o comando pode ter chegado.
+   */
+  async #mandar(fala: FalaDaAlexa): Promise<RespostaDaAmazon> {
     const alexa = this.#alexa
     if (alexa === undefined || this.#estado !== 'conectada') {
       throw new Error('Alexa não conectada')
     }
-    if (this.#alvos.length === 0) {
-      throw new Error('nenhum Echo encontrado na conta')
-    }
     const lib = alexa as unknown as SequenciasDaLib
+    const estado = this.#faltam.get(fala) ?? {
+      echos: [...this.#alvos],
+      tocou: false,
+    }
+    this.#faltam.set(fala, estado)
+
     const resultados = await Promise.allSettled(
-      this.#alvos.map(async (echo) => {
-        try {
-          await this.#tocarNo(lib, echo, frase, som)
-        } catch {
-          // Uma segunda vez, 1,5 s depois. A Amazon recusa calada rotinas em
-          // sequência (a campainha tocando duas vezes seguidas, 2026-10-01:
-          // o iPhone tocou e o Echo não).
-          await new Promise((esperar) => setTimeout(esperar, 1_500))
-          await this.#tocarNo(lib, echo, frase, som)
-        }
-      }),
+      estado.echos.map((echo) => this.#mandarAo(lib, echo, fala)),
     )
+    const recusados: Serial[] = []
+    const falhas: Error[] = []
+    resultados.forEach((resultado, indice) => {
+      const echo = estado.echos[indice]
+      if (echo === undefined) return
+      if (resultado.status === 'rejected') {
+        falhas.push(resultado.reason as Error)
+      } else if (resultado.value === 'limite') {
+        recusados.push(echo)
+      } else {
+        estado.tocou = true
+      }
+    })
+    estado.echos = recusados
+    if (recusados.length > 0) return 'limite'
     // Um Echo desligado (a TV) não é falha da campainha: os outros tocaram.
-    const falhas = resultados.flatMap((resultado) =>
-      resultado.status === 'rejected' ? [resultado.reason as Error] : [],
-    )
-    if (falhas.length === resultados.length) {
+    if (!estado.tocou) {
       throw new Error(falhas.map((falha) => falha.message).join(' · '))
     }
+    return 'ok'
   }
 
-  #tocarNo(
+  #mandarAo(
     lib: SequenciasDaLib,
     echo: Serial,
-    frase: string,
-    som: string | undefined,
-  ): Promise<void> {
-    return new Promise<void>((pronto, falhou) => {
+    fala: FalaDaAlexa,
+  ): Promise<RespostaDaAmazon> {
+    return new Promise<RespostaDaAmazon>((pronto, falhou) => {
       const prazo = setTimeout(() => {
         falhou(new Error(`${echo.accountName}: sem resposta da Amazon`))
       }, PRAZO_POR_ECHO_MS)
@@ -305,8 +391,10 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
         lib.buildSequenceNodeStructure(
           echo.serialNumber,
           [
-            ...(som === undefined ? [] : [{ command: 'sound', value: som }]),
-            ...partesDaFala(frase).map((parte) => ({
+            ...(fala.som === undefined
+              ? []
+              : [{ command: 'sound', value: fala.som }]),
+            ...partesDaFala(fala.frase).map((parte) => ({
               command: 'speak',
               value: parte,
             })),
@@ -314,11 +402,22 @@ export class CampainhaDaAlexa extends EventEmitter implements Campainha {
           'SerialNode',
         ),
       )
-      lib.sendSequenceCommand(echo.serialNumber, rotina, (erro) => {
-        clearTimeout(prazo)
-        if (erro) falhou(new Error(`${echo.accountName}: ${erro.message}`))
-        else pronto()
-      })
+      // Direto pelo `httpsGet`, com `isRetry`: o `sendSequenceCommand` da lib,
+      // recusado por limite, manda o comando de novo sozinho 10 a 63 s depois
+      // — a Alexa falando da visita de um minuto atrás (ATRASO.mp4,
+      // 2026-10-03). Com a marca, a recusa volta na hora, e quem decide é a
+      // fila.
+      lib.httpsGet(
+        '/api/behaviors/preview',
+        (erro, corpo) => {
+          clearTimeout(prazo)
+          if (foiLimite(erro, corpo)) pronto('limite')
+          else if (erro)
+            falhou(new Error(`${echo.accountName}: ${erro.message}`))
+          else pronto('ok')
+        },
+        { method: 'POST', data: corpoDaRotina(rotina, echo), isRetry: true },
+      )
     })
   }
 

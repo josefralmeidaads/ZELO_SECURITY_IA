@@ -560,7 +560,7 @@ export function App(): React.JSX.Element {
         origem={origemDaCamada}
         largura="tela"
       >
-        {camada === 'chamada' && <Chamada />}
+        {camada === 'chamada' && <Chamada aoAbrirFoto={setFoto} />}
       </Camada>
 
       <Camada

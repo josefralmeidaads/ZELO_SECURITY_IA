@@ -44,6 +44,9 @@ export interface FotoNaCamera {
   /** O rosto alinhado e o corpo, pequenos — as fotos de uma amostra. */
   readonly miniatura?: Uint8Array
   readonly corpo?: Uint8Array
+  /** Está agora na zona da campainha / da invasão (2026-10-03). */
+  readonly naPorta?: boolean
+  readonly naInvasao?: boolean
 }
 
 /** Alguém chegou à grade da varanda vindo da rua — a campainha. */
@@ -64,6 +67,9 @@ export interface RostoNaCamera {
   readonly qualidade?: number
   readonly miniatura?: Uint8Array
   readonly corpo?: Uint8Array
+  /** Está agora na zona da campainha / da invasão (2026-10-03). */
+  readonly naPorta?: boolean
+  readonly naInvasao?: boolean
 }
 
 /** O tipo que o YOLO deu ao veículo. */
@@ -576,6 +582,8 @@ export class PonteDaCamera implements ControleDaCamera {
       certezaDaPlaca?: unknown
       leituras?: unknown
       cor?: unknown
+      naPorta?: unknown
+      naInvasao?: unknown
     }
     try {
       evento = JSON.parse(texto) as typeof evento
@@ -613,6 +621,7 @@ export class PonteDaCamera implements ControleDaCamera {
         ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
         ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
         ...biometria(evento),
+        ...naZona(evento),
       })
       // Não repassado: são ~250KB de foto que o painel não usa — ele já está
       // vendo a câmera.
@@ -631,6 +640,7 @@ export class PonteDaCamera implements ControleDaCamera {
           : {}),
         ...(numeros(evento.aparencia) ? { aparencia: evento.aparencia } : {}),
         ...biometria(evento),
+        ...naZona(evento),
       })
       return
     }
@@ -832,5 +842,18 @@ function amostraDaPonte(
     vetor,
     ...(typeof qualidade === 'number' ? { qualidade } : {}),
     ...(typeof foto === 'string' ? { foto: Buffer.from(foto, 'base64') } : {}),
+  }
+}
+
+/** Se a pessoa está agora na zona da campainha / da invasão — só o que veio. */
+function naZona(evento: { naPorta?: unknown; naInvasao?: unknown }): {
+  naPorta?: boolean
+  naInvasao?: boolean
+} {
+  return {
+    ...(typeof evento.naPorta === 'boolean' ? { naPorta: evento.naPorta } : {}),
+    ...(typeof evento.naInvasao === 'boolean'
+      ? { naInvasao: evento.naInvasao }
+      : {}),
   }
 }

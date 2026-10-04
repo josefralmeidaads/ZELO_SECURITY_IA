@@ -440,6 +440,10 @@ export function montarCameraEAvisos(
             assinaturas,
             ...miniaturas,
             ...(foto.trilha === undefined ? {} : { trilha: foto.trilha }),
+            ...(foto.naPorta === undefined ? {} : { naPorta: foto.naPorta }),
+            ...(foto.naInvasao === undefined
+              ? {}
+              : { naInvasao: foto.naInvasao }),
           })
           .then((reconhecida) => {
             passagens.anotarReconhecimento(id, reconhecida)
@@ -488,6 +492,10 @@ export function montarCameraEAvisos(
             ? {}
             : { miniatura: rosto.miniatura }),
           ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
+          ...(rosto.naPorta === undefined ? {} : { naPorta: rosto.naPorta }),
+          ...(rosto.naInvasao === undefined
+            ? {}
+            : { naInvasao: rosto.naInvasao }),
         })
         servidor.log.info(
           {

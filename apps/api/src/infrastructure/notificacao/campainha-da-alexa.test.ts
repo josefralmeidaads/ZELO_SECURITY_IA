@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import type { Serial } from 'alexa-remote2'
 
 import {
+  corpoDaRotina,
   escolherDispositivos,
+  foiLimite,
   partesDaFala,
   rotinaDaCampainha,
   urlDeLogin,
@@ -77,4 +79,43 @@ test('frase curta vai inteira à Alexa', () => {
   assert.deepEqual(partesDaFala('Senhor, alguém está na entrada.'), [
     'Senhor, alguém está na entrada.',
   ])
+})
+
+test('o limite da Amazon é reconhecido no erro e no corpo — e só ele', () => {
+  // ATRASO.mp4 (2026-10-03): recusado por limite, o comando era reenviado
+  // pela lib 10 a 63 s depois, e a Alexa falava da visita anterior.
+  assert.equal(foiLimite(null, { message: 'Rate exceeded' }), true)
+  assert.equal(foiLimite(null, 'Too many requests'), true)
+  assert.equal(foiLimite(new Error('ThrottlingException'), null), true)
+  assert.equal(foiLimite(null, {}), false)
+  assert.equal(foiLimite(new Error('no body'), null), false)
+})
+
+test('o corpo da rotina leva o Echo certo e fala em pt-BR', () => {
+  const corpo = JSON.parse(
+    corpoDaRotina(
+      {
+        sequence: {
+          deviceType: 'ALEXA_CURRENT_DEVICE_TYPE',
+          deviceSerialNumber: 'ALEXA_CURRENT_DSN',
+          customerId: 'ALEXA_CUSTOMER_ID',
+          locale: 'ALEXA_CURRENT_LOCALE',
+        },
+      },
+      {
+        deviceType: 'A32DOYMUN6DTXA',
+        serialNumber: 'G0911',
+        deviceOwnerCustomerId: 'CLIENTE',
+      },
+    ),
+  ) as { behaviorId: string; sequenceJson: string; status: string }
+
+  assert.equal(corpo.behaviorId, 'PREVIEW')
+  assert.equal(corpo.status, 'ENABLED')
+  assert.deepEqual(JSON.parse(corpo.sequenceJson), {
+    deviceType: 'A32DOYMUN6DTXA',
+    deviceSerialNumber: 'G0911',
+    customerId: 'CLIENTE',
+    locale: 'pt-BR',
+  })
 })
