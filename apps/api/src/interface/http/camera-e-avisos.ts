@@ -45,6 +45,7 @@ import {
   CAMERAS_VIGIADAS,
   lerCamerasVigiadas,
 } from './rotas/notificacoes.js'
+import type { PerfilGravado } from '../../domain/value-objects/perfil-de-maquina.js'
 import type { Preferencias, RotasDoPainel } from './rotas/painel.js'
 import { registrarRotasPublicas } from './rotas/publico.js'
 
@@ -63,6 +64,8 @@ export function montarCameraEAvisos(
   preferencias: Preferencias,
   painel: RotasDoPainel,
   aoVivo = new CamerasAoVivo(ambiente.PONTE_CAMERA_URL),
+  /** O perfil de máquina escolhido: dá os tetos do mosaico de câmeras. */
+  perfilGravado: () => PerfilGravado | null = () => null,
 ): void {
   // Ao lado do banco, e portanto dentro de `dados/` — fora do Git. As fotos são
   // de gente, e a sessão do WhatsApp é credencial.
@@ -75,7 +78,12 @@ export function montarCameraEAvisos(
   // Primeiro de tudo: a fonte tem de estar escolhida antes de a vigilância
   // abrir o primeiro socket com a ponte.
   const cameras = new CamerasSalvas(preferencias)
-  registrarRotasDeCameras(servidor, { cameras, aoVivo })
+  registrarRotasDeCameras(servidor, {
+    cameras,
+    aoVivo,
+    preferencias,
+    perfilGravado,
+  })
   const canais = (): CanaisLigados => lerCanais(CANAIS_DA_CAMPAINHA)
   // A invasão tem os próprios: o dono pode querer a sirene só no celular.
   const canaisDaInvasao = (): CanaisLigados => lerCanais(CANAIS_DA_INVASAO)

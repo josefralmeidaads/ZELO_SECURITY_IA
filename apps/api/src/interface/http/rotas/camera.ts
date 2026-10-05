@@ -50,7 +50,9 @@ export function registrarRotaDaCamera(
     { websocket: true },
     (
       socket: SocketDaCamera & { close(): void },
-      requisicao: FastifyRequest<{ Querystring: { id?: string } }>,
+      requisicao: FastifyRequest<{
+        Querystring: { id?: string; deteccao?: string }
+      }>,
     ) => {
       // Id que não casa (câmera recadastrada, aba velha) abre a principal em
       // vez de fechar: tela preta com "não abriu" não diz o que fazer.
@@ -83,7 +85,13 @@ export function registrarRotaDaCamera(
           socket.send(texto)
         },
       }
-      const sair = camera.assistir(espectador)
+      // `?deteccao=0`: o azulejo do mosaico que só quer o vídeo. A câmera só
+      // para de detectar se **ninguém** mais precisar — a vigilância e quem a
+      // abre sozinha continuam contando.
+      const sair = camera.assistir(
+        espectador,
+        requisicao.query.deteccao?.split('?')[0] === '0',
+      )
 
       socket.on('message', (dados: unknown) => {
         try {
@@ -91,6 +99,10 @@ export function registrarRotaDaCamera(
             tipo?: unknown
             direcao?: unknown
             ligar?: unknown
+          }
+          // O botão "YOLO" do azulejo, sem reabrir o vídeo.
+          if (pedido.tipo === 'deteccao' && typeof pedido.ligar === 'boolean') {
+            camera.querDeteccao(espectador, pedido.ligar)
           }
           if (pedido.tipo === 'quadro-chave')
             camera.pedirQuadroChave(espectador)

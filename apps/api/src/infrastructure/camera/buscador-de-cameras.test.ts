@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  juntarPorMac,
   lerArp,
   lerInformacaoOnvif,
+  lerSaltos,
   redesLocais,
 } from './buscador-de-cameras.js'
 
@@ -44,4 +46,37 @@ test('lê fabricante e modelo, ou que o ONVIF pediu senha', () => {
     ),
     { pedeSenha: true },
   )
+})
+
+test('os roteadores de cima saem do tracert — o CGNAT da operadora, não', () => {
+  const windows = `
+Rastreando a rota para 1.1.1.1 com no máximo 3 saltos
+
+  1     2 ms    11 ms     4 ms  192.168.1.1
+  2    32 ms     *       27 ms  10.0.0.1
+  3    55 ms    34 ms    33 ms  100.74.0.1
+
+Rastreamento concluído.
+`
+  assert.deepEqual(lerSaltos(windows), ['192.168.1.1', '10.0.0.1'])
+  assert.deepEqual(
+    lerSaltos(
+      'traceroute to 1.1.1.1, 3 hops max\n 1  192.168.2.1  1.2 ms\n 2  * \n 3  200.1.2.3  9 ms\n',
+    ),
+    ['192.168.2.1'],
+  )
+})
+
+test('dois IPs com o mesmo MAC são um aparelho; sem MAC, cada IP é um', () => {
+  const juntas = juntarPorMac([
+    { ip: '192.168.1.103', mac: '48:9a:5b:cb:cc:1a' },
+    { ip: '192.168.1.10', mac: '48:9a:5b:cb:cc:1a' },
+    { ip: '10.0.0.30' },
+    { ip: '10.0.0.31' },
+  ])
+  assert.deepEqual(juntas, [
+    { ip: '192.168.1.10', mac: '48:9a:5b:cb:cc:1a', ips: ['192.168.1.103'] },
+    { ip: '10.0.0.30' },
+    { ip: '10.0.0.31' },
+  ])
 })

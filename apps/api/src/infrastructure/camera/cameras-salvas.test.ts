@@ -68,6 +68,27 @@ test('a senha fica guardada, nunca vai ao painel, e edição vazia a mantém', (
   })
 })
 
+test('o transporte escolhido vai à ponte; sem escolha, ela decide', () => {
+  const cameras = new CamerasSalvas(memoria())
+  const loja = cameras.salvar({
+    nome: 'Loja',
+    tipo: 'rtsp',
+    ip: '10.0.0.30',
+    caminho: '/cam/realmonitor?channel=1&subtype=0',
+    transporte: 'tcp',
+  })
+  const garagem = cameras.salvar({
+    nome: 'Garagem',
+    tipo: 'rtsp',
+    ip: '192.168.2.50',
+  })
+  assert.equal(
+    (cameras.fonte(loja) as { transporte?: string }).transporte,
+    'tcp',
+  )
+  assert.equal(Object.hasOwn(cameras.fonte(garagem), 'transporte'), false)
+})
+
 test('zona apagada vai vazia à ponte; desligada também, mas o desenho fica salvo', () => {
   const cameras = new CamerasSalvas(memoria())
   const quintal = cameras.salvar({

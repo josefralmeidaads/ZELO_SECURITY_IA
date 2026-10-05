@@ -78,7 +78,7 @@ const FRACAO_DA_CPU: Record<PerfilDeMaquina, number> = {
 const THREADS_DE_VIDEO_SEM_PLACA = 0.65
 const FRACAO_DE_VIDEO_SEM_PLACA = 0.4
 /** A campainha conta 2 quadros encostando; a chegada, 3. Abaixo disso, perde gente. */
-const DETECCOES_MINIMAS = 3
+export const DETECCOES_MINIMAS = 3
 const FPS_DA_CAMERA = 15
 /** Até onde a bancada foi. Acima disso não há medição. */
 const CAMERAS_MEDIDAS = 5

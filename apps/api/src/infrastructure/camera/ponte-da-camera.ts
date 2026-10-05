@@ -184,7 +184,20 @@ const MAXIMO_DE_PENDENTES = 20
 export class PonteDaCamera implements ControleDaCamera {
   readonly #url: string
   #ouvintes: OuvintesDaCamera | undefined
-  readonly #espectadores = new Map<Espectador, { precisaDeChave: boolean }>()
+  readonly #espectadores = new Map<
+    Espectador,
+    { precisaDeChave: boolean; soVideo: boolean }
+  >()
+  /**
+   * Todos os que assistem pediram **só o vídeo** — os azulejos do mosaico
+   * numa máquina de perfil baixo. O YOLO desta câmera fica parado enquanto
+   * for assim; a vigilância, a voz e quem abre a câmera sozinha contam como
+   * quem quer detecção, e basta um deles para ela voltar.
+   *
+   * É de agora, não do cadastro: o que o dono escolheu vigiar (`#fonte`)
+   * continua salvo como estava.
+   */
+  #soVideo = false
   #socket: WebSocket | undefined
   #reconectar: ReturnType<typeof setTimeout> | undefined
   #ultimoEstado: string | undefined
@@ -224,6 +237,48 @@ export class PonteDaCamera implements ControleDaCamera {
       estado.precisaDeChave = true
     }
     this.#conectar()
+  }
+
+  /** O que o dono escolheu vigiar nesta câmera — o cadastro. */
+  #alvosSalvos(): { pessoas: boolean; veiculos: boolean } {
+    return {
+      pessoas: this.#fonte?.vigiarPessoas !== false,
+      veiculos: this.#fonte?.vigiarVeiculos !== false,
+    }
+  }
+
+  /** O que a ponte detecta agora: o cadastro, ou nada enquanto for só vídeo. */
+  #alvosDeAgora(): { pessoas: boolean; veiculos: boolean } {
+    return this.#soVideo
+      ? { pessoas: false, veiculos: false }
+      : this.#alvosSalvos()
+  }
+
+  /** Alguém entrou, saiu ou mudou de ideia: confere se o YOLO deve rodar. */
+  #acertarDeteccao(): void {
+    const espectadores = [...this.#espectadores.values()]
+    const soVideo =
+      espectadores.length > 0 &&
+      espectadores.every((espectador) => espectador.soVideo)
+    if (soVideo === this.#soVideo) return
+    this.#soVideo = soVideo
+    this.#mandar({ tipo: 'alvos', ...this.#alvosDeAgora() })
+  }
+
+  /** Só o vídeo é o que **todos** pediram agora. */
+  get soVideo(): boolean {
+    return this.#soVideo
+  }
+
+  /**
+   * O azulejo do mosaico liga ou desliga a detecção para si — o botão "YOLO"
+   * de cada câmera.
+   */
+  querDeteccao(espectador: Espectador, quer: boolean): void {
+    const estado = this.#espectadores.get(espectador)
+    if (estado === undefined) return
+    estado.soVideo = !quer
+    this.#acertarDeteccao()
   }
 
   /** Abre a câmera mesmo sem ninguém assistindo, por `ms` — o reparo por voz. */
@@ -307,7 +362,8 @@ export class PonteDaCamera implements ControleDaCamera {
         ...(veiculos ? {} : { vigiarVeiculos: false }),
       }
     }
-    this.#mandar({ tipo: 'alvos', pessoas, veiculos })
+    // Com todos em "só vídeo", a escolha fica salva e a ponte segue parada.
+    this.#mandar({ tipo: 'alvos', ...this.#alvosDeAgora() })
   }
 
   /**
@@ -331,10 +387,14 @@ export class PonteDaCamera implements ControleDaCamera {
     this.#conectar()
   }
 
-  /** Devolve a função de sair. */
-  assistir(espectador: Espectador): () => void {
+  /**
+   * Devolve a função de sair. `soVideo`: este espectador não precisa do YOLO
+   * (o azulejo do mosaico além do teto do perfil).
+   */
+  assistir(espectador: Espectador, soVideo = false): () => void {
     // Quem chega no meio da transmissão só decodifica a partir de um IDR.
-    this.#espectadores.set(espectador, { precisaDeChave: true })
+    this.#espectadores.set(espectador, { precisaDeChave: true, soVideo })
+    this.#acertarDeteccao()
     if (this.#ultimoEstado !== undefined) espectador.evento(this.#ultimoEstado)
 
     if (this.#socket === undefined) {
@@ -346,6 +406,7 @@ export class PonteDaCamera implements ControleDaCamera {
     return () => {
       this.#espectadores.delete(espectador)
       if (this.#espectadores.size === 0) this.#desligar()
+      else this.#acertarDeteccao()
     }
   }
 
@@ -488,6 +549,10 @@ export class PonteDaCamera implements ControleDaCamera {
           JSON.stringify({
             tipo: 'fonte',
             ...this.#fonte,
+            // Só vídeo: a ponte nem carrega o YOLO desta câmera.
+            ...(this.#soVideo
+              ? { vigiarPessoas: false, vigiarVeiculos: false }
+              : {}),
             ...(this.#reiniciarNaProxima ? { reiniciar: true } : {}),
           }),
         )

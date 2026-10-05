@@ -3,6 +3,8 @@ import { execFile } from 'node:child_process'
 export interface ResultadoDoTeste {
   readonly ok: boolean
   readonly mensagem: string
+  /** O vídeo abriu (usuário e senha certos), ainda que num codec que não serve. */
+  readonly abriu: boolean
 }
 
 const PRAZO_MS = 20_000
@@ -15,7 +17,7 @@ const PRAZO_MS = 20_000
  */
 export function explicarErro(saida: string): string {
   if (/400 Bad Request|401 Unauthorized|403 Forbidden/i.test(saida)) {
-    return 'A câmera recusou: usuário ou senha errados.'
+    return 'A câmera recusou: usuário ou senha errados — ou o caminho não é o desta marca (as XM recusam assim também).'
   }
   if (/Nonmatching transport|461 Unsupported transport/i.test(saida)) {
     return 'A câmera não aceita esse transporte. Troque UDP por TCP, ou o contrário.'
@@ -56,14 +58,21 @@ export function lerFluxos(
   }
 }
 
+/** O vídeo que abriu, ou a saída de erro do ffprobe. */
+export type Abertura =
+  { codec: string; largura?: number; altura?: number } | { erro: string }
+
 /**
- * Abre a câmera de verdade antes de salvar — senha errada aparece aqui, e
- * não como uma tela preta depois.
+ * Abre o RTSP com o ffprobe e diz o que veio. É o mesmo FFmpeg da ponte: o
+ * que abre aqui, abre lá.
  */
-export function testarRtsp(
+export function abrirRtsp(
   url: string,
   transporte: 'udp' | 'tcp',
-): Promise<ResultadoDoTeste> {
+  prazoMs = PRAZO_MS,
+  /** Microssegundos de vídeo lidos antes de responder. A busca usa menos. */
+  analise = 5_000_000,
+): Promise<Abertura> {
   return new Promise((responder) => {
     execFile(
       'ffprobe',
@@ -73,42 +82,61 @@ export function testarRtsp(
         '-rtsp_transport',
         transporte,
         '-analyzeduration',
-        '5000000',
+        String(analise),
         '-probesize',
-        '5000000',
+        String(analise),
         '-show_entries',
         'stream=codec_type,codec_name,width,height',
         '-of',
         'json',
         url,
       ],
-      { timeout: PRAZO_MS, windowsHide: true },
+      { timeout: prazoMs, windowsHide: true },
       (erro, saida, falha) => {
         const fluxos = lerFluxos(saida)
         if (fluxos !== undefined) {
-          const tamanho =
-            fluxos.largura === undefined
-              ? ''
-              : ` ${String(fluxos.largura)}x${String(fluxos.altura)}`
-          const aviso =
-            fluxos.codec === 'hevc'
-              ? ''
-              : ` A ponte ainda só decodifica HEVC — esta manda ${fluxos.codec}.`
-          responder({
-            ok: fluxos.codec === 'hevc',
-            mensagem: `Vídeo aberto: ${fluxos.codec.toUpperCase()}${tamanho}.${aviso}`,
-          })
+          responder(fluxos)
           return
         }
         if (erro !== null && 'code' in erro && erro.code === 'ENOENT') {
-          responder({
-            ok: false,
-            mensagem: 'ffprobe não encontrado no PATH do PC.',
-          })
+          responder({ erro: 'ffprobe não encontrado no PATH do PC.' })
           return
         }
-        responder({ ok: false, mensagem: explicarErro(falha) })
+        responder({ erro: falha.trim() === '' ? 'timed out' : falha })
       },
     )
   })
+}
+
+/**
+ * Abre a câmera de verdade antes de salvar — senha errada aparece aqui, e
+ * não como uma tela preta depois.
+ */
+export async function testarRtsp(
+  url: string,
+  transporte: 'udp' | 'tcp',
+): Promise<ResultadoDoTeste> {
+  const aberta = await abrirRtsp(url, transporte)
+  if ('erro' in aberta) {
+    return {
+      ok: false,
+      abriu: false,
+      mensagem: aberta.erro.startsWith('ffprobe não encontrado')
+        ? aberta.erro
+        : explicarErro(aberta.erro),
+    }
+  }
+  const tamanho =
+    aberta.largura === undefined
+      ? ''
+      : ` ${String(aberta.largura)}x${String(aberta.altura)}`
+  const aviso =
+    aberta.codec === 'hevc'
+      ? ''
+      : ` A ponte ainda só decodifica HEVC — esta manda ${aberta.codec}.`
+  return {
+    ok: aberta.codec === 'hevc',
+    abriu: true,
+    mensagem: `Vídeo aberto: ${aberta.codec.toUpperCase()}${tamanho}.${aviso}`,
+  }
 }

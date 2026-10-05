@@ -157,6 +157,7 @@ export async function criarServidor(
     dependencias.preferencias,
     painel,
     dependencias.camera,
+    () => dependencias.perfilDaMaquina?.gravado() ?? null,
   )
   registrarRotasDeMemoria(servidor, dependencias)
   if (dependencias.perfilDaMaquina !== undefined) {

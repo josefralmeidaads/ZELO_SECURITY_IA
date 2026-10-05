@@ -38,6 +38,8 @@ export interface CameraSalva {
 /** O que a busca viu de uma câmera na rede. */
 export interface CameraVista {
   readonly ip: string
+  /** Os outros endereços do mesmo aparelho: há câmera com dois IPs. */
+  readonly ips?: readonly string[]
   readonly mac?: string
 }
 
@@ -92,15 +94,24 @@ export function cameraSalvaDe(
     )
     if (pelaMac !== undefined) return pelaMac
   }
+  const enderecos = [vista.ip, ...(vista.ips ?? [])]
   return salvas.find(
     (salva) =>
-      salva.tipo === 'rtsp' && salva.mac === undefined && salva.ip === vista.ip,
+      salva.tipo === 'rtsp' &&
+      salva.mac === undefined &&
+      salva.ip !== undefined &&
+      enderecos.includes(salva.ip),
   )
 }
 
 /**
  * As câmeras salvas que mudaram de IP: a busca as achou pelo MAC noutro
  * endereço. Devolve só as que mudaram, já com o IP novo.
+ *
+ * **Todas** as salvas daquele MAC — os dois fluxos da mesma câmera são duas
+ * salvas. E a que está num dos endereços do aparelho fica onde está: as XM
+ * da casa respondem em dois IPs, e trocar entre eles a cada busca reabria a
+ * câmera à toa (2026-10-05).
  */
 export function reenderecar(
   vistas: readonly CameraVista[],
@@ -108,9 +119,19 @@ export function reenderecar(
 ): CameraSalva[] {
   const mudadas: CameraSalva[] = []
   for (const vista of vistas) {
-    const salva = cameraSalvaDe(vista, salvas)
-    if (salva !== undefined && salva.tipo === 'rtsp' && salva.ip !== vista.ip) {
-      mudadas.push({ ...salva, ip: vista.ip })
+    if (vista.mac === undefined) continue
+    const mac = normalizarMac(vista.mac)
+    const enderecos = [vista.ip, ...(vista.ips ?? [])]
+    for (const salva of salvas) {
+      if (
+        salva.tipo === 'rtsp' &&
+        salva.mac !== undefined &&
+        normalizarMac(salva.mac) === mac &&
+        salva.ip !== undefined &&
+        !enderecos.includes(salva.ip)
+      ) {
+        mudadas.push({ ...salva, ip: vista.ip })
+      }
     }
   }
   return mudadas

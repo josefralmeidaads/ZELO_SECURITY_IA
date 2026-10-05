@@ -20,7 +20,13 @@ const ENTRADA: CameraSalva = { id: 'entrada', nome: 'Entrada', tipo: 'yoosee' }
 /** O que a ponte precisa para abrir a câmera — a mensagem `fonte`. */
 export type FonteDaCamera = (
   | { camera: 'yoosee'; nome: string; dispositivo?: string }
-  | { camera: 'rtsp'; nome: string; url: string }
+  | {
+      camera: 'rtsp'
+      nome: string
+      url: string
+      /** Ausente: o da ponte (UDP, o único que a Yoosee aceita). */
+      transporte?: 'udp' | 'tcp'
+    }
 ) & {
   id: string
   zonaDaPorta?: string
@@ -134,7 +140,17 @@ export class CamerasSalvas {
     }
     const url = urlRtsp(camera)
     if (url !== undefined) {
-      return { camera: 'rtsp', nome: camera.nome, url, ...extras }
+      return {
+        camera: 'rtsp',
+        nome: camera.nome,
+        url,
+        // O transporte escolhido no painel só valia no teste: a ponte abria
+        // tudo em UDP, e o DVR Intelbras pixelava (2026-10-05).
+        ...(camera.transporte === undefined
+          ? {}
+          : { transporte: camera.transporte }),
+        ...extras,
+      }
     }
     return {
       camera: 'yoosee',

@@ -1045,11 +1045,73 @@ export const CameraConfiguradaSchema = z.object({
   /** O que esta câmera vigia. Ausente: vigia (pessoas e veículos). */
   vigiarPessoas: z.boolean().optional(),
   vigiarVeiculos: z.boolean().optional(),
+  /** Está na vigilância contínua: aberta e detectando com o painel fechado. */
+  vigiada: z.boolean().optional(),
+})
+
+/**
+ * Quantas câmeras o perfil desta máquina aguenta **ao mesmo tempo** — o que o
+ * mosaico do painel respeita. `null` = sem teto (nenhum perfil escolhido, ou
+ * o vídeo vai pela placa).
+ */
+export const LimitesDeCamerasSchema = z.object({
+  perfil: z.enum(['baixo', 'medio', 'alto', 'ultra']).nullable(),
+  /** Com o vídeo fluido. */
+  video: z.number().int().nullable(),
+  /** Com o YOLO ligado. As outras abrem só com o vídeo. */
+  deteccao: z.number().int().nullable(),
+})
+
+/**
+ * De que família é a câmera — cada uma tem o seu endereço RTSP e o seu jeito
+ * de pedir senha. `intelbras` é a linha Dahua (câmeras e DVRs); `xm` são as
+ * XiongMai do app iCSee, vendidas sob muitas marcas.
+ */
+export const FamiliaDeCameraSchema = z.enum([
+  'intelbras',
+  'xm',
+  'hikvision',
+  'yoosee',
+  'outra',
+])
+
+/** Um vídeo que a busca **abriu** numa câmera — pronto para virar câmera salva. */
+export const FluxoEncontradoSchema = z.object({
+  /** "principal", "secundário", "canal 2 · principal". */
+  nome: z.string(),
+  /** O canal do aparelho, a contar de 1 — o DVR tem vários; a câmera, um. */
+  canal: z.number().int().optional(),
+  /**
+   * O nome que a câmera escreve na imagem ("Garagem", "Canal1") — o que o
+   * dono deu a ela no app, e o nome com que ela nasce no Zelo.
+   */
+  titulo: z.string().optional(),
+  /**
+   * A qualidade indicada para o perfil desta máquina: o vídeo principal no
+   * `alto` e no `ultra`, o secundário (mais leve) no `baixo` e no `medio`.
+   */
+  recomendado: z.boolean().optional(),
+  porta: z.number().int(),
+  caminho: z.string(),
+  /** Vazio quando a câmera põe a credencial no próprio caminho (as XM). */
+  usuario: z.string(),
+  transporte: z.enum(['udp', 'tcp']),
+  codec: z.string(),
+  largura: z.number().int().optional(),
+  altura: z.number().int().optional(),
+  /** A ponte só decodifica HEVC: o que não é, aparece mas não entra. */
+  serve: z.boolean(),
+  /** Abre com a senha digitada na busca (ou a já salva deste IP). */
+  comSenha: z.boolean(),
+  /** Já é uma câmera salva — o id dela. */
+  configurada: z.string().optional(),
 })
 
 /** O que a busca achou na rede. */
 export const CameraEncontradaSchema = z.object({
   ip: z.string(),
+  /** Os outros endereços do mesmo aparelho (mesmo MAC): cabo e Wi-Fi, ou o fixo de fábrica. */
+  ips: z.array(z.string()).optional(),
   mac: z.string().optional(),
   /** Porta 554 aberta. */
   rtsp: z.boolean(),
@@ -1063,6 +1125,11 @@ export const CameraEncontradaSchema = z.object({
   yoosee: z.boolean(),
   /** Já é uma câmera salva — o id dela. */
   configurada: z.string().optional(),
+  familia: FamiliaDeCameraSchema.optional(),
+  /** Os vídeos que abriram. Ausente: a busca não sondou esta câmera. */
+  fluxos: z.array(FluxoEncontradoSchema).optional(),
+  /** Por que nenhum vídeo abriu, dito para o dono. */
+  motivo: z.string().optional(),
 })
 
 export const EventoDeCamerasSchema = z.discriminatedUnion('tipo', [
@@ -1071,6 +1138,9 @@ export const EventoDeCamerasSchema = z.discriminatedUnion('tipo', [
     cameras: z.array(CameraConfiguradaSchema),
     encontradas: z.array(CameraEncontradaSchema),
     buscando: z.boolean(),
+    /** O passo da busca em andamento, para o painel mostrar. */
+    etapa: z.string().optional(),
+    limites: LimitesDeCamerasSchema.optional(),
     /** As redes varridas na última busca, ex.: 192.168.2.0/24. */
     redes: z.array(z.string()),
   }),
@@ -1078,6 +1148,19 @@ export const EventoDeCamerasSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('resultado'),
     ok: z.boolean(),
     mensagem: z.string(),
+    /**
+     * O teste falhou, mas a câmera disse o endereço certo dela (ONVIF) e ele
+     * abriu: o painel oferece preencher o formulário com isto.
+     */
+    sugestao: z
+      .object({
+        ip: z.string(),
+        porta: z.number().int(),
+        caminho: z.string(),
+        usuario: z.string(),
+        transporte: z.enum(['udp', 'tcp']),
+      })
+      .optional(),
   }),
 ])
 
@@ -1093,7 +1176,15 @@ const DadosDeRtspSchema = z.object({
 })
 
 export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
-  z.object({ tipo: z.literal('buscar') }),
+  /**
+   * Varre as redes e **abre o vídeo** de cada câmera achada. Usuário e senha
+   * são para as que pedem (o DVR); valem só para esta busca, não ficam salvos.
+   */
+  z.object({
+    tipo: z.literal('buscar'),
+    usuario: z.string().max(64).optional(),
+    senha: z.string().max(128).optional(),
+  }),
   z.object({ tipo: z.literal('testar'), rtsp: DadosDeRtspSchema }),
   z.object({
     tipo: z.literal('salvar'),
@@ -1150,6 +1241,9 @@ export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
 
 export type CameraConfigurada = z.infer<typeof CameraConfiguradaSchema>
 export type CameraEncontrada = z.infer<typeof CameraEncontradaSchema>
+export type FamiliaDeCamera = z.infer<typeof FamiliaDeCameraSchema>
+export type FluxoEncontrado = z.infer<typeof FluxoEncontradoSchema>
+export type LimitesDeCameras = z.infer<typeof LimitesDeCamerasSchema>
 export type EventoDeCameras = z.infer<typeof EventoDeCamerasSchema>
 export type PedidoDeCameras = z.infer<typeof PedidoDeCamerasSchema>
 

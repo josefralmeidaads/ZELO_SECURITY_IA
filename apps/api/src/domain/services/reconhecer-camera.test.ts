@@ -54,3 +54,33 @@ test('sem MAC salvo, só o mesmo IP casa; IP igual não reendereça', () => {
     [],
   )
 })
+
+test('aparelho com dois IPs: a salva num deles fica; as duas do mesmo MAC mudam juntas', () => {
+  const xm: CameraSalva = {
+    id: 'frente',
+    nome: 'Frente',
+    tipo: 'rtsp',
+    ip: '192.168.1.103',
+    mac: '48:9a:5b:cb:cc:1a',
+  }
+  const secundario: CameraSalva = { ...xm, id: 'frente-2', nome: 'Frente 2' }
+  // A busca de rotina põe o menor IP na frente — e a câmera está no outro.
+  const vista = {
+    ip: '192.168.1.10',
+    ips: ['192.168.1.103'],
+    mac: '48:9a:5b:cb:cc:1a',
+  }
+  assert.deepEqual(reenderecar([vista], [xm, secundario]), [])
+  assert.deepEqual(
+    reenderecar(
+      [{ ip: '192.168.1.55', mac: '48:9a:5b:cb:cc:1a' }],
+      [xm, secundario],
+    ).map((camera) => [camera.id, camera.ip]),
+    [
+      ['frente', '192.168.1.55'],
+      ['frente-2', '192.168.1.55'],
+    ],
+  )
+  const { mac: _semUso, ...semMac } = xm
+  assert.equal(cameraSalvaDe(vista, [semMac])?.id, 'frente')
+})
