@@ -194,3 +194,35 @@ test('a foto pequena de uma amostra é servida; caminho inventado, não', () => 
     fim()
   }
 })
+
+test('os carros da rua não apagam as passagens de gente: cada um no seu teto', () => {
+  const { arquivo, fim } = pasta()
+  try {
+    // Teto de 2 por gente (e 6 por veículo); a pessoa já tem nome.
+    const pessoa = arquivo.abrir({ confianca: 0.9, quantidade: 1 })
+    arquivo.fotografar(pessoa.id, { original: FOTO, assinaturas: {} })
+    arquivo.marcar(pessoa.id, 'José')
+    for (let vez = 0; vez < 10; vez += 1) {
+      const { id } = arquivo.abrirVeiculo({
+        tipo: 'carro',
+        confianca: 0.9,
+        camera: 'Rua',
+      })
+      arquivo.fotografarVeiculo(id, {
+        original: FOTO,
+        ampliadaEPlaca: false,
+        placaCerta: false,
+        leituras: 0,
+        tipo: 'carro',
+      })
+    }
+    assert.equal(arquivo.ler(pessoa.id)?.nome, 'José')
+    assert.equal(arquivo.recentes('veiculo').length <= 7, true)
+    assert.deepEqual(
+      arquivo.recentes('pessoa').map((passagem) => passagem.id),
+      [pessoa.id],
+    )
+  } finally {
+    fim()
+  }
+})

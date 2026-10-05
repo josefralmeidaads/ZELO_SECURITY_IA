@@ -13,6 +13,7 @@ import {
 } from '../../../domain/value-objects/regras-de-aviso.js'
 import {
   PedidoDeNotificacaoSchema,
+  TAMANHO_DO_REF,
   type CanaisDaCampainha,
   type EventoDeNotificacao,
   type PassagemDaCamera,
@@ -435,11 +436,20 @@ export function registrarRotasDeNotificacoes(
 
   async function atender(
     pedido: PedidoDeNotificacao,
-    socket: SocketDeNotificacoes,
+    socket: Pick<SocketDeNotificacoes, 'send'>,
   ): Promise<void> {
     switch (pedido.tipo) {
       case 'chamada.ler':
         socket.send(JSON.stringify(chamada()))
+        return
+      case 'passagens.recentes':
+        socket.send(
+          JSON.stringify({
+            tipo: 'recentes',
+            de: pedido.de,
+            passagens: passagens.recentes(pedido.de).map(paraPainel),
+          } satisfies EventoDeNotificacao),
+        )
         return
       case 'passagem.ler': {
         const lida = passagem(pedido.id)
@@ -639,7 +649,7 @@ export function registrarRotasDeNotificacoes(
   }
 
   function responder(
-    socket: SocketDeNotificacoes,
+    socket: Pick<SocketDeNotificacoes, 'send'>,
     ok: boolean,
     mensagem: string,
   ): void {
@@ -665,14 +675,31 @@ export function registrarRotasDeNotificacoes(
       }
 
       socket.on('message', (dados: unknown) => {
-        let pedido: PedidoDeNotificacao
+        let bruto: unknown
         try {
-          pedido = PedidoDeNotificacaoSchema.parse(JSON.parse(String(dados)))
+          bruto = JSON.parse(String(dados))
         } catch {
+          bruto = undefined
+        }
+        const ref = refDoPedido(bruto)
+        // As respostas deste pedido levam o `ref` dele: é assim que o cartão
+        // clicado sabe que o "salvo" é dele.
+        const resposta = ref === undefined ? socket : comRef(socket, ref)
+        const lido = PedidoDeNotificacaoSchema.safeParse(bruto)
+        if (!lido.success) {
+          // Responde sempre (2026-10-05): calado, o botão parecia morto.
+          resposta.send(
+            JSON.stringify({
+              tipo: 'resultado',
+              ok: false,
+              mensagem:
+                'O Zelo não entendeu este pedido — recarregue a página e tente de novo.',
+            } satisfies EventoDeNotificacao),
+          )
           return
         }
-        atender(pedido, socket).catch((erro: unknown) => {
-          socket.send(
+        atender(lido.data, resposta).catch((erro: unknown) => {
+          resposta.send(
             JSON.stringify({
               tipo: 'resultado',
               ok: false,
@@ -764,5 +791,33 @@ async function testar(
       pulados.length === 0 &&
       resultados.every((resultado) => resultado.status === 'fulfilled'),
     mensagem: [...pulados, ...partes].join(' · '),
+  }
+}
+
+/** O `ref` de um pedido, lido do JSON cru — fora do schema, em qualquer tipo. */
+export function refDoPedido(bruto: unknown): string | undefined {
+  if (typeof bruto !== 'object' || bruto === null || !('ref' in bruto)) {
+    return undefined
+  }
+  const { ref } = bruto
+  return typeof ref === 'string' && ref.length > 0
+    ? ref.slice(0, TAMANHO_DO_REF)
+    : undefined
+}
+
+/** O socket que acrescenta o `ref` a cada `resultado` que manda. */
+export function comRef(
+  socket: Pick<SocketDeNotificacoes, 'send'>,
+  ref: string,
+): Pick<SocketDeNotificacoes, 'send'> {
+  return {
+    send(dados: string): void {
+      const evento = JSON.parse(dados) as { tipo?: unknown }
+      socket.send(
+        evento.tipo === 'resultado'
+          ? JSON.stringify({ ...evento, ref })
+          : dados,
+      )
+    },
   }
 }

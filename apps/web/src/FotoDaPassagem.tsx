@@ -1,12 +1,10 @@
-import {
-  EventoDeNotificacaoSchema,
-  type EventoDeNotificacao,
-  type PedidoDeNotificacao,
-} from '@zelo/contracts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { EventoDeNotificacao } from '@zelo/contracts'
+import { useState } from 'react'
 
-import { enderecoDoSocket, enderecoHttp } from './api.js'
+import { enderecoHttp } from './api.js'
 import { PessoasDaPassagem } from './PessoasDaPassagem.js'
+import { SituacaoDoEnvio } from './SituacaoDoEnvio.js'
+import { useEnvio, useNotificacoes } from './use-notificacoes.js'
 import { VeiculoDaPassagem } from './VeiculoDaPassagem.js'
 
 type Passagem = Extract<EventoDeNotificacao, { tipo: 'passagem' }>
@@ -36,52 +34,45 @@ export function FotoDaPassagem({
   aoSaberOQueE?: (tipo: 'pessoa' | 'carro' | 'moto' | 'veiculo') => void
   aoAbrirVeiculos?: () => void
 }): React.JSX.Element {
-  const socket = useRef<WebSocket | undefined>(undefined)
   const [passagem, setPassagem] = useState<Passagem | undefined>()
   const [aviso, setAviso] = useState<{ texto: string; ok: boolean }>()
   const [conhece, setConhece] = useState<'' | 'sim' | 'nao'>('')
   const [nome, setNome] = useState('')
 
-  useEffect(() => {
-    const aberto = new WebSocket(enderecoDoSocket('/notificacoes'))
-    socket.current = aberto
-    aberto.onopen = () => {
-      aberto.send(
-        JSON.stringify({
-          tipo: 'passagem.ler',
-          id,
-        } satisfies PedidoDeNotificacao),
-      )
-    }
-    aberto.onmessage = (mensagem: MessageEvent<string>) => {
-      const evento = EventoDeNotificacaoSchema.safeParse(
-        JSON.parse(mensagem.data),
-      )
-      if (!evento.success) return
-      if (evento.data.tipo === 'passagem' && evento.data.id === id) {
-        setPassagem(evento.data)
-        aoSaberOQueE?.(evento.data.veiculo?.tipo ?? 'pessoa')
-      } else if (evento.data.tipo === 'resultado') {
-        setAviso({ texto: evento.data.mensagem, ok: evento.data.ok })
+  // O socket volta sozinho: o iPhone o fecha com a aba em segundo plano, e o
+  // "ensinar" de quem volta ao push caía num socket morto (2026-10-05).
+  const { enviar } = useNotificacoes({
+    aoAbrir: (pedir) => {
+      pedir({ tipo: 'passagem.ler', id })
+    },
+    aoEvento: (evento) => {
+      if (evento.tipo === 'passagem' && evento.id === id) {
+        setPassagem(evento)
+        aoSaberOQueE?.(evento.veiculo?.tipo ?? 'pessoa')
+      } else if (evento.tipo === 'resultado') {
+        setAviso({ texto: evento.mensagem, ok: evento.ok })
       }
-    }
-    return () => {
-      socket.current = undefined
-      aberto.close()
-    }
-  }, [id, aoSaberOQueE])
+    },
+  })
+  const { estado, mandar } = useEnvio(enviar)
+  const salvando = estado === 'salvando'
 
-  const responder = useCallback(() => {
+  const responder = (): void => {
     if (conhece === '') {
       setAviso({ texto: 'Escolha Sim ou Não.', ok: false })
       return
     }
-    const pedido: PedidoDeNotificacao =
+    if (conhece === 'sim' && nome.trim() === '') {
+      setAviso({ texto: 'Diga o nome da pessoa, ou escolha "Não".', ok: false })
+      return
+    }
+    setAviso(undefined)
+    mandar(
       conhece === 'sim'
         ? { tipo: 'passagem.nomear', id, conhece: true, nome: nome.trim() }
-        : { tipo: 'passagem.nomear', id, conhece: false }
-    socket.current?.send(JSON.stringify(pedido))
-  }, [conhece, id, nome])
+        : { tipo: 'passagem.nomear', id, conhece: false },
+    )
+  }
 
   // A versão muda quando a foto chega: sem ela, o navegador guardaria o 404
   // de quando a tela abriu antes da foto existir.
@@ -97,7 +88,7 @@ export function FotoDaPassagem({
       <VeiculoDaPassagem
         passagem={passagem}
         veiculo={passagem.veiculo}
-        pedir={(pedido) => socket.current?.send(JSON.stringify(pedido))}
+        enviar={enviar}
         aviso={aviso}
         {...(aoAbrirVeiculos === undefined ? {} : { aoAbrirVeiculos })}
       />
@@ -114,10 +105,7 @@ export function FotoDaPassagem({
           {new Date(passagem.em).toLocaleString('pt-BR')} ·{' '}
           {Math.round(passagem.confianca * 100)}% de confiança
         </p>
-        <PessoasDaPassagem
-          passagem={passagem}
-          pedir={(pedido) => socket.current?.send(JSON.stringify(pedido))}
-        />
+        <PessoasDaPassagem passagem={passagem} enviar={enviar} />
         {aviso !== undefined && (
           <p
             className={`text-sm ${aviso.ok ? 'text-state-ok' : 'text-state-warn'}`}
@@ -254,10 +242,17 @@ export function FotoDaPassagem({
           )}
           <button
             type="submit"
-            className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent"
+            disabled={salvando}
+            className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
           >
             ensinar ao Zelo
           </button>
+          <SituacaoDoEnvio estado={estado} />
+          {typeof estado === 'object' && estado.ok && (
+            <p className="text-xs text-muted-foreground">
+              Respondida: a passagem saiu da Chamada do PC.
+            </p>
+          )}
         </form>
       )}
 

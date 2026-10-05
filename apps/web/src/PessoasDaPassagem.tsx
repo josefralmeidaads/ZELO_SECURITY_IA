@@ -1,11 +1,10 @@
-import type {
-  PassagemDaCamera,
-  PedidoDeNotificacao,
-  PessoaDaPassagem,
-} from '@zelo/contracts'
+import type { PassagemDaCamera, PessoaDaPassagem } from '@zelo/contracts'
 import { useState } from 'react'
 
 import { enderecoHttp } from './api.js'
+import { pessoaRespondida } from './passagem-respondida.js'
+import { SituacaoDoEnvio } from './SituacaoDoEnvio.js'
+import { useEnvio, type Enviar } from './use-notificacoes.js'
 
 /**
  * Cada pessoa de uma passagem, para o dono dar nome a uma por uma — pedido
@@ -15,16 +14,29 @@ import { enderecoHttp } from './api.js'
  * A foto inteira vem com uma caixa numerada em cada pessoa; clicar na caixa
  * leva ao cartão dela, com o rosto (ou o corpo) de perto, o nome e os botões.
  * Nomear uma ensina à biometria **só as amostras dela**.
+ *
+ * Quem já respondeu sai da lista (2026-10-05: o dono quer ver a lista
+ * encolher conforme responde) — e volta com "mostrar as já respondidas",
+ * para corrigir. Respondidas todas, avisa `aoTodasRespondidas`.
  */
 export function PessoasDaPassagem({
   passagem,
-  pedir,
+  enviar,
+  aoTodasRespondidas,
 }: {
   passagem: PassagemDaCamera
-  pedir: (pedido: PedidoDeNotificacao) => void
+  enviar: Enviar
+  aoTodasRespondidas?: () => void
 }): React.JSX.Element {
   const pessoas = passagem.pessoas ?? []
   const [escolhida, setEscolhida] = useState(pessoas[0]?.chave)
+  // Respondidas aqui, antes de a passagem nova chegar da API.
+  const [daqui, setDaqui] = useState<ReadonlySet<string>>(new Set())
+  const [verRespondidas, setVerRespondidas] = useState(false)
+  const respondida = (pessoa: PessoaDaPassagem): boolean =>
+    pessoaRespondida(pessoa) || daqui.has(pessoa.chave)
+  const quantasRespondidas = pessoas.filter(respondida).length
+  const aResponder = pessoas.filter((pessoa) => !respondida(pessoa))
   const versao = passagem.temFoto ? 'f' : 'p'
   const foto = (qual: string): string => {
     const base = enderecoHttp(
@@ -76,35 +88,66 @@ export function PessoasDaPassagem({
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        {String(pessoas.length)} pessoas nesta passagem. Clique numa caixa da
-        foto, ou use o cartão de cada uma: o nome ensina ao Zelo só os rostos e
-        roupas daquela pessoa.
+        {String(pessoas.length)} pessoas nesta passagem
+        {quantasRespondidas === 0
+          ? ''
+          : ` · ${String(quantasRespondidas)} já ${quantasRespondidas === 1 ? 'respondida' : 'respondidas'}`}
+        . Clique numa caixa da foto, ou use o cartão de cada uma: o nome ensina
+        ao Zelo só os rostos e roupas daquela pessoa.
       </p>
+      {aResponder.length === 0 && !verRespondidas && (
+        <p className="text-sm text-state-ok" role="status">
+          ✓ Todas as pessoas desta passagem já têm resposta.
+        </p>
+      )}
+      {quantasRespondidas > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            setVerRespondidas((antes) => !antes)
+          }}
+          className="w-fit cursor-pointer text-xs text-accent underline"
+        >
+          {verRespondidas
+            ? 'esconder as já respondidas'
+            : `mostrar as já respondidas (${String(quantasRespondidas)}) — para corrigir`}
+        </button>
+      )}
       <ul className="sm:grid-cols-2 grid grid-cols-1 gap-2">
-        {pessoas.map((pessoa, indice) => (
-          <CartaoDaPessoa
-            key={pessoa.chave}
-            id={`pessoa-${passagem.id}-${pessoa.chave}`}
-            numero={indice + 1}
-            pessoa={pessoa}
-            escolhida={escolhida === pessoa.chave}
-            foto={foto}
-            temFoto={passagem.temFoto}
-            aoEscolher={() => {
-              setEscolhida(pessoa.chave)
-            }}
-            aoNomear={(nome) => {
-              pedir({
+        {pessoas.map((pessoa, indice) =>
+          !verRespondidas && respondida(pessoa) ? null : (
+            <CartaoDaPessoa
+              key={pessoa.chave}
+              id={`pessoa-${passagem.id}-${pessoa.chave}`}
+              numero={indice + 1}
+              pessoa={pessoa}
+              escolhida={escolhida === pessoa.chave}
+              foto={foto}
+              temFoto={passagem.temFoto}
+              aoEscolher={() => {
+                setEscolhida(pessoa.chave)
+              }}
+              enviar={enviar}
+              pedidoDe={(nome) => ({
                 tipo: 'passagem.nomear',
                 id: passagem.id,
                 pessoa: pessoa.chave,
                 ...(nome === null
                   ? { conhece: false }
                   : { conhece: true, nome }),
-              })
-            }}
-          />
-        ))}
+              })}
+              aoRespondida={() => {
+                // Corrigir quem já tinha resposta não muda a conta.
+                if (respondida(pessoa)) return
+                const restantes = aResponder.filter(
+                  (outra) => outra.chave !== pessoa.chave,
+                )
+                setDaqui((antes) => new Set([...antes, pessoa.chave]))
+                if (restantes.length === 0) aoTodasRespondidas?.()
+              }}
+            />
+          ),
+        )}
       </ul>
     </div>
   )
@@ -118,7 +161,9 @@ function CartaoDaPessoa({
   foto,
   temFoto,
   aoEscolher,
-  aoNomear,
+  enviar,
+  pedidoDe,
+  aoRespondida,
 }: {
   id: string
   numero: number
@@ -127,8 +172,16 @@ function CartaoDaPessoa({
   foto: (qual: string) => string
   temFoto: boolean
   aoEscolher: () => void
-  aoNomear: (nome: string | null) => void
+  enviar: Enviar
+  pedidoDe: (nome: string | null) => Parameters<Enviar>[0]
+  /** Depois do "salvo": o cartão sai da lista. */
+  aoRespondida: () => void
 }): React.JSX.Element {
+  const { estado, mandar } = useEnvio(enviar, aoRespondida)
+  const salvando = estado === 'salvando'
+  const aoNomear = (nome: string | null): void => {
+    mandar(pedidoDe(nome))
+  }
   // O que já se sabe vem escrito: o nome dado, ou o reconhecido.
   const [nome, setNome] = useState(
     pessoa.nome ?? pessoa.reconhecida?.nome ?? '',
@@ -213,21 +266,23 @@ function CartaoDaPessoa({
         <div className="flex flex-wrap gap-2">
           <button
             type="submit"
-            disabled={nome.trim() === ''}
+            disabled={nome.trim() === '' || salvando}
             className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
           >
             ensinar
           </button>
           <button
             type="button"
+            disabled={salvando}
             onClick={() => {
               aoNomear(null)
             }}
-            className="rotulo-hud cursor-pointer border border-border px-3 py-1 text-muted-foreground hover:border-accent-dim"
+            className="rotulo-hud cursor-pointer border border-border px-3 py-1 text-muted-foreground hover:border-accent-dim disabled:cursor-not-allowed disabled:opacity-40"
           >
             não conheço
           </button>
         </div>
+        <SituacaoDoEnvio estado={estado} />
       </form>
     </li>
   )

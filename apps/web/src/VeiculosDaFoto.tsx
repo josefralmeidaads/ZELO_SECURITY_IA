@@ -1,7 +1,9 @@
-import type { PassagemDaCamera, PedidoDeNotificacao } from '@zelo/contracts'
+import type { PassagemDaCamera } from '@zelo/contracts'
 import { useState } from 'react'
 
 import { enderecoHttp } from './api.js'
+import { SituacaoDoEnvio } from './SituacaoDoEnvio.js'
+import { useEnvio, type Enviar } from './use-notificacoes.js'
 
 type NaFoto = NonNullable<NonNullable<PassagemDaCamera['veiculo']>['naFoto']>
 
@@ -24,12 +26,12 @@ const TIPO: Record<NaFoto[number]['tipo'], string> = {
 export function VeiculosDaFoto({
   naFoto,
   fotoInteira,
-  pedir,
+  enviar,
 }: {
   naFoto: NaFoto
   /** A foto inteira desta passagem — de onde sai o recorte de cada um. */
   fotoInteira: string
-  pedir: (pedido: PedidoDeNotificacao) => void
+  enviar: Enviar
 }): React.JSX.Element | null {
   const outros = naFoto
     .filter((veiculo) => !veiculo.esta)
@@ -48,7 +50,7 @@ export function VeiculosDaFoto({
             key={veiculo.id}
             veiculo={veiculo}
             fotoInteira={fotoInteira}
-            pedir={pedir}
+            enviar={enviar}
           />
         ))}
       </ul>
@@ -59,12 +61,13 @@ export function VeiculosDaFoto({
 function CartaoDoOutro({
   veiculo,
   fotoInteira,
-  pedir,
+  enviar,
 }: {
   veiculo: NaFoto[number]
   fotoInteira: string
-  pedir: (pedido: PedidoDeNotificacao) => void
+  enviar: Enviar
 }): React.JSX.Element {
+  const { estado, mandar } = useEnvio(enviar)
   const [nome, setNome] = useState(veiculo.nome ?? '')
   const [semAmpliada, setSemAmpliada] = useState(false)
   const ampliada = enderecoHttp(
@@ -117,8 +120,8 @@ function CartaoDoOutro({
         className="flex min-w-48 flex-1 flex-col gap-1.5"
         onSubmit={(evento) => {
           evento.preventDefault()
-          if (nome.trim() === '') return
-          pedir({
+          if (nome.trim() === '' || estado === 'salvando') return
+          mandar({
             tipo: 'passagem.nomear',
             id: veiculo.id,
             conhece: true,
@@ -148,12 +151,17 @@ function CartaoDoOutro({
           />
           <button
             type="submit"
-            disabled={nome.trim() === '' || nome.trim() === veiculo.nome}
+            disabled={
+              nome.trim() === '' ||
+              nome.trim() === veiculo.nome ||
+              estado === 'salvando'
+            }
             className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
           >
             salvar
           </button>
         </div>
+        <SituacaoDoEnvio estado={estado} />
       </form>
     </li>
   )

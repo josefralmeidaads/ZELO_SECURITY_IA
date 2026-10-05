@@ -153,10 +153,10 @@ do roteador principal.
   o perfil da última vez (se ainda couber) ou o recomendado.
   `ZELO_INICIO=direto` sobe direto (é o que o "reiniciar o Zelo" usa).
   `pnpm atalho` cria o atalho na Área de Trabalho.
-- **Vigilância contínua por câmera, sempre à vista** (pedido de 2026-10-05):
-  desligada por padrão; a escolha das câmeras (nenhuma, uma, várias ou
-  todas) visível na camada de avisos mesmo com ela desligada — hoje só
-  aparece depois de ligar — e a mesma escolha no painel de câmeras.
+- **Vigilância contínua por câmera, sempre à vista — feito em 2026-10-05.**
+  Desligada por padrão (só liga com a preferência salva). A escolha —
+  nenhuma, uma, várias ou todas — fica sempre à vista na camada de avisos e
+  na de câmeras (`EscolhaDaVigilancia.tsx`); desmarcar a última desliga.
 - **Várias pessoas e vários veículos na mesma foto — feito em 2026-10-05.**
   Um cartão por pessoa **que está na foto** (as caixas), na Chamada e na tela
   que o push abre; as amostras de outras trilhas vão para quem tem o rosto
@@ -166,6 +166,39 @@ do roteador principal.
   só pela pessoa da foto; as passagens antigas (sem caixas) mostram só a
   pessoa da foto; e quem o YOLO não marca na foto (sentado atrás do balcão,
   meio encoberto) não ganha cartão.
+- **Máquina sem placa NVIDIA: vídeo e IA prontos para o que houver**
+  (pedido de 2026-10-05). Já existe: sem NVIDIA, decode e encode caem
+  sozinhos para o processador (`hevc` → `libx264`) e o YOLO roda na CPU, com
+  teto pelo perfil (`docs/teste-performance.md`). Falta: usar a placa AMD ou
+  Intel quando houver — decode/encode pelo DXVA/D3D11VA, QSV ou AMF (os dois
+  últimos já estão na lista, sem prova em máquina real) e o YOLO pelo
+  **DirectML** (onnxruntime-directml, exportando o `yolo26s` para ONNX) —, e
+  provar numa máquina sem NVIDIA de verdade.
+- **Passagens recentes no PC — feito em 2026-10-05.** A Chamada e a tela
+  Veículos têm "todas as passagens recentes", as mesmas do push e do
+  WhatsApp. Gente e veículo com tetos separados (50 e 150): os carros da rua
+  apagavam em minutos as passagens de gente. Fotos antigas sem caixas:
+  `integrations/camera/recuperar_caixas.py` as recupera pelas marcas azuis
+  da própria foto.
+- **"Ensinar" e "não conheço" sem resposta — feito em 2026-10-05.** O
+  socket das telas de nomear volta sozinho (`use-notificacoes.ts`: reabre em
+  2 s e quando a aba volta, guarda o pedido feito com ele fechado). Cada
+  pedido leva um `ref`, e a API o devolve em todo `resultado` — também no
+  pedido inválido, que antes era ignorado. O cartão mostra "salvando…" e
+  "salvo" e, respondido, sai da lista (Chamada, recentes de gente e de
+  veículo, pessoas de uma foto); "mostrar os já respondidos" traz o resto
+  para corrigir. Falta provar no iPhone com a aba voltando do segundo plano.
+- **Câmera 5 aos trancos — medido em 2026-10-05.** A causa é a rede da
+  câmera, não o Zelo: lendo o RTSP cru, 13–16 buracos de mais de 300 ms a
+  cada 30 s (até 938 ms), ping de 71 ms de média e 282 ms de pico (o DVR: 31
+  ms). A ponte em si entrega 12–13 fps estáveis, no processador e na placa,
+  com até 4 câmeras abertas. O vídeo secundário (640x720) chega com 2
+  buracos em vez de 13, mas é pequeno demais. Baixar para 1080p só pelo
+  iCSee: o ONVIF dela não oferece outra resolução. Falta: cabo, repetidor ou
+  a câmera mais perto do roteador; e, no painel, um buffer curto que toque os
+  quadros no ritmo da câmera em vez de "trava e acelera". O perfil gravado
+  estava com vídeo no processador numa máquina com RTX — a escolha agora
+  aparece na verificação da máquina, com aviso.
 - **Placa legível que o OCR não lê**: carro de frente na câmera da rua,
   "Carro 94%", placa visível a olho e sem leitura.
 - **Mosaico**: medir de verdade mais de 5 câmeras com YOLO (a bancada parou

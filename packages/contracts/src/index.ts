@@ -1017,6 +1017,12 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('chamada'),
     pendentes: z.array(PassagemDaCameraSchema),
   }),
+  /** A resposta do `passagens.recentes`: da mais nova para a mais velha. */
+  z.object({
+    tipo: z.literal('recentes'),
+    de: z.enum(['pessoa', 'veiculo']),
+    passagens: z.array(PassagemDaCameraSchema),
+  }),
   /** O cadastro da tela Biometria, enquanto acontece. */
   z.object({
     tipo: z.literal('biometria'),
@@ -1048,8 +1054,21 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('resultado'),
     mensagem: z.string(),
     ok: z.boolean(),
+    /**
+     * O `ref` do pedido que gerou esta resposta, quando ele trouxe um — é
+     * como o cartão clicado sabe que a resposta é dele (2026-10-05: a
+     * confirmação aparecia no alto da lista, longe do clique).
+     */
+    ref: z.string().optional(),
   }),
 ])
+
+/**
+ * Qualquer pedido pode levar um `ref` (até 40 caracteres), fora do schema: a
+ * API o lê do JSON cru e o devolve em todo `resultado` daquele pedido —
+ * inclusive no de pedido inválido.
+ */
+export const TAMANHO_DO_REF = 40
 
 export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   /** Salva as regras de aviso: valem a partir do próximo aviso. */
@@ -1115,6 +1134,15 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('passagem.ler'), id: z.string() }),
   /** A lista da "Chamada" — vem de novo sozinha a cada mudança. */
   z.object({ tipo: z.literal('chamada.ler') }),
+  /**
+   * Todas as passagens recentes de gente ou de veículo — as mesmas que o push
+   * e o WhatsApp avisaram, nomeadas ou não (2026-10-05). As novas chegam
+   * depois uma a uma, pelo evento `passagem`.
+   */
+  z.object({
+    tipo: z.literal('passagens.recentes'),
+    de: z.enum(['pessoa', 'veiculo']),
+  }),
   z.object({
     tipo: z.literal('passagem.nomear'),
     id: z.string(),

@@ -59,6 +59,8 @@ const AMOSTRA_REPETIDA = 0.97
  */
 const PRAZO_DA_PENDENTE_MS = 7 * 24 * 60 * 60 * 1000
 const PENDENTES_NO_MAXIMO = 200
+/** Veículos guardados para cada passagem de gente: a rua tem muito mais carro. */
+const VEICULOS_POR_PESSOA = 3
 
 /** O veículo de uma passagem (2026-10-02). Passagem sem isto é de gente. */
 export interface VeiculoGuardado {
@@ -158,8 +160,8 @@ const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
  *
  * **Com teto, de propósito.** São fotos de quem passou pelo portão: guardar
  * para sempre seria montar um arquivo de vigilância que ninguém pediu. Ficam as
- * 50 últimas; a cópia que dura é a do WhatsApp do dono. `dados/` está fora do
- * Git.
+ * 50 últimas de gente e as 150 últimas de veículo, cada uma no seu teto; a
+ * cópia que dura é a do WhatsApp do dono. `dados/` está fora do Git.
  *
  * **Menos as pendentes:** passagem sem nome e sem rosto reconhecido espera o
  * dono na "Chamada" por até 7 dias (no máximo 200) — o teto de 50 apagava
@@ -567,6 +569,23 @@ export class ArquivoDePassagens
       )
   }
 
+  /**
+   * As passagens guardadas de gente ou de veículo, da mais nova para a mais
+   * velha — as mesmas que o push e o WhatsApp avisaram, nomeadas ou não. Só
+   * as que têm foto: sem ela não há o que mostrar.
+   */
+  recentes(de: 'pessoa' | 'veiculo', limite = 40): Passagem[] {
+    const lidas: Passagem[] = []
+    for (const id of this.#ids().reverse()) {
+      const passagem = this.ler(id)
+      if (passagem === undefined || !passagem.temFoto) continue
+      if ((passagem.veiculo !== undefined) !== (de === 'veiculo')) continue
+      lidas.push(passagem)
+      if (lidas.length >= limite) break
+    }
+    return lidas
+  }
+
   /** O rosto ampliado refeito pelo GFPGAN — chega ~1s depois da foto. */
   melhorarRosto(id: string, jpeg: Uint8Array): void {
     const passagem = this.ler(id)
@@ -684,13 +703,19 @@ export class ArquivoDePassagens
 
   #podar(): void {
     const agora = Date.now()
+    // Gente e veículo com tetos separados: a câmera da rua faz dezenas de
+    // carros por hora, e eles apagavam em minutos as passagens de gente — o
+    // painel do PC mostrava menos do que o push e o WhatsApp já tinham
+    // avisado (2026-10-05).
     const resolvidas: string[] = []
+    const veiculosResolvidos: string[] = []
     const pendentesNovas: string[] = []
     for (const id of this.#ids()) {
       const passagem = this.ler(id)
       if (passagem === undefined) continue
       if (!pendente(passagem)) {
-        resolvidas.push(id)
+        if (passagem.veiculo === undefined) resolvidas.push(id)
+        else veiculosResolvidos.push(id)
       } else if (agora - Date.parse(passagem.em) <= PRAZO_DA_PENDENTE_MS) {
         pendentesNovas.push(id)
       } else {
@@ -700,6 +725,13 @@ export class ArquivoDePassagens
     for (const velho of resolvidas.slice(
       0,
       Math.max(0, resolvidas.length - this.limite),
+    )) {
+      this.#apagar(velho)
+    }
+    const limiteDeVeiculos = this.limite * VEICULOS_POR_PESSOA
+    for (const velho of veiculosResolvidos.slice(
+      0,
+      Math.max(0, veiculosResolvidos.length - limiteDeVeiculos),
     )) {
       this.#apagar(velho)
     }

@@ -1,13 +1,17 @@
-import {
-  EventoDeNotificacaoSchema,
-  type CanaisDaCampainha,
-  type PassagemDaCamera,
-  type PedidoDeNotificacao,
-  type VeiculoConhecidoDoPainel,
+import type {
+  CanaisDaCampainha,
+  PassagemDaCamera,
+  PedidoDeNotificacao,
+  VeiculoConhecidoDoPainel,
 } from '@zelo/contracts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
-import { enderecoDoSocket, enderecoHttp } from './api.js'
+import { enderecoHttp } from './api.js'
+import { passagemRespondida } from './passagem-respondida.js'
+import { SituacaoDoEnvio } from './SituacaoDoEnvio.js'
+import { useEnvio, useNotificacoes, type Enviar } from './use-notificacoes.js'
+import { useRecentes } from './use-recentes.js'
+import { VeiculoDaPassagem } from './VeiculoDaPassagem.js'
 import { VeiculosDaFoto } from './VeiculosDaFoto.js'
 
 const TIPO: Record<VeiculoConhecidoDoPainel['tipo'], string> = {
@@ -35,7 +39,6 @@ const CANAIS: readonly { chave: keyof CanaisDaCampainha; rotulo: string }[] = [
  * Sem nome primeiro: é a fila do "você conhece este veículo?".
  */
 export function Veiculos(): React.JSX.Element {
-  const socket = useRef<WebSocket | undefined>(undefined)
   const [veiculos, setVeiculos] = useState<
     VeiculoConhecidoDoPainel[] | undefined
   >()
@@ -46,34 +49,27 @@ export function Veiculos(): React.JSX.Element {
   // As passagens lidas, pelo id: é delas que vêm os outros veículos da foto.
   const [lidas, setLidas] = useState<Record<string, PassagemDaCamera>>({})
 
-  useEffect(() => {
-    const aberto = new WebSocket(enderecoDoSocket('/notificacoes'))
-    socket.current = aberto
-    aberto.onmessage = (mensagem: MessageEvent<string>) => {
-      const evento = EventoDeNotificacaoSchema.safeParse(
-        JSON.parse(mensagem.data),
-      )
-      if (!evento.success) return
-      if (evento.data.tipo === 'estado') {
-        setVeiculos(evento.data.veiculos)
-        setCanais(evento.data.veiculo)
-      } else if (evento.data.tipo === 'resultado') {
-        setResultado(evento.data)
-      } else if (evento.data.tipo === 'passagem') {
-        const lida = evento.data
-        setLidas((antes) => ({ ...antes, [lida.id]: lida }))
+  // Volta sozinho, e a API manda o `estado` a cada conexão nova.
+  const { enviar } = useNotificacoes({
+    aoEvento: (evento) => {
+      if (evento.tipo === 'estado') {
+        setVeiculos(evento.veiculos)
+        setCanais(evento.veiculo)
+      } else if (evento.tipo === 'resultado') {
+        setResultado(evento)
+      } else if (evento.tipo === 'passagem') {
+        setLidas((antes) => ({ ...antes, [evento.id]: evento }))
       }
-    }
-    return () => {
-      socket.current = undefined
-      aberto.close()
-    }
-  }, [])
+    },
+  })
 
-  const pedir = useCallback((pedido: PedidoDeNotificacao) => {
-    setResultado(undefined)
-    socket.current?.send(JSON.stringify(pedido))
-  }, [])
+  const pedir = useCallback(
+    (pedido: PedidoDeNotificacao) => {
+      setResultado(undefined)
+      enviar(pedido)
+    },
+    [enviar],
+  )
 
   if (veiculos === undefined) {
     return <p className="text-sm text-muted-foreground">Carregando…</p>
@@ -140,6 +136,7 @@ export function Veiculos(): React.JSX.Element {
                 key={veiculo.placa}
                 veiculo={veiculo}
                 pedir={pedir}
+                enviar={enviar}
                 lidas={lidas}
               />
             ))}
@@ -156,12 +153,14 @@ export function Veiculos(): React.JSX.Element {
                 key={veiculo.placa}
                 veiculo={veiculo}
                 pedir={pedir}
+                enviar={enviar}
                 lidas={lidas}
               />
             ))}
           </ul>
         </section>
       )}
+      <Recentes />
     </div>
   )
 }
@@ -169,12 +168,18 @@ export function Veiculos(): React.JSX.Element {
 function CartaoDoVeiculo({
   veiculo,
   pedir,
+  enviar,
   lidas,
 }: {
   veiculo: VeiculoConhecidoDoPainel
   pedir: (pedido: PedidoDeNotificacao) => void
+  enviar: Enviar
   lidas: Readonly<Record<string, PassagemDaCamera>>
 }): React.JSX.Element {
+  // Salvar o nome responde no próprio cartão; a placa passa de "espera
+  // nome" para "conhecidos" quando o estado novo chega.
+  const { estado, mandar } = useEnvio(enviar)
+  const salvando = estado === 'salvando'
   const [nome, setNome] = useState(veiculo.nome ?? '')
   const [vista, setVista] = useState(0)
   const passagem = veiculo.passagens[vista] ?? veiculo.passagens[0]
@@ -273,8 +278,8 @@ function CartaoDoVeiculo({
         className="flex flex-wrap items-center gap-2"
         onSubmit={(evento) => {
           evento.preventDefault()
-          if (nome.trim() === '') return
-          pedir({
+          if (nome.trim() === '' || salvando) return
+          mandar({
             tipo: 'veiculo.renomear',
             placa: veiculo.placa,
             nome: nome.trim(),
@@ -293,12 +298,15 @@ function CartaoDoVeiculo({
         />
         <button
           type="submit"
-          disabled={nome.trim() === '' || nome.trim() === veiculo.nome}
+          disabled={
+            nome.trim() === '' || nome.trim() === veiculo.nome || salvando
+          }
           className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1.5 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
         >
           {veiculo.nome === undefined ? 'salvar' : 'renomear'}
         </button>
       </form>
+      <SituacaoDoEnvio estado={estado} />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -315,7 +323,7 @@ function CartaoDoVeiculo({
             type="button"
             onClick={() => {
               setNome('')
-              pedir({
+              mandar({
                 tipo: 'veiculo.renomear',
                 placa: veiculo.placa,
                 nome: null,
@@ -343,8 +351,107 @@ function CartaoDoVeiculo({
         </button>
       </div>
       {naFoto !== undefined && passagem !== undefined && (
-        <VeiculosDaFoto naFoto={naFoto} fotoInteira={foto('')} pedir={pedir} />
+        <VeiculosDaFoto
+          naFoto={naFoto}
+          fotoInteira={foto('')}
+          enviar={enviar}
+        />
       )}
     </li>
+  )
+}
+
+/**
+ * Os veículos que passaram — os mesmos do push e do WhatsApp, com ou sem
+ * placa lida (2026-10-05: o celular recebia todos os carros e o PC só
+ * mostrava as placas lidas com certeza). Mostra os que ainda **não têm
+ * resposta**; respondido, sai da lista — "mostrar os já respondidos" traz o
+ * resto, para corrigir.
+ */
+function Recentes(): React.JSX.Element {
+  const [aberto, setAberto] = useState(false)
+  const [todas, setTodas] = useState(false)
+  const [respondidas, setRespondidas] = useState<ReadonlySet<string>>(new Set())
+  const { passagens, enviar } = useRecentes('veiculo', aberto)
+  const lista = passagens ?? []
+  const semResposta = lista.filter(
+    (passagem) =>
+      !passagemRespondida(passagem) && !respondidas.has(passagem.id),
+  )
+  const visiveis = todas ? lista : semResposta
+  const jaRespondidas = lista.length - semResposta.length
+  return (
+    <section className="flex flex-col gap-3 border-t border-border pt-4">
+      <button
+        type="button"
+        onClick={() => {
+          setAberto((antes) => !antes)
+        }}
+        className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-3 py-1.5 text-accent hover:border-accent"
+      >
+        {aberto
+          ? 'esconder as passagens recentes'
+          : 'todas as passagens recentes — as mesmas do push e do WhatsApp'}
+      </button>
+      {aberto && passagens === undefined && (
+        <p className="text-sm text-muted-foreground">Carregando…</p>
+      )}
+      {aberto && passagens !== undefined && (
+        <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {semResposta.length === 0
+                ? 'Nenhum veículo sem resposta.'
+                : `${String(semResposta.length)} ${semResposta.length === 1 ? 'veículo sem resposta' : 'veículos sem resposta'}, do mais novo para o mais velho — com e sem placa lida. Respondido, sai da lista.`}
+            </p>
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={todas}
+                onChange={(evento) => {
+                  setTodas(evento.target.checked)
+                }}
+                className="h-4 w-4 accent-(--color-accent)"
+              />
+              {`mostrar os já respondidos (${String(jaRespondidas)}) — para corrigir`}
+            </label>
+          </div>
+          <ul className="lg:grid-cols-2 grid gap-3">
+            {visiveis.map((passagem) =>
+              passagem.veiculo === undefined ? null : (
+                <li key={passagem.id} className="border border-border p-3">
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    {passagem.camera === undefined
+                      ? ''
+                      : `Câmera ${passagem.camera} · `}
+                    {new Date(passagem.em).toLocaleString('pt-BR', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </p>
+                  <VeiculoDaPassagem
+                    passagem={passagem}
+                    veiculo={passagem.veiculo}
+                    enviar={enviar}
+                    aviso={undefined}
+                    aoRespondida={
+                      todas
+                        ? undefined
+                        : () => {
+                            setRespondidas(
+                              (antes) => new Set([...antes, passagem.id]),
+                            )
+                          }
+                    }
+                  />
+                </li>
+              ),
+            )}
+          </ul>
+        </>
+      )}
+    </section>
   )
 }

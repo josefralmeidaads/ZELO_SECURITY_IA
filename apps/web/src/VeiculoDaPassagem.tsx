@@ -1,7 +1,9 @@
-import type { PassagemDaCamera, PedidoDeNotificacao } from '@zelo/contracts'
+import type { PassagemDaCamera } from '@zelo/contracts'
 import { useState } from 'react'
 
 import { enderecoHttp } from './api.js'
+import { SituacaoDoEnvio } from './SituacaoDoEnvio.js'
+import { useEnvio, type Enviar } from './use-notificacoes.js'
 import { VeiculosDaFoto } from './VeiculosDaFoto.js'
 
 type Veiculo = NonNullable<PassagemDaCamera['veiculo']>
@@ -23,16 +25,21 @@ const NOME: Record<Veiculo['tipo'], { nome: string; este: string }> = {
 export function VeiculoDaPassagem({
   passagem,
   veiculo,
-  pedir,
+  enviar,
   aviso,
   aoAbrirVeiculos,
+  aoRespondida,
 }: {
   passagem: PassagemDaCamera
   veiculo: Veiculo
-  pedir: (pedido: PedidoDeNotificacao) => void
+  enviar: Enviar
   aviso: { texto: string; ok: boolean } | undefined
   aoAbrirVeiculos?: () => void
+  /** Numa lista: depois do "salvo", o veículo sai dela. */
+  aoRespondida?: (() => void) | undefined
 }): React.JSX.Element {
+  const { estado, mandar } = useEnvio(enviar, aoRespondida)
+  const salvando = estado === 'salvando'
   const { nome: tipo, este } = NOME[veiculo.tipo]
   const Tipo = `${tipo.charAt(0).toUpperCase()}${tipo.slice(1)}`
   const [conhece, setConhece] = useState<'' | 'sim' | 'nao'>('')
@@ -137,7 +144,7 @@ export function VeiculoDaPassagem({
             return
           }
           setErro(undefined)
-          pedir(
+          mandar(
             conhece === 'sim'
               ? {
                   tipo: 'passagem.nomear',
@@ -203,7 +210,8 @@ export function VeiculoDaPassagem({
         <div className="flex flex-wrap gap-2">
           <button
             type="submit"
-            className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent"
+            disabled={salvando}
+            className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
           >
             salvar
           </button>
@@ -217,13 +225,14 @@ export function VeiculoDaPassagem({
             </button>
           )}
         </div>
+        <SituacaoDoEnvio estado={estado} />
       </form>
 
       {veiculo.naFoto !== undefined && passagem.temFoto && (
         <VeiculosDaFoto
           naFoto={veiculo.naFoto}
           fotoInteira={foto('')}
-          pedir={pedir}
+          enviar={enviar}
         />
       )}
 
