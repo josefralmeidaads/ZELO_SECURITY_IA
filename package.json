@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env infra/dev.mjs",
+    "atalho": "powershell -NoProfile -ExecutionPolicy Bypass -File infra/criar-atalho.ps1",
     "dev:apps": "turbo run dev",
     "build": "turbo run build",
     "lint": "turbo run lint",

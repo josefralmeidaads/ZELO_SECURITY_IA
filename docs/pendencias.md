@@ -144,13 +144,28 @@ do roteador principal.
   e os textos reescritos foram provados por teste e pela API viva, não numa
   passagem real. Subir sem Ollama, wake word e Whisper já é o perfil `baixo`
   da camada máquina (`m`).
-- **Abrir pelo atalho (`Zelo.bat`) — feito em 2026-10-05, falta a prova
-  inteira.** Provado: a tela de verificação contra uma API isolada (leu a
-  máquina, achou o Ollama, gravou o perfil escolhido) e o atalho com o Zelo
-  já no ar (só abre o painel). **Não provado:** a subida completa pelo
-  atalho — fechar o Zelo, abrir pelo atalho, escolher e ver câmera e voz
-  subirem. O atalho ainda exige o que o `pnpm dev` exige (Node, pnpm, o
-  `voice/.venv`, `casa.json`); não é instalador.
+- **Abrir pelo atalho (`Zelo.bat`) — feito e provado em 2026-10-05** (o Jose
+  abriu pelo atalho, escolheu o perfil e tudo subiu). Não é instalador: exige
+  o que o `pnpm dev` exige (Node, pnpm, o `voice/.venv`, `casa.json`).
+- **A verificação da máquina também no `pnpm dev` — feito em 2026-10-05.**
+  O `pnpm dev` abre na verificação e só sobe câmera, wake word, Whisper e
+  Ollama depois do perfil confirmado; sem escolha, entra sozinho em 20 s com
+  o perfil da última vez (se ainda couber) ou o recomendado.
+  `ZELO_INICIO=direto` sobe direto (é o que o "reiniciar o Zelo" usa).
+  `pnpm atalho` cria o atalho na Área de Trabalho.
+- **Vigilância contínua por câmera, sempre à vista** (pedido de 2026-10-05):
+  desligada por padrão; a escolha das câmeras (nenhuma, uma, várias ou
+  todas) visível na camada de avisos mesmo com ela desligada — hoje só
+  aparece depois de ligar — e a mesma escolha no painel de câmeras.
+- **Várias pessoas e vários veículos na mesma foto — feito em 2026-10-05.**
+  Um cartão por pessoa **que está na foto** (as caixas), na Chamada e na tela
+  que o push abre; as amostras de outras trilhas vão para quem tem o rosto
+  igual, e o resto fica de fora. A revista de rosto gira entre as pessoas. O
+  veículo mostra os outros veículos da mesma foto, cada um com recorte, foto
+  ampliada e nome. Falta: o **WhatsApp** e a página pública ainda perguntam
+  só pela pessoa da foto; as passagens antigas (sem caixas) mostram só a
+  pessoa da foto; e quem o YOLO não marca na foto (sentado atrás do balcão,
+  meio encoberto) não ganha cartão.
 - **Placa legível que o OCR não lê**: carro de frente na câmera da rua,
   "Carro 94%", placa visível a olho e sem leitura.
 - **Mosaico**: medir de verdade mais de 5 câmeras com YOLO (a bancada parou

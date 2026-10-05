@@ -301,6 +301,27 @@ function Escolha({
       </section>
 
       {avaliacao !== null && !estado.avaliando && (
+        <EntradaAutomatica
+          perfil={
+            // O da última vez, se esta máquina ainda o aguenta; senão, o
+            // recomendado pela avaliação.
+            avaliacao.perfis.find(
+              (limites) =>
+                limites.perfil === estado.escolhido?.perfil && limites.cabe,
+            )?.perfil ?? avaliacao.recomendado
+          }
+          daUltimaVez={
+            estado.escolhido?.perfil !== undefined &&
+            avaliacao.perfis.some(
+              (limites) =>
+                limites.perfil === estado.escolhido?.perfil && limites.cabe,
+            )
+          }
+          aoEntrar={aoEntrar}
+        />
+      )}
+
+      {avaliacao !== null && !estado.avaliando && (
         <section className="flex flex-col gap-3">
           <h2 className="rotulo-hud text-accent">com o que subir</h2>
           {/* Do mais completo ao mais leve: a escolha é "tudo" ou "só YOLO". */}
@@ -319,6 +340,84 @@ function Escolha({
         </section>
       )}
     </>
+  )
+}
+
+/** Quanto a tela espera alguém escolher antes de entrar sozinha. */
+const CONTAGEM_S = 20
+
+/**
+ * A autoavaliação: com a máquina avaliada, a tela entra sozinha em
+ * `CONTAGEM_S` com o perfil que serve — o da última vez, se ainda couber,
+ * ou o recomendado. É o que deixa o Zelo voltar sozinho depois de uma queda
+ * de luz, sem ninguém na frente do computador. Qualquer escolha, ou o
+ * "eu escolho", para a contagem.
+ */
+function EntradaAutomatica({
+  perfil,
+  daUltimaVez,
+  aoEntrar,
+}: {
+  perfil: PerfilDeMaquina
+  daUltimaVez: boolean
+  aoEntrar: (perfil: PerfilDeMaquina) => void
+}): React.JSX.Element {
+  const [restam, setRestam] = useState<number | null>(CONTAGEM_S)
+  // Num ref: o pai recria a função a cada mensagem do socket, e isso não
+  // pode reiniciar o segundo da contagem.
+  const entrar = useRef(aoEntrar)
+  useEffect(() => {
+    entrar.current = aoEntrar
+  }, [aoEntrar])
+  useEffect(() => {
+    if (restam === null) return
+    if (restam <= 0) {
+      entrar.current(perfil)
+      return
+    }
+    const passo = setTimeout(() => {
+      setRestam((antes) => (antes === null ? null : antes - 1))
+    }, 1_000)
+    return () => {
+      clearTimeout(passo)
+    }
+  }, [restam, perfil])
+
+  return (
+    <section
+      role="status"
+      aria-live="polite"
+      className="flex flex-col gap-2 border border-accent px-4 py-3"
+    >
+      <h2 className="rotulo-hud text-accent">autoavaliação</h2>
+      <p className="text-sm">
+        {daUltimaVez
+          ? 'O perfil da última vez'
+          : 'O recomendado para esta máquina'}
+        : <strong>{NOME_DO_PERFIL[perfil]}</strong> ({perfil}).{' '}
+        {restam === null
+          ? 'Escolha abaixo, ou entre com ele.'
+          : `Entrando com ele em ${String(restam)} s.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Botao
+          aoClicar={() => {
+            aoEntrar(perfil)
+          }}
+        >
+          entrar agora com este
+        </Botao>
+        {restam !== null && (
+          <Botao
+            aoClicar={() => {
+              setRestam(null)
+            }}
+          >
+            eu escolho
+          </Botao>
+        )}
+      </div>
+    </section>
   )
 }
 

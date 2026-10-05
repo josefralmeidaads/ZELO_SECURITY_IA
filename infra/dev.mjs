@@ -141,16 +141,17 @@ let perfilAtual = lerPerfil()
 aplicarPerfil(perfilAtual)
 
 /**
- * O Zelo aberto pelo atalho (`Zelo.bat`, que define `ZELO_INICIO=escolher`):
- * só a casa, a API e o painel sobem, o navegador abre na **verificação da
- * máquina**, e o resto — câmera, voz, Ollama — espera o dono escolher o
- * perfil ali. Pedido do Jose em 2026-10-05, para instalar no computador de
- * cada cliente: quem decide se sobe com Ollama, wake word e Whisper ou só com
- * o YOLO é quem está na frente da máquina, vendo o que ela aguenta.
+ * **A verificação da máquina vem primeiro** — no `pnpm dev` e no atalho
+ * (`Zelo.bat`). Só a casa, a API e o painel sobem; o navegador abre na
+ * verificação, e o resto — câmera, wake word, Whisper, Ollama — espera o
+ * perfil ser confirmado ali. Pedido do Jose em 2026-10-05: num computador que
+ * não aguenta tudo, nada pesado pode começar antes de se saber o que ele
+ * aguenta. A tela confirma sozinha, com contagem, se ninguém escolher.
  *
- * Um `pnpm dev` comum não passa por aqui: sobe tudo direto, como sempre.
+ * `ZELO_INICIO=direto` sobe tudo com o perfil gravado, como antes — é o que
+ * o "reiniciar o Zelo" do painel usa (`infra/reiniciar.mjs`).
  */
-const ESCOLHER_NO_INICIO = process.env['ZELO_INICIO'] === 'escolher'
+const ESCOLHER_NO_INICIO = process.env['ZELO_INICIO'] !== 'direto'
 /** Verdade entre o painel abrir e o dono escolher o perfil. */
 let aguardandoEscolha = false
 // A API sabe por aqui que este `pnpm dev` troca o perfil sozinho. Sem a marca

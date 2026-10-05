@@ -108,8 +108,11 @@ async function principal() {
 
   // Janela nova e que fica aberta (`cmd /k`): se algo faltar — um modelo do
   // Ollama não baixado, por exemplo —, a mensagem fica à vista.
+  // `direto`: reiniciar é voltar ao perfil que já estava escolhido, sem
+  // passar de novo pela verificação da máquina.
   spawn('cmd.exe', ['/d', '/s', '/c', '"start "Zelo" cmd /k pnpm dev"'], {
     cwd: RAIZ,
+    env: { ...process.env, ZELO_INICIO: 'direto' },
     detached: true,
     stdio: 'ignore',
     windowsVerbatimArguments: true,
