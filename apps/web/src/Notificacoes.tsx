@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket } from './api.js'
 import { Botao } from './Botao.js'
+import { EscolhaDaVigilancia } from './EscolhaDaVigilancia.js'
 import { RegrasDeAviso } from './RegrasDeAviso.js'
 
 // Quem já importava o botão daqui continua achando.
@@ -189,86 +190,31 @@ function Vigilancia({
   estado: Estado
   pedir: (pedido: PedidoDeNotificacao) => void
 }): React.JSX.Element {
-  const salvas = estado.camerasSalvas ?? []
-  const vigiadas = estado.vigiadas ?? null
-  const todas = vigiadas === null
-  const marcada = (id: string): boolean => todas || vigiadas.includes(id)
-
-  const alternar = (id: string, ligar: boolean): void => {
-    const atuais = salvas.map((camera) => camera.id).filter(marcada)
-    const novas = ligar
-      ? [...atuais, id]
-      : atuais.filter((outra) => outra !== id)
-    if (novas.length === 0) {
-      pedir({ tipo: 'vigilancia', ligada: false })
-      return
-    }
-    const cobreTodas = salvas.every((camera) => novas.includes(camera.id))
-    pedir({
-      tipo: 'vigilancia',
-      ligada: true,
-      cameras: cobreTodas ? null : novas,
-    })
-  }
-
   return (
     <section className="flex flex-col gap-2 border-t border-border pt-4">
-      <label className="flex cursor-pointer items-center gap-3">
-        <input
-          type="checkbox"
-          checked={estado.vigilancia}
-          onChange={(evento) => {
-            pedir({ tipo: 'vigilancia', ligada: evento.target.checked })
-          }}
-          className="h-4 w-4 accent-(--color-accent)"
-        />
-        <span className="rotulo-hud">vigilância contínua</span>
-      </label>
-
-      {estado.vigilancia && salvas.length > 0 && (
-        <div className="flex flex-col gap-1 pl-7">
-          <label className="flex cursor-pointer items-center gap-3 text-xs">
-            <input
-              type="checkbox"
-              checked={todas}
-              onChange={(evento) => {
-                pedir({
-                  tipo: 'vigilancia',
-                  ligada: true,
-                  cameras: evento.target.checked
-                    ? null
-                    : salvas.slice(0, 1).map((camera) => camera.id),
-                })
-              }}
-              className="h-4 w-4 accent-(--color-accent)"
-            />
-            <span>todas as câmeras (as novas entram sozinhas)</span>
-          </label>
-          {salvas.map((camera) => (
-            <label
-              key={camera.id}
-              className="flex cursor-pointer items-center gap-3 text-xs"
-            >
-              <input
-                type="checkbox"
-                checked={marcada(camera.id)}
-                onChange={(evento) => {
-                  alternar(camera.id, evento.target.checked)
-                }}
-                className="h-4 w-4 accent-(--color-accent)"
-              />
-              <span>{camera.nome}</span>
-            </label>
-          ))}
-        </div>
-      )}
-
+      <EscolhaDaVigilancia
+        vigilancia={{
+          ligada: estado.vigilancia,
+          vigiadas: estado.vigiadas ?? null,
+          cameras: estado.camerasSalvas ?? [],
+        }}
+        pedir={(ligada, cameras) => {
+          pedir({
+            tipo: 'vigilancia',
+            ligada,
+            ...(cameras === undefined
+              ? {}
+              : { cameras: cameras === null ? null : [...cameras] }),
+          })
+        }}
+      />
       <p className="text-xs text-muted-foreground">
         Mantém as câmeras escolhidas e o YOLO de cada uma rodando com o painel
-        fechado, para o aviso chegar mesmo sem ninguém olhando. Cada câmera
-        custa ~600 MB de VRAM (a primeira, ~800 MB) e disputa a placa com o
-        Ollama. Câmera fora da vigilância só avisa com o painel dela aberto — e
-        não manda push de &ldquo;fora do ar&rdquo;.
+        fechado, para o aviso chegar mesmo sem ninguém olhando. Desligada por
+        padrão. Cada câmera custa ~600 MB de VRAM (a primeira, ~800 MB) e
+        disputa a placa com o Ollama. Câmera fora da vigilância só avisa com o
+        painel dela aberto — e não manda push de &ldquo;fora do ar&rdquo;. A
+        mesma escolha está na camada de câmeras (7).
       </p>
     </section>
   )

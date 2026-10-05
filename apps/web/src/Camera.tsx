@@ -18,6 +18,7 @@ import {
   type PessoaVista,
   type TipoDeVeiculo,
 } from './camera-quadro.js'
+import { EscolhaDaVigilancia, useVigilancia } from './EscolhaDaVigilancia.js'
 import { Mosaico } from './Mosaico.js'
 import { useCameras } from './use-cameras.js'
 
@@ -408,7 +409,29 @@ export function Camera(): React.JSX.Element {
     })
   }
 
-  const lista = cameras.estado?.cameras ?? []
+  // A vigilância contínua, à vista também aqui (2026-10-05) — e é ela que diz
+  // ao mosaico quais câmeras detectam sempre, mais fresca que a lista salva.
+  const vigilancia = useVigilancia()
+  const vigiada = (id: string, salva: boolean | undefined): boolean => {
+    const atual = vigilancia.vigilancia
+    if (atual === undefined) return salva === true
+    return (
+      atual.ligada && (atual.vigiadas === null || atual.vigiadas.includes(id))
+    )
+  }
+  const lista = (cameras.estado?.cameras ?? []).map((camera) => ({
+    ...camera,
+    vigiada: vigiada(camera.id, camera.vigiada),
+  }))
+  const escolhaDaVigilancia = vigilancia.vigilancia !== undefined && (
+    <div className="border border-border px-3 py-2">
+      <EscolhaDaVigilancia
+        vigilancia={vigilancia.vigilancia}
+        pedir={vigilancia.pedir}
+        compacta
+      />
+    </div>
+  )
 
   const classeDaAba = (escolhida: boolean): string =>
     `rotulo-hud cursor-pointer border px-3 py-1.5 transition-colors duration-150 ${
@@ -460,6 +483,7 @@ export function Camera(): React.JSX.Element {
     return (
       <div className="flex flex-col gap-2">
         {abas}
+        {escolhaDaVigilancia}
         {semWebCodecs ? (
           <p className="text-xs text-state-warn">
             Este navegador não decodifica o vídeo (falta o WebCodecs).
@@ -478,6 +502,7 @@ export function Camera(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-2">
       {abas}
+      {escolhaDaVigilancia}
       <div
         ref={moldura}
         className="aspect-video relative w-full touch-none overflow-hidden border border-border bg-background select-none"
