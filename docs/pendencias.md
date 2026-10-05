@@ -137,6 +137,26 @@ do roteador principal.
 
 ---
 
+## Pedidos de 2026-10-05, ainda por fazer
+
+- **Subir sem Ollama, wake word e Whisper**, mantendo as frases do Zelo e da
+  Alexa, o WhatsApp e o push — e, com isso, **avisos personalizáveis**:
+  quantidade e intervalo dos avisos da mesma pessoa e de veículos; modelo das
+  mensagens (push, WhatsApp, Alexa, Zelo) com o padrão de hoje como opção; na
+  zona de invasão, a frase e se ela sai na hora ou com atraso; carro já
+  identificado: repetir ou não, e de quanto em quanto tempo. A tela deve
+  **avisar quando a configuração passa do que o perfil de máquina aguenta**.
+- **Placa legível que o OCR não lê**: carro de frente na câmera da rua,
+  "Carro 94%", placa visível a olho e sem leitura.
+- **Mosaico**: medir de verdade mais de 5 câmeras com YOLO (a bancada parou
+  em 5, e é esse o teto do `ultra` hoje) e o custo do vídeo sozinho na placa.
+- **Ponte só decodifica HEVC**: o vídeo secundário do DVR Intelbras (H264,
+  352x240) aparece na busca e não entra.
+- **FPS das XM**: 12 por segundo, e a câmera recusa mudar pelo ONVIF. Só pelo
+  app iCSee, ou pelo protocolo dela (porta 34567), que o Zelo não fala.
+
+---
+
 ## Nome do projeto para distribuir
 
 "Zelo" é personagem da Marvel (Disney) — marca registrada. Para distribuir,

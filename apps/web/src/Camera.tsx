@@ -1,6 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket } from './api.js'
+import {
+  AMBAR,
+  AUDIO,
+  AZUL,
+  QUADRO_CHAVE,
+  ROTULO_DO_VEICULO,
+  VERDE,
+  VERMELHO,
+  codecDoSps,
+  desenharPessoas,
+  lerCores,
+  type Cores,
+  type EstadoDaCamera,
+  type EventoDaCamera,
+  type PessoaVista,
+  type TipoDeVeiculo,
+} from './camera-quadro.js'
+import { Mosaico } from './Mosaico.js'
 import { useCameras } from './use-cameras.js'
 
 /**
@@ -62,6 +80,10 @@ export function Camera(): React.JSX.Element {
       : principal?.id
   const ativa = cameras.estado?.cameras.find((camera) => camera.id === alvoId)
   const carregouLista = cameras.estado !== undefined
+  // A aba "todas": o mosaico com cada câmera num azulejo. Com ela aberta,
+  // esta tela solta o socket da câmera sozinha — senão ela contaria como mais
+  // um espectador pedindo o YOLO, por cima do teto do perfil.
+  const [todas, setTodas] = useState(false)
 
   // Cada nova tentativa reabre o socket com a API: a queda (a API reiniciando
   // a cada arquivo salvo) se resolve sozinha em dois segundos.
@@ -141,7 +163,7 @@ export function Camera(): React.JSX.Element {
     if (canvas === null || !contexto || semWebCodecs) return
     // Espera saber qual câmera abrir: conectar antes e trocar logo depois
     // custaria uma sessão inteira com a câmera errada.
-    if (!carregouLista) return
+    if (!carregouLista || todas) return
 
     const cores = lerCores()
     const deteccoes = new Map<number, PessoaVista[]>()
@@ -369,7 +391,7 @@ export function Camera(): React.JSX.Element {
         decodificador.close()
       }
     }
-  }, [semWebCodecs, aoAudio, alvoId, carregouLista, tentativa])
+  }, [semWebCodecs, aoAudio, alvoId, carregouLista, tentativa, todas])
 
   const aoVivo = estado.fase === 'ao_vivo'
 
@@ -388,36 +410,74 @@ export function Camera(): React.JSX.Element {
 
   const lista = cameras.estado?.cameras ?? []
 
+  const classeDaAba = (escolhida: boolean): string =>
+    `rotulo-hud cursor-pointer border px-3 py-1.5 transition-colors duration-150 ${
+      escolhida
+        ? 'border-accent bg-accent text-background'
+        : 'border-accent-dim text-accent hover:border-accent'
+    }`
+  const abrirSozinha = (id: string): void => {
+    setEscolhida({ id, principal: principal?.id })
+    setTodas(false)
+  }
+  const abas = lista.length > 1 && (
+    <div className="flex flex-wrap items-center gap-1.5" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={todas}
+        onClick={() => {
+          setRascunho(undefined)
+          setTodas(true)
+        }}
+        className={classeDaAba(todas)}
+        title="Todas as câmeras ao mesmo tempo, até onde o perfil desta máquina aguenta"
+      >
+        todas
+      </button>
+      {lista.map((camera) => (
+        <button
+          key={camera.id}
+          type="button"
+          role="tab"
+          aria-selected={!todas && camera.id === alvoId}
+          onClick={() => {
+            abrirSozinha(camera.id)
+          }}
+          className={classeDaAba(!todas && camera.id === alvoId)}
+          title={
+            camera.ativa ? 'Principal: a voz move esta' : 'Assistir esta câmera'
+          }
+        >
+          {camera.nome}
+          {camera.ativa ? ' •' : ''}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (todas) {
+    return (
+      <div className="flex flex-col gap-2">
+        {abas}
+        {semWebCodecs ? (
+          <p className="text-xs text-state-warn">
+            Este navegador não decodifica o vídeo (falta o WebCodecs).
+          </p>
+        ) : (
+          <Mosaico
+            cameras={lista}
+            limites={cameras.estado?.limites}
+            aoAbrir={abrirSozinha}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-2">
-      {lista.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist">
-          {lista.map((camera) => (
-            <button
-              key={camera.id}
-              type="button"
-              role="tab"
-              aria-selected={camera.id === alvoId}
-              onClick={() => {
-                setEscolhida({ id: camera.id, principal: principal?.id })
-              }}
-              className={`rotulo-hud cursor-pointer border px-3 py-1.5 transition-colors duration-150 ${
-                camera.id === alvoId
-                  ? 'border-accent bg-accent text-background'
-                  : 'border-accent-dim text-accent hover:border-accent'
-              }`}
-              title={
-                camera.ativa
-                  ? 'Principal: a voz move esta'
-                  : 'Assistir esta câmera'
-              }
-            >
-              {camera.nome}
-              {camera.ativa ? ' •' : ''}
-            </button>
-          ))}
-        </div>
-      )}
+      {abas}
       <div
         ref={moldura}
         className="aspect-video relative w-full touch-none overflow-hidden border border-border bg-background select-none"
@@ -1273,25 +1333,6 @@ function Controle({
 
 // --- Protocolo e desenho --------------------------------------------------
 
-const QUADRO_CHAVE = 0x01
-const AUDIO = 0x02
-
-/** O azul do overlay — o mesmo da foto que vai pelo WhatsApp. */
-const AZUL = '#2563eb'
-
-/**
- * O verde do nome: a caixa azul diz que é **uma pessoa** (YOLO); o rótulo
- * verde diz **quem** (o reconhecimento). Cores diferentes porque são certezas
- * de origens diferentes.
- */
-const VERDE = '#16a34a'
-
-/** A zona da porta: âmbar, para não se confundir com a caixa de pessoa. */
-const AMBAR = '#f59e0b'
-
-/** A zona de invasão: vermelha — é a da sirene. */
-const VERMELHO = '#dc2626'
-
 type TipoDeZona = 'porta' | 'invasao'
 type Ferramenta = 'retas' | 'retangulo'
 
@@ -1319,84 +1360,6 @@ function retangulo(
     [x2, y2],
     [x1, y2],
   ]
-}
-
-interface EstadoDaCamera {
-  tipo?: 'estado'
-  fase: string
-  mensagem?: string
-  decodificador?: string | null
-  codificador?: string | null
-  modelo?: string | null
-  resolucao?: string | null
-  fps?: number
-  inferenciaMs?: number
-  /** Detecções por segundo de verdade, nos últimos 3 s — o perfil à vista. */
-  deteccoesPorSegundo?: number
-  /** Onde o YOLO roda: `placa` ou `processador`. */
-  yoloNa?: string | null
-  seguindo?: boolean
-  /** O chão da porta, em pontos de 0 a 1 — ou nada. */
-  zonaDaPorta?: number[][] | null
-  /** A zona de invasão — a sirene. */
-  zonaDeInvasao?: number[][] | null
-  /** A câmera está onde a zona foi desenhada? `null`: ainda sem referência. */
-  zonaNoLugar?: boolean | null
-  /** Quanto a cena andou desde o desenho, de 0 a 1 — a zona acompanha. */
-  zonaDeslocamento?: number[]
-  vigiaPessoas?: boolean
-  vigiaVeiculos?: boolean
-  /** O OCR da placa: `null` antes do primeiro veículo. */
-  leitorDePlacas?: 'pronto' | 'erro' | null
-}
-
-type TipoDeVeiculo = 'carro' | 'moto' | 'veiculo'
-
-const ROTULO_DO_VEICULO: Record<TipoDeVeiculo, string> = {
-  carro: 'Carro',
-  moto: 'Moto',
-  veiculo: 'Veículo',
-}
-
-type EventoDaCamera =
-  | (EstadoDaCamera & { tipo: 'estado' })
-  | { tipo: 'pessoa'; confianca: number }
-  | { tipo: 'pessoa_saiu'; duracaoS: number }
-  | { tipo: 'seguindo'; ligado: boolean; motivo?: string }
-
-/**
- * Coordenadas de 0 a 1; `c` é a confiança do YOLO. `n` e `s` só existem
- * quando a API reconheceu a pessoa desta trilha: o nome e a semelhança.
- */
-interface PessoaVista {
-  x: number
-  y: number
-  w: number
-  h: number
-  c: number
-  id: number | null
-  n?: string
-  s?: number
-  /** Veículo: o tipo. Ausente, é pessoa. */
-  k?: TipoDeVeiculo
-  /** Veículo: a placa lida com certeza — com ela, o veículo está identificado. */
-  p?: string
-  /** Veículo: marca e modelo da consulta, ano, cor. */
-  m?: string
-  a?: string
-  o?: string
-  /** Veículo: situação, só quando uma fonte disse. */
-  r?: 'regular' | 'irregular'
-}
-
-interface Cores {
-  fonte: string
-}
-
-/** O canvas não lê `var(--...)`: a fonte do tema é resolvida uma vez. */
-function lerCores(): Cores {
-  const raiz = getComputedStyle(document.documentElement)
-  return { fonte: raiz.getPropertyValue('--font-sans').trim() || 'sans-serif' }
 }
 
 /**
@@ -1560,190 +1523,4 @@ function desenharZona(
     y * altura - 3 * escala,
   )
   contexto.restore()
-}
-
-function desenharPessoas(
-  contexto: CanvasRenderingContext2D,
-  pessoas: readonly PessoaVista[],
-  largura: number,
-  altura: number,
-  cores: Cores,
-): void {
-  // Tudo proporcional à imagem: a 1080p um traço de 2px some quando o canvas
-  // é reduzido para caber na camada.
-  const escala = altura / 540
-  contexto.lineWidth = 2.5 * escala
-  const tamanho = Math.round(17 * escala)
-  contexto.font = `600 ${String(tamanho)}px ${cores.fonte}`
-  contexto.textBaseline = 'top'
-
-  for (const pessoa of pessoas) {
-    if (pessoa.k !== undefined) {
-      desenharVeiculo(contexto, pessoa, pessoa.k, largura, altura, escala)
-      contexto.font = `600 ${String(tamanho)}px ${cores.fonte}`
-      contexto.lineWidth = 2.5 * escala
-      continue
-    }
-    const x = pessoa.x * largura
-    const y = pessoa.y * altura
-    const w = pessoa.w * largura
-    const h = pessoa.h * altura
-
-    contexto.strokeStyle = AZUL
-    contexto.strokeRect(x, y, w, h)
-
-    const rotulo = `Pessoa ${String(Math.round(pessoa.c * 100))}%`
-    const margem = 5 * escala
-    const alturaDoRotulo = tamanho + margem * 2
-    const larguraDoRotulo = contexto.measureText(rotulo).width + margem * 2
-    // Acima da caixa; dentro dela quando a pessoa encosta no topo do quadro.
-    const topo = y - alturaDoRotulo >= 0 ? y - alturaDoRotulo : y
-    // Preso dentro da imagem: quem está na borda direita teria o rótulo cortado.
-    const esquerda = Math.max(
-      0,
-      Math.min(x - contexto.lineWidth / 2, largura - larguraDoRotulo),
-    )
-
-    contexto.fillStyle = AZUL
-    contexto.fillRect(esquerda, topo, larguraDoRotulo, alturaDoRotulo)
-    contexto.fillStyle = '#ffffff'
-    contexto.fillText(rotulo, esquerda + margem, topo + margem)
-
-    if (pessoa.n !== undefined) {
-      // Embaixo da caixa, nos pés: em cima já está o "Pessoa NN%".
-      const nome = `${pessoa.n} ${String(Math.round((pessoa.s ?? 0) * 100))}%`
-      const larguraDoNome = contexto.measureText(nome).width + margem * 2
-      const baixo = Math.min(y + h, altura - alturaDoRotulo)
-      const esquerdaDoNome = Math.max(
-        0,
-        Math.min(x - contexto.lineWidth / 2, largura - larguraDoNome),
-      )
-      contexto.fillStyle = VERDE
-      contexto.fillRect(esquerdaDoNome, baixo, larguraDoNome, alturaDoRotulo)
-      contexto.fillStyle = '#ffffff'
-      contexto.fillText(nome, esquerdaDoNome + margem, baixo + margem)
-    }
-  }
-}
-
-/**
- * O veículo, pedido do Jose em 2026-10-02: caixa **branca** enquanto a placa
- * não foi lida com certeza, **verde** quando foi — e, identificado, um cartão
- * com tipo e placa, o nome que o dono deu, modelo e ano, cor e a situação.
- *
- * A situação é verde ("regular") ou vermelha ("irregular") só quando uma
- * fonte disse; a consulta gratuita não diz, e aí ela aparece em âmbar como
- * "situação não consultada" — nunca verde por omissão.
- */
-function desenharVeiculo(
-  contexto: CanvasRenderingContext2D,
-  veiculo: PessoaVista,
-  tipo: TipoDeVeiculo,
-  largura: number,
-  altura: number,
-  escala: number,
-): void {
-  const x = veiculo.x * largura
-  const y = veiculo.y * altura
-  const w = veiculo.w * largura
-  const h = veiculo.h * altura
-  const identificado = veiculo.p !== undefined
-  const cor = identificado ? VERDE : '#ffffff'
-  const corDoTexto = identificado ? '#ffffff' : '#111827'
-
-  contexto.lineWidth = (identificado ? 3.5 : 2.5) * escala
-  contexto.strokeStyle = cor
-  contexto.strokeRect(x, y, w, h)
-
-  // Em cima: "Carro 98%", ou "Carro · HEO2C84" quando identificado.
-  const tamanho = Math.round(17 * escala)
-  contexto.font = `700 ${String(tamanho)}px ${lerCores().fonte}`
-  const margem = 5 * escala
-  const topoDoTitulo = identificado
-    ? `${ROTULO_DO_VEICULO[tipo]} · ${veiculo.p ?? ''}`
-    : `${ROTULO_DO_VEICULO[tipo]} ${String(Math.round(veiculo.c * 100))}%`
-  const alturaDoRotulo = tamanho + margem * 2
-  const larguraDoRotulo = contexto.measureText(topoDoTitulo).width + margem * 2
-  const topo = y - alturaDoRotulo >= 0 ? y - alturaDoRotulo : y
-  const esquerda = Math.max(
-    0,
-    Math.min(x - contexto.lineWidth / 2, largura - larguraDoRotulo),
-  )
-  contexto.fillStyle = cor
-  contexto.fillRect(esquerda, topo, larguraDoRotulo, alturaDoRotulo)
-  contexto.fillStyle = corDoTexto
-  contexto.fillText(topoDoTitulo, esquerda + margem, topo + margem)
-  if (!identificado) return
-
-  // O cartão, dentro da caixa, no canto de baixo: nome, modelo e ano, cor,
-  // situação. Fundo escuro para ler sobre qualquer lataria.
-  const linhas: { texto: string; cor: string; negrito?: boolean }[] = []
-  if (veiculo.n !== undefined) {
-    linhas.push({ texto: veiculo.n, cor: '#ffffff', negrito: true })
-  }
-  const modelo = [veiculo.m, veiculo.a].filter(Boolean).join(' · ')
-  if (modelo !== '') linhas.push({ texto: modelo, cor: '#e5e7eb' })
-  if (veiculo.o !== undefined) {
-    linhas.push({ texto: `cor ${veiculo.o}`, cor: '#e5e7eb' })
-  }
-  linhas.push(
-    veiculo.r === 'regular'
-      ? { texto: '● Regular', cor: '#4ade80', negrito: true }
-      : veiculo.r === 'irregular'
-        ? { texto: '● Irregular', cor: '#f87171', negrito: true }
-        : { texto: '● situação não consultada', cor: AMBAR },
-  )
-
-  const tamanhoDoCartao = Math.round(15 * escala)
-  const entrelinha = tamanhoDoCartao * 1.35
-  const fonte = lerCores().fonte
-  let maior = 0
-  for (const linha of linhas) {
-    contexto.font = `${linha.negrito === true ? '700' : '500'} ${String(tamanhoDoCartao)}px ${fonte}`
-    maior = Math.max(maior, contexto.measureText(linha.texto).width)
-  }
-  const larguraDoCartao = maior + margem * 4
-  const alturaDoCartao = linhas.length * entrelinha + margem * 2
-  const cartaoX = Math.max(
-    0,
-    Math.min(x + contexto.lineWidth, largura - larguraDoCartao),
-  )
-  const cartaoY = Math.min(
-    altura - alturaDoCartao,
-    Math.max(0, y + h - alturaDoCartao - contexto.lineWidth),
-  )
-  contexto.fillStyle = 'rgba(3, 7, 18, 0.78)'
-  contexto.fillRect(cartaoX, cartaoY, larguraDoCartao, alturaDoCartao)
-  contexto.fillStyle = cor
-  contexto.fillRect(cartaoX, cartaoY, 4 * escala, alturaDoCartao)
-  linhas.forEach((linha, indice) => {
-    contexto.font = `${linha.negrito === true ? '700' : '500'} ${String(tamanhoDoCartao)}px ${fonte}`
-    contexto.fillStyle = linha.cor
-    contexto.fillText(
-      linha.texto,
-      cartaoX + margem * 2.5,
-      cartaoY + margem + indice * entrelinha,
-    )
-  })
-}
-
-/**
- * O `codec` que o `VideoDecoder` pede, lido do SPS do próprio quadro-chave.
- *
- * Lido em vez de fixo: o perfil e o nível dependem do codificador que a ponte
- * conseguiu abrir (NVENC, QSV, AMF ou, em último caso, x264).
- */
-function codecDoSps(h264: Uint8Array): string | undefined {
-  for (let i = 0; i + 7 < h264.length; i++) {
-    const inicio =
-      h264[i] === 0 && h264[i + 1] === 0 && h264[i + 2] === 1
-        ? i + 3
-        : undefined
-    if (inicio === undefined) continue
-    if (((h264[inicio] ?? 0) & 0x1f) !== 7) continue
-    const hex = (valor: number | undefined): string =>
-      (valor ?? 0).toString(16).padStart(2, '0')
-    return `avc1.${hex(h264[inicio + 1])}${hex(h264[inicio + 2])}${hex(h264[inicio + 3])}`
-  }
-  return undefined
 }

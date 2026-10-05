@@ -8,6 +8,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { enderecoDoSocket } from './api.js'
 
 export type EstadoDasCameras = Extract<EventoDeCameras, { tipo: 'estado' }>
+export type ResultadoDasCameras = Omit<
+  Extract<EventoDeCameras, { tipo: 'resultado' }>,
+  'tipo'
+>
 
 /**
  * O socket `/cameras`: a lista salva, a busca na rede e os pedidos do
@@ -15,15 +19,13 @@ export type EstadoDasCameras = Extract<EventoDeCameras, { tipo: 'estado' }>
  */
 export function useCameras(): {
   estado: EstadoDasCameras | undefined
-  resultado: { ok: boolean; mensagem: string } | undefined
+  resultado: ResultadoDasCameras | undefined
   pedir: (pedido: PedidoDeCameras) => void
   limparResultado: () => void
 } {
   const socket = useRef<WebSocket | undefined>(undefined)
   const [estado, setEstado] = useState<EstadoDasCameras | undefined>()
-  const [resultado, setResultado] = useState<
-    { ok: boolean; mensagem: string } | undefined
-  >()
+  const [resultado, setResultado] = useState<ResultadoDasCameras | undefined>()
 
   useEffect(() => {
     const aberto = new WebSocket(enderecoDoSocket('/cameras'))
