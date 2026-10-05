@@ -112,6 +112,9 @@ class Fonte:
     nome: str = NOME
     dispositivo: str = DEVICE_ID
     rtsp: str = ""
+    # RTSP por "udp" ou "tcp", o que o dono escolheu para esta câmera; vazio =
+    # o do `.env`. Entra na comparação: trocar o transporte reabre a câmera.
+    transporte: str = ""
     # A zona da porta desta câmera ("x,y;x,y;…"). Vazia = **nenhuma** (apagada
     # no painel); `None` = a do `.env` — só a fonte do `.env`, sem painel.
     # Antes, vazia caía na do `.env`, e apagar a zona não apagava (2026-10-02).
@@ -140,7 +143,13 @@ class Fonte:
             "veiculos": pedido.get("vigiarVeiculos") is not False,
         }
         if pedido.get("camera") == "rtsp" and isinstance(pedido.get("url"), str):
-            return Fonte(nome=nome, rtsp=pedido["url"], **extras)
+            transporte = pedido.get("transporte")
+            return Fonte(
+                nome=nome,
+                rtsp=pedido["url"],
+                transporte=transporte if transporte in ("udp", "tcp") else "",
+                **extras,
+            )
         return Fonte(
             nome=nome, dispositivo=str(pedido.get("dispositivo") or DEVICE_ID), **extras
         )
@@ -226,6 +235,7 @@ class Gerente:
                     zona_de_invasao=fonte.zona_de_invasao,
                     pessoas=fonte.pessoas,
                     veiculos=fonte.veiculos,
+                    rtsp_transporte=fonte.transporte,
                 )
                 vaga.transmissao.iniciar()
             else:

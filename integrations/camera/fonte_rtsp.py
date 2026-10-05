@@ -8,7 +8,12 @@ para a `Transmissao` não saber de qual dos dois o vídeo vem.
 Duas regras medidas na Yoosee:
 
 - **Só UDP.** Pedido por TCP (o padrão de quase todo cliente), ela responde
-  "Nonmatching transport". Mudável por `CAMERA_RTSP_TRANSPORTE`.
+  "Nonmatching transport". Por isso o UDP é o padrão (`CAMERA_RTSP_TRANSPORTE`)
+  de quem não escolheu.
+- **O transporte é de cada câmera**, o do "Config. Câmera". O DVR Intelbras
+  por UDP, atrás de outro roteador, perdia pacote e o vídeo pixelava: em 15 s,
+  54 erros de decode e 394 quadros; por TCP, 0 erros e 451 (2026-10-05). Antes
+  a escolha do painel só valia no teste, e a ponte abria tudo em UDP.
 - **Os parâmetros do HEVC podem vir só no SDP.** O decode da ponte não começa
   antes de um VPS (regra do SAFE_HOUSE); se a câmera não o manda no fluxo, o
   `extradata` vai na frente do primeiro pacote.
@@ -35,8 +40,9 @@ PRAZO_DE_LEITURA_S = 3.0
 class CanalRtsp:
     """Um fluxo RTSP aberto pelo FFmpeg do PyAV, lido pacote a pacote."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, transporte: str = "") -> None:
         self._url = url
+        self._transporte = transporte if transporte in ("udp", "tcp") else TRANSPORTE
         self._conteiner: av.container.InputContainer | None = None
         self._pacotes = None
         self._cabecalho = b""
@@ -46,7 +52,7 @@ class CanalRtsp:
         conteiner = av.open(
             self._url,
             options={
-                "rtsp_transport": TRANSPORTE,
+                "rtsp_transport": self._transporte,
                 # UDP pelo Wi-Fi perde pacote em rajada; buffer maior segura o
                 # IDR inteiro, que passa de 100KB a 1080p.
                 "buffer_size": str(4 * 1024 * 1024),

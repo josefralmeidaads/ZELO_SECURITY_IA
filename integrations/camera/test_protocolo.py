@@ -488,3 +488,30 @@ def test_quem_some_no_meio_da_cena_ganha_mais_tempo() -> None:
     assert vigia.observar(True, 8.0) is None  # voltou: a mesma passagem
     assert vigia.observar(False, 12.9) is None
     assert isinstance(vigia.observar(False, 13.0), Saida)
+
+
+def test_a_senha_da_camera_nao_vai_para_a_tela() -> None:
+    from integrations.camera.transmissao import sem_senha
+
+    erro = (
+        "a leitura da câmera parou: [Errno 1414092869] Immediate exit requested: "
+        "'rtsp://admin:Segredo%401@10.0.0.30:554/cam/realmonitor?channel=4&subtype=0'"
+    )
+    limpo = sem_senha(erro)
+    assert "Segredo" not in limpo
+    assert "rtsp://admin:•••@10.0.0.30:554/cam/realmonitor?channel=4&subtype=0" in limpo
+    # As XM levam a senha no caminho.
+    xm = sem_senha("192.168.1.104:554/user=abcd_password=Segredo1_channel=0_stream=0&onvif=0.sdp")
+    assert xm == "192.168.1.104:554/user=abcd_password=•••_channel=0_stream=0&onvif=0.sdp"
+    assert sem_senha("ao vivo") == "ao vivo"
+
+
+def test_a_vazao_acompanha_o_tamanho_da_imagem_sem_baixar_a_de_sempre() -> None:
+    from integrations.camera.transmissao import taxa_de_bits
+
+    # 1080p (as Yoosee) e menores: os 5 Mbps de sempre.
+    assert taxa_de_bits(1920, 1080) == 5_000_000
+    assert taxa_de_bits(1280, 720) == 5_000_000
+    # A XM de duas lentes, 2304x2592: quase 3x os pixels, quase 3x a vazão.
+    assert taxa_de_bits(2304, 2592) == 14_400_000
+    assert taxa_de_bits(7680, 4320) == 16_000_000

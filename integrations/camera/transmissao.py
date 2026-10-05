@@ -30,6 +30,7 @@ from __future__ import annotations
 import base64
 import os
 import queue
+import re
 import threading
 import time
 import traceback
@@ -171,7 +172,15 @@ def _intervalo_de_deteccao() -> float:
     if DETECCOES_TOTAIS <= 0:
         return 0.0
     with _TRAVA_DO_TETO:
-        return max(1, len(_DETECTANDO)) / DETECCOES_TOTAIS
+        # Só as que detectam de fato: a câmera aberta só com o vídeo (o
+        # mosaico) não tira detecção das outras.
+        ativas = sum(
+            1
+            for camera in _DETECTANDO
+            if getattr(camera, "_vigiar_pessoas", True)
+            or getattr(camera, "_vigiar_veiculos", True)
+        )
+        return max(1, ativas) / DETECCOES_TOTAIS
 
 
 class _YoloEmprestado:
@@ -283,7 +292,20 @@ GOP = 30
 
 FILA_DE_DECODE = 15
 
+# A vazão do H.264 que vai ao painel, para 1080p — o tamanho das Yoosee.
 TAXA_DE_BITS = 5_000_000
+# Imagem maior leva mais, na mesma proporção: a XM de duas lentes manda
+# 2304x2592 (quase 3x os pixels do 1080p), e com os 5 Mbps de sempre o vídeo
+# principal dela chegava em blocos (2026-10-05). Imagem menor não leva menos:
+# nada do que já funcionava muda.
+TAXA_DE_BITS_MAXIMA = 16_000_000
+PIXELS_DE_REFERENCIA = 1920 * 1080
+
+
+def taxa_de_bits(largura: int, altura: int) -> int:
+    """A vazão do encode para este tamanho de imagem."""
+    proporcional = TAXA_DE_BITS * largura * altura // PIXELS_DE_REFERENCIA
+    return max(TAXA_DE_BITS, min(TAXA_DE_BITS_MAXIMA, proporcional))
 
 # O mesmo espaço que o SAFE_HOUSE deixa entre mensagens de PTZ (80ms): a câmera
 # não gosta de rajada. O painel pede a cada 200ms enquanto a tecla está presa.
@@ -426,13 +448,24 @@ def _criar_codificador(largura: int, altura: int) -> tuple[av.CodecContext, str,
             contexto.framerate = Fraction(15, 1)
             contexto.gop_size = GOP
             contexto.max_b_frames = 0
-            contexto.bit_rate = TAXA_DE_BITS
+            contexto.bit_rate = taxa_de_bits(largura, altura)
             contexto.options = dict(opcoes)
             contexto.open()
         except Exception:  # noqa: BLE001 — próximo candidato
             continue
         return contexto, nome, formato
     raise RuntimeError("nenhum codificador H.264 disponível")
+
+
+def sem_senha(texto: str) -> str:
+    """O texto sem a senha da câmera, para a tela e para o log.
+
+    O erro do FFmpeg traz o endereço inteiro (`rtsp://admin:senha@ip…`), e as
+    XM levam a delas no caminho (`…password=xxxx…`). Visto em 2026-10-05: "a
+    leitura da câmera parou" mostrava a senha do DVR no painel.
+    """
+    texto = re.sub(r"(rtsp://[^:@/\s]+):[^@/\s]*@", r"\1:•••@", texto)
+    return re.sub(r"(password=)[^&_\s']+", r"\1•••", texto, flags=re.IGNORECASE)
 
 
 def _seguro(chave: str) -> str:
@@ -460,8 +493,11 @@ class Transmissao:
         zona_de_invasao: str = "",
         pessoas: bool = True,
         veiculos: bool = True,
+        rtsp_transporte: str = "",
     ) -> None:
         self._obter_credencial = obter_credencial
+        # "udp" ou "tcp", o desta câmera; vazio = o do `.env` (`fonte_rtsp`).
+        self._rtsp_transporte = rtsp_transporte
         # O que esta câmera vigia — escolha do dono, por câmera (2026-10-02).
         self._vigiar_pessoas = pessoas
         self._vigiar_veiculos = veiculos
@@ -628,6 +664,7 @@ class Transmissao:
         thread.start()
 
     def _falhar(self, mensagem: str) -> None:
+        mensagem = sem_senha(mensagem)
         print(f"[camera] {mensagem}")
         self.fase = "erro"
         self.mensagem = mensagem
@@ -672,9 +709,11 @@ class Transmissao:
         try:
             canal: CanalDeVideo | CanalRtsp
             if self._rtsp_url:
-                endereco = self._rtsp_url.split("@")[-1]
+                # As XM levam a senha no caminho (`…password=xxxx…`): na tela
+                # e no log ela não aparece.
+                endereco = sem_senha(self._rtsp_url.split("@")[-1])
                 self._etapa(f"abrindo o vídeo por RTSP em {endereco}…")
-                canal = CanalRtsp(self._rtsp_url)
+                canal = CanalRtsp(self._rtsp_url, self._rtsp_transporte)
             else:
                 self._etapa("entrando na conta Yoosee…")
                 credencial = self._obter_credencial()
@@ -1349,6 +1388,16 @@ class Transmissao:
     # --- YOLO ---------------------------------------------------------------
 
     def _detectar(self) -> None:
+        # Só o vídeo (o azulejo do mosaico além do teto do perfil, ou a câmera
+        # com o reconhecimento desligado): o YOLO nem é carregado — ~600 MB de
+        # placa e o processador dele ficam livres. Carrega quando alguém ligar.
+        while self._rodando and not (self._vigiar_pessoas or self._vigiar_veiculos):
+            try:
+                self._fila_de_deteccao.get(timeout=0.5)
+            except queue.Empty:
+                pass
+        if not self._rodando:
+            return
         try:
             emprestado, da_reserva = _pegar_yolo()
         except Exception as erro:  # noqa: BLE001 — sem detecção o vídeo segue
@@ -1393,6 +1442,15 @@ class Transmissao:
                 try:
                     quadro = self._fila_de_deteccao.get(timeout=0.5)
                 except queue.Empty:
+                    continue
+                # Detecção desligada com o YOLO já carregado: nada a inferir.
+                # Um quadro por segundo ainda passa, para a vigia fechar a
+                # passagem de quem estava em cena; os outros nem são copiados.
+                if (
+                    not (self._vigiar_pessoas or self._vigiar_veiculos)
+                    and time.monotonic() - ultima_deteccao < 1.0
+                ):
+                    quadro = None
                     continue
                 # O teto do perfil: abaixo do intervalo, o quadro passa sem
                 # detecção — o vídeo segue a 15 fps, só o YOLO espera.

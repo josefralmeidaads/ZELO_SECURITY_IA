@@ -127,6 +127,10 @@ conhece?".
   API mantém um socket por câmera (`CamerasAoVivo`). A **principal** é a que a
   voz move — "abra a câmera do quintal" a troca.
 - **RTSP** (`fonte_rtsp.py`) para câmera IP qualquer: a Yoosee aceita só UDP.
+  **O transporte é de cada câmera** (2026-10-05): o do "Config. Câmera" vai na
+  mensagem `fonte`; sem escolha, vale o `CAMERA_RTSP_TRANSPORTE` (UDP). O DVR
+  Intelbras (`/cam/realmonitor?channel=N&subtype=0`) pixelava por UDP e fica
+  limpo por TCP — antes a escolha do painel só valia no botão "testar".
   O PTZ pelo ONVIF da Yoosee é de fachada (aceita e não move, medido por foto).
 - **Zona presa ao chão** (`ancora.py`): miniatura de referência guardada ao
   desenhar a zona; correlação de fase com a FFT do numpy (o `phaseCorrelate`
@@ -134,6 +138,49 @@ conhece?".
   girada: a zona some e a campainha cala; de volta, a zona reaparece e
   acompanha o pequeno desvio do motor. Referências em
   `apps/api/dados/camera/zonas/` (fora do Git).
+
+### Busca que abre o vídeo, câmeras de outras marcas e mosaico (2026-10-05)
+
+- **A busca do "Config. Câmera" sonda cada aparelho até abrir o vídeo**
+  (`apps/api/.../sonda-de-camera.ts`): descobre a família pelo que a câmera
+  deixa à vista sem senha (porta 37777 e `realm="Login to …"` = Intelbras/Dahua;
+  porta 34567 e `Server: H264DVR` = XM do app iCSee; 8000 = Hikvision; MAC da
+  Gwell = Yoosee), **pergunta o endereço à própria câmera** pelo ONVIF
+  (`GetProfiles` + `GetStreamUri`) e confere cada um com o `ffprobe`.
+- **As XM não usam `admin` nem `/cam/realmonitor`**: respondem 401 a qualquer
+  caminho que não seja o delas, e o delas leva usuário e senha **dentro do
+  caminho** (`/user=…_password=…_channel=0_stream=0…`), informado pelo ONVIF
+  sem senha. O "recusou: usuário ou senha errados" do teste era isto — o botão
+  "testar" agora sonda a câmera e oferece o endereço certo.
+- **Um aparelho com dois IPs é uma câmera** (mesmo MAC): as XM respondem no
+  IP do roteador e num fixo. O principal é o que ela declara no ONVIF.
+- **A rede de cima do roteador entra na busca** (um `tracert` de 3 saltos acha
+  o roteador de cima; o DVR Intelbras está em `10.0.0.30`), junto com as redes
+  e os IPs das câmeras já salvas. Lá não há MAC: se o IP mudar, é à mão.
+- **Senha recusada, para.** No máximo duas tentativas por aparelho (ONVIF e
+  RTSP): um DVR bloqueia a conta. A senha digitada na busca não é guardada; a
+  já salva de um aparelho só é tentada nele. A Yoosee fica fora da sonda.
+- **O DVR é um IP com vários canais**: cada canal vira uma câmera salva. O
+  secundário dele é H264 e não serve (a ponte só decodifica HEVC).
+- **O nome vem da imagem** (`GetOSDs`): "Garagem", "Canal1". E o vídeo
+  **indicado** é o principal no `alto`/`ultra` e o secundário no
+  `baixo`/`medio` (`limites-de-cameras.ts`).
+- **A vazão do encode acompanha o tamanho** (`taxa_de_bits`): 5 Mbps até
+  1080p, como sempre; 14,4 Mbps nos 2304x2592 da XM de duas lentes.
+- **O FPS é o da câmera.** As XM mandam 12 fps e recusam mudar pelo ONVIF
+  (`ConfigModify`); só o app iCSee muda.
+- **Mosaico** (aba "todas" da câmera, `Mosaico.tsx`): cada azulejo é um
+  espectador comum de `/camera?id=…`. Com `&deteccao=0` ele pede **só o
+  vídeo**; a câmera só para de detectar quando **todos** os que a assistem
+  pediram isso (`PonteDaCamera.#soVideo`) — a vigilância, a voz e a tela da
+  câmera sozinha contam como quem quer o YOLO. É de agora, não do cadastro.
+- **Só vídeo = YOLO nem carregado** (`_detectar` espera): ~600 MB de placa a
+  menos por câmera. Ligado depois, carrega com o vídeo correndo — medido no
+  canal 2 do DVR: 20 fps o tempo todo, 20 detecções/s em ~8 s.
+- **O teto do mosaico é o do perfil** (`limitesDeCameras`): com o YOLO na
+  placa, vídeo sem teto e detecção nas câmeras medidas; no processador, vídeo
+  até onde foi medido e detecção só nas que ficam com 3/s ou mais.
+- A mensagem de erro e o log nunca levam a senha (`sem_senha`).
 
 ### Zonas, invasão e depuração por vídeo (2026-10-02)
 
