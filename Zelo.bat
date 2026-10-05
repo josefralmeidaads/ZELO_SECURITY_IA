@@ -1,0 +1,55 @@
+@echo off
+rem Abre o Zelo: sobe o painel, abre o navegador na verificacao da maquina e
+rem espera a escolha do perfil. Esta janela e o Zelo - fecha-la encerra tudo.
+rem
+rem   Zelo.bat           abre o Zelo
+rem   Zelo.bat atalho    cria o atalho "Zelo" na Area de Trabalho
+rem
+rem Sem acentos de proposito: o cmd le este arquivo na pagina de codigo do
+rem sistema, e um acento aqui vira lixo na tela de quem abre.
+setlocal
+title Zelo
+cd /d "%~dp0"
+
+if /i "%~1"=="atalho" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0infra\criar-atalho.ps1"
+  exit /b %errorlevel%
+)
+
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [Zelo] O Node.js nao foi encontrado nesta maquina.
+  echo        Instale o Node 22 ou mais novo em https://nodejs.org e abra de novo.
+  pause
+  exit /b 1
+)
+
+where pnpm >nul 2>nul
+if errorlevel 1 (
+  echo [Zelo] O pnpm nao foi encontrado. Rode uma vez, num terminal:
+  echo            corepack enable
+  echo        e abra o Zelo de novo.
+  pause
+  exit /b 1
+)
+
+if not exist "node_modules" (
+  echo [Zelo] Primeira vez nesta pasta: instalando as dependencias...
+  call pnpm install
+  if errorlevel 1 (
+    echo [Zelo] A instalacao das dependencias falhou. O motivo esta acima.
+    pause
+    exit /b 1
+  )
+)
+
+rem E isto que faz o Zelo esperar a escolha do perfil na primeira tela.
+set "ZELO_INICIO=escolher"
+call pnpm dev
+rem Sem erro (voce fechou, ou o Zelo ja estava no ar e so o painel abriu): a
+rem janela fecha sozinha. Com erro, ela fica para o motivo ser lido.
+if not errorlevel 1 exit /b 0
+
+echo.
+echo [Zelo] O Zelo parou com erro. O motivo esta nas linhas acima.
+pause

@@ -8,6 +8,10 @@ import {
 
 import type { PerfilDaMaquina } from '../../../application/use-cases/perfil-da-maquina.js'
 import type {
+  SituacaoDaConversa,
+  VerificadorDeConversa,
+} from '../../../domain/ports/verificador-de-conversa.js'
+import type {
   MaquinaEmulada,
   PerfilDeMaquina,
 } from '../../../domain/value-objects/perfil-de-maquina.js'
@@ -26,6 +30,17 @@ export interface DependenciasDaMaquina {
   readonly trocaAutomatica: boolean
   /** Derruba o `pnpm dev` inteiro e abre outro (`infra/reiniciar.mjs`). */
   readonly reiniciar: () => void
+  /**
+   * O Zelo subiu pelo atalho e espera a escolha do perfil: só a API e o
+   * painel estão no ar (`ZELO_AGUARDANDO_PERFIL`).
+   */
+  readonly aguardando?: boolean
+  /** O Ollama local, para a tela dizer se dá para subir com conversa. */
+  readonly conversa?: {
+    readonly verificador: VerificadorDeConversa
+    /** O modelo do perfil `ultra` — o `OLLAMA_MODELO` do `.env`. */
+    readonly modeloDoUltra: string
+  }
 }
 
 /**
@@ -42,11 +57,15 @@ export function registrarRotaDaMaquina(
     perfilEmVigor,
     trocaAutomatica,
     reiniciar,
+    aguardando = false,
+    conversa,
   }: DependenciasDaMaquina,
 ): void {
   const sockets = new Set<SocketDaMaquina>()
   let avaliando: Promise<unknown> | undefined
   let reiniciando = false
+  // O que o Ollama tinha na última conferência — refeita a cada avaliação.
+  let ollama: SituacaoDaConversa | undefined
 
   /**
    * Avisa todo painel aberto e reinicia. O painel perde a API por uns 30 a
@@ -70,6 +89,15 @@ export function registrarRotaDaMaquina(
       emVigor: perfilEmVigor ?? null,
       trocaAutomatica,
       reiniciando,
+      aguardando,
+      ollama:
+        conversa === undefined || ollama === undefined
+          ? null
+          : {
+              responde: ollama.responde,
+              modelos: [...ollama.modelos],
+              modeloDoUltra: conversa.modeloDoUltra,
+            },
     }
   }
 
@@ -91,7 +119,13 @@ export function registrarRotaDaMaquina(
     if (avaliando !== undefined) return avaliando
     avaliando = (async () => {
       try {
-        const avaliacao = await perfilDaMaquina.avaliar(emulada, reler)
+        // O hardware e o Ollama juntos: a tela precisa dos dois para dizer
+        // com o que dá para subir.
+        const [avaliacao, situacao] = await Promise.all([
+          perfilDaMaquina.avaliar(emulada, reler),
+          conversa?.verificador.conferir(),
+        ])
+        ollama = situacao
         servidor.log.info(
           { recomendado: avaliacao.recomendado, emulada },
           'máquina avaliada',

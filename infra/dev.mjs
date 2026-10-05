@@ -139,6 +139,20 @@ function descreverPerfil(perfil) {
 
 let perfilAtual = lerPerfil()
 aplicarPerfil(perfilAtual)
+
+/**
+ * O Zelo aberto pelo atalho (`Zelo.bat`, que define `ZELO_INICIO=escolher`):
+ * só a casa, a API e o painel sobem, o navegador abre na **verificação da
+ * máquina**, e o resto — câmera, voz, Ollama — espera o dono escolher o
+ * perfil ali. Pedido do Jose em 2026-10-05, para instalar no computador de
+ * cada cliente: quem decide se sobe com Ollama, wake word e Whisper ou só com
+ * o YOLO é quem está na frente da máquina, vendo o que ela aguenta.
+ *
+ * Um `pnpm dev` comum não passa por aqui: sobe tudo direto, como sempre.
+ */
+const ESCOLHER_NO_INICIO = process.env['ZELO_INICIO'] === 'escolher'
+/** Verdade entre o painel abrir e o dono escolher o perfil. */
+let aguardandoEscolha = false
 // A API sabe por aqui que este `pnpm dev` troca o perfil sozinho. Sem a marca
 // (um `pnpm dev` de antes disto), ela reinicia tudo pelo `infra/reiniciar.mjs`.
 process.env['ZELO_DEV_VIGIA'] = '1'
@@ -264,7 +278,7 @@ function morrer(mensagem, comoResolver) {
  * Cada checagem responde uma pergunta que, se ignorada, vira um erro obscuro
  * lá na frente. A mensagem sempre diz o comando que resolve.
  */
-async function conferirPreRequisitos() {
+async function conferirPreRequisitos({ comOllama = true } = {}) {
   if (!existsSync(PYTHON)) {
     morrer(
       `Ambiente Python não encontrado em ${PYTHON}`,
@@ -314,7 +328,11 @@ async function conferirPreRequisitos() {
     }
   }
 
-  if (conversaLigada()) {
+  if (!comOllama) {
+    // Pelo atalho: o Ollama só é cobrado depois, e só se o perfil escolhido
+    // na primeira tela tiver conversa.
+    log('ok', `Voz ${VOZ} presente. O Ollama será conferido após a escolha.`)
+  } else if (conversaLigada()) {
     await conferirOllama()
   } else {
     // Perfil sem conversa (`baixo` e `medio`): o Ollama nem precisa existir.
@@ -370,6 +388,58 @@ async function conferirOllama() {
     `Ollama no ar com ${ollamaModelo()}, voz ${VOZ} presente. ` +
       `Voz: ${PERFIL_DE_VOZ}. ${descreverPerfil(perfilAtual)}.`,
   )
+}
+
+/**
+ * O que falta para subir com conversa — ou `null`, se o Ollama está no ar com
+ * o modelo do perfil. Não derruba nada: quem chama decide o que fazer.
+ */
+async function faltaParaConversar() {
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    try {
+      const resposta = await fetch(`${OLLAMA_URL}/api/tags`, {
+        signal: AbortSignal.timeout(3000),
+      })
+      const nomes = ((await resposta.json())?.models ?? []).map((m) => m.name)
+      return nomes.includes(ollamaModelo())
+        ? null
+        : `o modelo "${ollamaModelo()}" não está baixado (ollama pull ${ollamaModelo()})`
+    } catch {
+      await new Promise((pronto) => setTimeout(pronto, 1000))
+    }
+  }
+  return `o Ollama não responde em ${OLLAMA_URL}`
+}
+
+/** Abre o painel no navegador padrão — o que o atalho promete. */
+function abrirNavegador(url) {
+  const [comando, argumentos] = ehWindows
+    ? ['cmd', ['/c', 'start', '""', url]]
+    : process.platform === 'darwin'
+      ? ['open', [url]]
+      : ['xdg-open', [url]]
+  try {
+    spawn(comando, argumentos, {
+      stdio: 'ignore',
+      detached: true,
+      shell: false,
+      windowsVerbatimArguments: true,
+    }).unref()
+  } catch {
+    log('ok', `Abra o painel em ${url}`)
+  }
+}
+
+/** A API já responde: outro Zelo está no ar nesta máquina. */
+async function jaNoAr() {
+  try {
+    const resposta = await fetch(`${API_URL}/saude`, {
+      signal: AbortSignal.timeout(1500),
+    })
+    return resposta.ok
+  } catch {
+    return false
+  }
 }
 
 // --- processos ------------------------------------------------------------
@@ -622,12 +692,78 @@ async function subirCamera() {
   log('camera', 'não respondeu a tempo — o agente segue sem câmera.')
 }
 
+/**
+ * A ponte da voz privada, antes do pipeline: ele pergunta a taxa de
+ * amostragem a ela para abrir a saída de áudio, e falha na largada se ela não
+ * estiver de pé. Carga a frio de ~11s, por isso a espera é generosa.
+ */
+async function subirVozPrivada() {
+  if (!VOZ_PRIVADA) return
+  log('vozp', 'subindo a voz privada…')
+  subir('vozp', PYTHON_XTTS, [
+    '-u',
+    join('voice', 'ponte_xtts.py'),
+    '--referencia',
+    REFERENCIA_PRIVADA,
+  ])
+  await esperarResponder(`${PONTE_VOZ}/saude`, 'vozp', 120)
+  log('ok', `Voz privada no ar em ${PONTE_VOZ}`)
+}
+
 // --- orquestração ---------------------------------------------------------
 
-async function principal() {
+/**
+ * Pelo atalho: a casa, a API e o painel — e mais nada, até o dono escolher o
+ * perfil na primeira tela. A escolha grava o arquivo do perfil, o vigia vê, e
+ * `trocarPerfil` sobe o resto com ele.
+ */
+async function principalEsperandoEscolha() {
+  await conferirPreRequisitos({ comOllama: false })
+
+  log('casa', 'subindo…')
+  subir('casa', PYTHON, ['-u', '-m', 'integrations.tuya.ponte'])
+  await esperarResponder(`${PONTE_CASA}/saude`, 'casa', 20)
+  log('ok', `Ponte da casa no ar em ${PONTE_CASA}`)
+
+  // A API desta espera não conversa (o Ollama pode nem existir) e diz ao
+  // painel que está esperando: é o que faz a primeira tela aparecer.
+  aguardandoEscolha = true
+  process.env['ZELO_AGUARDANDO_PERFIL'] = '1'
+  process.env['ZELO_CONVERSA'] = 'desligada'
+  log('api', 'subindo…')
+  subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
+  await esperarResponder(`${API_URL}/saude`, 'api')
+  log('ok', `API no ar em ${API_URL}`)
+
+  log('web', 'subindo…')
+  subir('web', 'pnpm', ['--filter', '@zelo/web', 'dev'])
+  await esperarResponder(WEB_URL, 'web')
+  log('ok', `Painel no ar em ${WEB_URL}`)
+
+  vigiarPerfil()
+  abrirNavegador(WEB_URL)
   process.stdout.write(
-    `\n\x1b[1mZELO_SECURITY_IA\x1b[0m ${CORES.fraco}— subindo tudo${CORES.fim}\n\n`,
+    `\n${CORES.ok}Painel aberto na verificação da máquina.${CORES.fim} ${CORES.fraco}Escolha o perfil na tela — a câmera, a voz e o resto sobem com ele. Esta janela é o Zelo: fechá-la encerra tudo.${CORES.fim}\n\n`,
   )
+}
+
+async function principal() {
+  if (ESCOLHER_NO_INICIO && (await jaNoAr())) {
+    // Dois cliques no atalho: o segundo só leva ao painel que já existe.
+    log('ok', `O Zelo já está no ar — abrindo o painel em ${WEB_URL}.`)
+    abrirNavegador(WEB_URL)
+    setTimeout(() => process.exit(0), 1_500)
+    return
+  }
+  process.stdout.write(
+    `\n\x1b[1mZELO_SECURITY_IA\x1b[0m ${CORES.fraco}— ${
+      ESCOLHER_NO_INICIO ? 'abrindo a verificação da máquina' : 'subindo tudo'
+    }${CORES.fim}\n\n`,
+  )
+  if (ESCOLHER_NO_INICIO) {
+    await principalEsperandoEscolha()
+    return
+  }
 
   await conferirPreRequisitos()
 
@@ -659,20 +795,7 @@ async function principal() {
     )
   }
 
-  // A ponte da voz privada antes do pipeline: ele pergunta a taxa de
-  // amostragem a ela para abrir a saída de áudio, e falha na largada se ela
-  // não estiver de pé. Carga a frio de ~11s, por isso a espera é generosa.
-  if (VOZ_PRIVADA) {
-    log('vozp', 'subindo a voz privada…')
-    subir('vozp', PYTHON_XTTS, [
-      '-u',
-      join('voice', 'ponte_xtts.py'),
-      '--referencia',
-      REFERENCIA_PRIVADA,
-    ])
-    await esperarResponder(`${PONTE_VOZ}/saude`, 'vozp', 120)
-    log('ok', `Voz privada no ar em ${PONTE_VOZ}`)
-  }
+  await subirVozPrivada()
 
   // Por último: ele reporta a voz carregada para a API assim que sobe, e
   // precisa dela de pé para o painel mostrar a voz ativa em vez de "offline".
@@ -728,14 +851,39 @@ let trocando = false
  */
 async function trocarPerfil() {
   const novo = lerPerfil()
-  if (trocando || JSON.stringify(novo) === JSON.stringify(perfilAtual)) return
+  // Esperando a escolha, o mesmo perfil de antes também vale: "entrar como da
+  // última vez" regrava o arquivo, e é isso que solta o resto.
+  if (
+    trocando ||
+    (!aguardandoEscolha && JSON.stringify(novo) === JSON.stringify(perfilAtual))
+  ) {
+    return
+  }
   trocando = true
+  const primeiraSubida = aguardandoEscolha
   try {
     const modeloAnterior = ollamaModelo()
     const conversaAntes = conversaLigada()
     perfilAtual = novo
     aplicarPerfil(novo)
-    log('ok', `Trocando para ${descreverPerfil(novo)}.`)
+    if (primeiraSubida) {
+      aguardandoEscolha = false
+      delete process.env['ZELO_AGUARDANDO_PERFIL']
+      log('ok', `Perfil escolhido: ${descreverPerfil(novo)}. Subindo o resto.`)
+      // Escolheu um perfil com conversa e o Ollama não está pronto: sobe sem
+      // ela, dizendo o motivo, em vez de não subir nada. O painel já tinha
+      // avisado na tela de escolha.
+      const falta = conversaLigada() ? await faltaParaConversar() : null
+      if (falta !== null) {
+        process.env['ZELO_CONVERSA'] = 'desligada'
+        log(
+          'erro',
+          `Conversa desligada nesta subida: ${falta}. O resto do Zelo sobe normalmente.`,
+        )
+      }
+    } else {
+      log('ok', `Trocando para ${descreverPerfil(novo)}.`)
+    }
 
     // O modelo que saiu solta a placa — faz parte do que se quer ver.
     if (
@@ -764,9 +912,23 @@ async function trocarPerfil() {
     subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
     await esperarResponder(`${API_URL}/saude`, 'api')
     log('ok', `API no ar em ${API_URL}`)
+    if (primeiraSubida) {
+      // O que o boot comum faz depois do painel, e a espera tinha adiado.
+      await subirPainelDoCelular()
+      await subirVozPrivada()
+    }
     log('voz', 'subindo…')
     subir('voz', PYTHON, ['-u', '-m', 'voice.principal'], { ressubir: true })
     log('ok', `Perfil aplicado: ${descreverPerfil(novo)}.`)
+    if (primeiraSubida) {
+      process.stdout.write(
+        `\n${CORES.ok}Tudo no ar.${CORES.fim} ${CORES.fraco}${
+          escutaLigada()
+            ? `Diga "${FRASE_DE_ATIVACAO}", espere o bipe e fale.`
+            : 'Perfil sem escuta: o Zelo só fala os avisos.'
+        } Fechar esta janela encerra tudo.${CORES.fim}\n\n`,
+      )
+    }
   } catch (erro) {
     if (erro instanceof Encerrado) return
     log(

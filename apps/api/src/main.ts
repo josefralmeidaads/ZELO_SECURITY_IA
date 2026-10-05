@@ -31,6 +31,7 @@ import { PerfilDaMaquina } from './application/use-cases/perfil-da-maquina.js'
 import { ConversadorDesligado } from './infrastructure/llm/desligado/conversador-desligado.js'
 import { ConversadorOllama } from './infrastructure/llm/ollama/conversador-ollama.js'
 import { LeitorDeHardwareWindows } from './infrastructure/maquina/leitor-de-hardware-windows.js'
+import { OllamaInstalado } from './infrastructure/maquina/ollama-instalado.js'
 import { PerfilEmArquivo } from './infrastructure/maquina/perfil-em-arquivo.js'
 import { reiniciarOZelo } from './infrastructure/maquina/reiniciador-do-zelo.js'
 import { InterpretadorOllama } from './infrastructure/llm/ollama/interpretador-ollama.js'
@@ -235,6 +236,7 @@ async function principal(): Promise<void> {
       relogio,
     }),
     reiniciarOZelo,
+    verificadorDeConversa: new OllamaInstalado(ambiente.OLLAMA_URL),
   })
 
   // Uma lib de terceiro (whatsapp-web.js, puppeteer) rejeitando uma promessa

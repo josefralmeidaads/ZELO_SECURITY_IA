@@ -144,6 +144,13 @@ do roteador principal.
   e os textos reescritos foram provados por teste e pela API viva, não numa
   passagem real. Subir sem Ollama, wake word e Whisper já é o perfil `baixo`
   da camada máquina (`m`).
+- **Abrir pelo atalho (`Zelo.bat`) — feito em 2026-10-05, falta a prova
+  inteira.** Provado: a tela de verificação contra uma API isolada (leu a
+  máquina, achou o Ollama, gravou o perfil escolhido) e o atalho com o Zelo
+  já no ar (só abre o painel). **Não provado:** a subida completa pelo
+  atalho — fechar o Zelo, abrir pelo atalho, escolher e ver câmera e voz
+  subirem. O atalho ainda exige o que o `pnpm dev` exige (Node, pnpm, o
+  `voice/.venv`, `casa.json`); não é instalador.
 - **Placa legível que o OCR não lê**: carro de frente na câmera da rua,
   "Carro 94%", placa visível a olho e sem leitura.
 - **Mosaico**: medir de verdade mais de 5 câmeras com YOLO (a bancada parou

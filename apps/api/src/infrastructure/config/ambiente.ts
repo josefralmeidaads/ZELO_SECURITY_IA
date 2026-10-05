@@ -133,6 +133,13 @@ const EsquemaAmbiente = z.object({
    * um perfil reinicia o Zelo inteiro (`infra/reiniciar.mjs`).
    */
   ZELO_DEV_VIGIA: z.string().optional(),
+  /**
+   * `1` quando o Zelo subiu pelo atalho (`Zelo.bat`) e o `infra/dev.mjs` só
+   * pôs no ar a API e o painel, à espera de o dono escolher o perfil na
+   * primeira tela. Escolhido, o `dev.mjs` sobe o resto e reinicia a API sem
+   * esta marca.
+   */
+  ZELO_AGUARDANDO_PERFIL: z.string().optional(),
 
   // --- Memória pessoal e autorização (fase 6) ---
   /**

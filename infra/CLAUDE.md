@@ -50,6 +50,40 @@ regras: `docs/teste-performance.md`.
 
 ---
 
+## Abrir pelo atalho — a verificação da máquina primeiro (2026-10-05)
+
+`Zelo.bat`, na raiz, é o jeito de abrir o Zelo sem terminal: confere Node e
+pnpm, instala as dependências na primeira vez e roda o `pnpm dev` com
+`ZELO_INICIO=escolher`. `Zelo.bat atalho` (ou `infra/criar-atalho.ps1`) cria o
+atalho "Zelo" na Área de Trabalho, com o ícone de `infra/zelo.ico`.
+
+Com `ZELO_INICIO=escolher` o `dev.mjs` **espera a escolha do perfil**:
+
+1. sobe só a casa, a API e o painel — a API com `ZELO_AGUARDANDO_PERFIL=1` e
+   sem conversa (o Ollama pode nem existir) — e abre o navegador;
+2. o painel vê `aguardando` no socket `/maquina` e mostra a **verificação da
+   máquina** (`apps/web/src/Inicio.tsx`) no lugar do painel de sempre:
+   processador, memória, placa, o que o Ollama tem, e os quatro perfis, do
+   completo ao "só YOLO";
+3. escolher grava `perfil-da-maquina.json`; o vigia do `dev.mjs` vê e sobe o
+   resto com ele (`trocarPerfil`, com `primeiraSubida`) — câmera, API de novo,
+   painel do celular, voz;
+4. a API volta sem a marca, e o painel de sempre aparece.
+
+- **Quem manda é a API, não o endereço da página.** Recarregar no meio da
+  espera volta à verificação; um `pnpm dev` comum sobe tudo direto e nunca
+  passa por ela.
+- **Perfil com conversa e o Ollama fora do ar (ou sem o modelo)**: a tela
+  avisa antes, e o `dev.mjs` sobe **sem conversa** dizendo o motivo, em vez de
+  não subir nada.
+- **Dois cliques no atalho**: o segundo acha a API no ar, abre o painel e sai.
+- A janela do `Zelo.bat` **é** o Zelo: fechá-la encerra tudo. Com erro, ela
+  fica aberta para o motivo ser lido.
+- Fora desta máquina (o celular), a espera só diz que o Zelo aguarda a
+  escolha no computador — escolher perfil é coisa de quem está nele.
+
+---
+
 ## Hardware de captura
 
 O PC é o servidor. Cada cômodo precisa de microfone e alto-falante:

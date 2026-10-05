@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from './App.js'
+import { Porteiro } from './Inicio.js'
 import './estilos.css'
 
 const raiz = document.getElementById('raiz')
@@ -19,6 +20,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 
 createRoot(raiz).render(
   <StrictMode>
-    <App />
+    <Porteiro>
+      <App />
+    </Porteiro>
   </StrictMode>,
 )

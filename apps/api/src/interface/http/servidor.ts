@@ -41,6 +41,10 @@ export type DependenciasDoServidor = DependenciasDeConversa &
     readonly perfilDaMaquina?: DependenciasDaMaquina['perfilDaMaquina']
     /** Derruba o `pnpm dev` e abre outro. Ausente nos testes. */
     readonly reiniciarOZelo?: () => void
+    /** Confere o Ollama local para a tela de perfis. Ausente nos testes. */
+    readonly verificadorDeConversa?: NonNullable<
+      DependenciasDaMaquina['conversa']
+    >['verificador']
   }
 
 export async function criarServidor(
@@ -165,6 +169,15 @@ export async function criarServidor(
       perfilDaMaquina: dependencias.perfilDaMaquina,
       perfilEmVigor: ambiente.ZELO_PERFIL,
       trocaAutomatica: ambiente.ZELO_DEV_VIGIA === '1',
+      aguardando: ambiente.ZELO_AGUARDANDO_PERFIL === '1',
+      ...(dependencias.verificadorDeConversa === undefined
+        ? {}
+        : {
+            conversa: {
+              verificador: dependencias.verificadorDeConversa,
+              modeloDoUltra: ambiente.OLLAMA_MODELO,
+            },
+          }),
       reiniciar:
         dependencias.reiniciarOZelo ??
         (() => {
