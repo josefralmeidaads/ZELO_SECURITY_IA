@@ -1,5 +1,6 @@
 import {
   EventoDeNotificacaoSchema,
+  type AlertaDeAviso,
   type EventoDeNotificacao,
   type PedidoDeNotificacao,
 } from '@zelo/contracts'
@@ -7,6 +8,11 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket } from './api.js'
+import { Botao } from './Botao.js'
+import { RegrasDeAviso } from './RegrasDeAviso.js'
+
+// Quem já importava o botão daqui continua achando.
+export { Botao } from './Botao.js'
 
 type Estado = Extract<EventoDeNotificacao, { tipo: 'estado' }>
 
@@ -26,6 +32,10 @@ export function Notificacoes(): React.JSX.Element {
   const [resultado, setResultado] = useState<
     { mensagem: string; ok: boolean } | undefined
   >()
+  // Os alertas do rascunho das regras de aviso, conferido sem salvar.
+  const [alertasDoRascunho, setAlertasDoRascunho] = useState<
+    AlertaDeAviso[] | undefined
+  >()
 
   useEffect(() => {
     const aberto = new WebSocket(enderecoDoSocket('/notificacoes'))
@@ -37,6 +47,9 @@ export function Notificacoes(): React.JSX.Element {
       if (!evento.success) return
       if (evento.data.tipo === 'estado') setEstado(evento.data)
       else if (evento.data.tipo === 'resultado') setResultado(evento.data)
+      else if (evento.data.tipo === 'avisos.alertas') {
+        setAlertasDoRascunho(evento.data.alertas)
+      }
     }
     return () => {
       socket.current = undefined
@@ -114,6 +127,14 @@ export function Notificacoes(): React.JSX.Element {
       </section>
 
       <Vigilancia estado={estado} pedir={pedir} />
+
+      {estado.avisos !== undefined && (
+        <RegrasDeAviso
+          avisos={estado.avisos}
+          alertasDoRascunho={alertasDoRascunho}
+          pedir={pedir}
+        />
+      )}
 
       <section className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
         <Botao
@@ -708,26 +729,5 @@ function Alexa({
         </p>
       )}
     </section>
-  )
-}
-
-export function Botao({
-  children,
-  aoClicar,
-  desligado = false,
-}: {
-  children: React.ReactNode
-  aoClicar: () => void
-  desligado?: boolean
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={aoClicar}
-      disabled={desligado}
-      className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1.5 text-accent transition-colors duration-150 hover:border-accent disabled:cursor-wait disabled:opacity-60"
-    >
-      {children}
-    </button>
   )
 }

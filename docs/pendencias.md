@@ -139,13 +139,11 @@ do roteador principal.
 
 ## Pedidos de 2026-10-05, ainda por fazer
 
-- **Subir sem Ollama, wake word e Whisper**, mantendo as frases do Zelo e da
-  Alexa, o WhatsApp e o push — e, com isso, **avisos personalizáveis**:
-  quantidade e intervalo dos avisos da mesma pessoa e de veículos; modelo das
-  mensagens (push, WhatsApp, Alexa, Zelo) com o padrão de hoje como opção; na
-  zona de invasão, a frase e se ela sai na hora ou com atraso; carro já
-  identificado: repetir ou não, e de quanto em quanto tempo. A tela deve
-  **avisar quando a configuração passa do que o perfil de máquina aguenta**.
+- **Avisos personalizáveis — feito em 2026-10-05** (camada de avisos, "regras
+  de aviso"). Falta provar com gente e carro de verdade: os máximos, o atraso
+  e os textos reescritos foram provados por teste e pela API viva, não numa
+  passagem real. Subir sem Ollama, wake word e Whisper já é o perfil `baixo`
+  da camada máquina (`m`).
 - **Placa legível que o OCR não lê**: carro de frente na câmera da rua,
   "Carro 94%", placa visível a olho e sem leitura.
 - **Mosaico**: medir de verdade mais de 5 câmeras com YOLO (a bancada parou
