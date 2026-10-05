@@ -34,6 +34,10 @@ export interface RegrasDeAviso {
     /** Repetindo: só depois de tantos minutos da última vez. 0 = sempre. */
     readonly intervaloDoIdentificadoMin: number
   }
+  readonly porta: {
+    /** Segundos entre chegar à porta e a campainha. 0 = imediato. */
+    readonly atrasoS: number
+  }
   readonly invasao: {
     /** Segundos entre pisar na zona e a sirene. 0 = imediato. */
     readonly atrasoS: number
@@ -60,6 +64,8 @@ export const REGRAS_PADRAO: RegrasDeAviso = {
     repetirIdentificado: true,
     intervaloDoIdentificadoMin: 0,
   },
+  // Porteiro que demora não serve: a campainha toca na hora (2026-10-01).
+  porta: { atrasoS: 0 },
   invasao: { atrasoS: 0 },
   textos: {},
 }
@@ -322,6 +328,7 @@ export function normalizarRegras(dadas: unknown): RegrasDeAviso {
   const raiz = objeto(dadas)
   const pessoa = objeto(raiz['pessoa'])
   const veiculo = objeto(raiz['veiculo'])
+  const porta = objeto(raiz['porta'])
   const invasao = objeto(raiz['invasao'])
   const padrao = REGRAS_PADRAO
 
@@ -375,6 +382,9 @@ export function normalizarRegras(dadas: unknown): RegrasDeAviso {
         veiculo['intervaloDoIdentificadoMin'],
         FAIXAS.intervaloDoIdentificadoMin,
       )(padrao.veiculo.intervaloDoIdentificadoMin),
+    },
+    porta: {
+      atrasoS: entre(porta['atrasoS'], FAIXAS.atrasoS)(padrao.porta.atrasoS),
     },
     invasao: {
       atrasoS: entre(

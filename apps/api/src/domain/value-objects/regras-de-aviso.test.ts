@@ -151,6 +151,7 @@ test('atraso na invasão, veículo que não repete, máximos e textos: cada um d
     normalizarRegras({
       pessoa: { maximo: 3, atrasoS: 10 },
       veiculo: { repetirIdentificado: false },
+      porta: { atrasoS: 3 },
       invasao: { atrasoS: 8 },
       textos: {
         'invasao.fala': 'Alerta na {zona}!',
@@ -162,6 +163,8 @@ test('atraso na invasão, veículo que não repete, máximos e textos: cada um d
   const de = (campo: string) =>
     alertas.filter((alerta) => alerta.campo === campo)
   assert.equal(de('invasao.atrasoS')[0]?.nivel, 'risco')
+  // Na campainha, 3 s é aviso; acima de 5 seria risco, como na invasão.
+  assert.equal(de('porta.atrasoS')[0]?.nivel, 'aviso')
   assert.equal(de('pessoa.atrasoS')[0]?.nivel, 'aviso')
   assert.match(de('veiculo.repetirIdentificado')[0]?.texto ?? '', /calado/)
   assert.match(de('pessoa.maximo')[0]?.texto ?? '', /Depois de 3 avisos/)

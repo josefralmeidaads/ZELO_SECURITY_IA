@@ -665,34 +665,38 @@ export class AvisarPassagemNaCamera {
       })
     }
     const ligado = this.#ligado()
-    const [tocadas, enviados] = await Promise.all([
-      this.#tocar(frase, ligado),
-      this.#enviar(
-        [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
-          ligado(canal.nome),
+    // Na hora, a não ser que o dono tenha pedido um atraso nas regras. O nome
+    // no vídeo não espera a campainha.
+    await this.#comAtraso(this.#regras().porta.atrasoS, async () => {
+      const [tocadas, enviados] = await Promise.all([
+        this.#tocar(frase, ligado),
+        this.#enviar(
+          [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
+            ligado(canal.nome),
+          ),
+          aviso,
         ),
-        aviso,
-      ),
-    ])
-    this.deps.aoTocarCampainha?.({
-      quem: nome ?? 'alguém',
-      motivo,
-      camera,
-      canais: { ...tocadas, ...enviados },
-    })
+      ])
+      this.deps.aoTocarCampainha?.({
+        quem: nome ?? 'alguém',
+        motivo,
+        camera,
+        canais: { ...tocadas, ...enviados },
+      })
 
-    if (
-      nome === undefined &&
-      porta.passagemId !== undefined &&
-      ligado('whatsapp') &&
-      this.deps.perguntar !== undefined
-    ) {
-      try {
-        await this.deps.perguntar(porta.passagemId, hora)
-      } catch (erro) {
-        this.deps.aoFalhar?.('pergunta', erro)
+      if (
+        nome === undefined &&
+        porta.passagemId !== undefined &&
+        ligado('whatsapp') &&
+        this.deps.perguntar !== undefined
+      ) {
+        try {
+          await this.deps.perguntar(porta.passagemId, hora)
+        } catch (erro) {
+          this.deps.aoFalhar?.('pergunta', erro)
+        }
       }
-    }
+    })
     // Só o que veio desta passagem (com a semelhança): o nome do overlay ele
     // já mostra.
     return quem !== undefined && quem.semelhanca !== undefined

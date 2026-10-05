@@ -57,7 +57,7 @@ export function avaliarRegrasDeAviso(
   maquina: MaquinaDosAvisos,
 ): AlertaDeAviso[] {
   const alertas: AlertaDeAviso[] = []
-  const { pessoa, veiculo, invasao } = regras
+  const { pessoa, veiculo, porta, invasao } = regras
 
   if (pessoa.intervaloS < SEGUNDOS_DE_UMA_FRASE + 1) {
     alertas.push({
@@ -106,6 +106,19 @@ export function avaliarRegrasDeAviso(
         texto: `O aviso ${quem} sai ${String(atraso)} s depois do fato. Quem passa rápido já saiu de cena quando ele chega — a saída é declarada de 2 a 5 s depois de a pessoa sumir, e também espera o mesmo tempo para não vir antes.`,
       })
     }
+  }
+  if (porta.atrasoS > 5) {
+    alertas.push({
+      campo: 'porta.atrasoS',
+      nivel: 'risco',
+      texto: `A campainha só toca ${String(porta.atrasoS)} s depois de a pessoa chegar à porta. Quem chega e entra em menos tempo já passou quando ela tocar — porteiro que demora não avisa.`,
+    })
+  } else if (porta.atrasoS > 0) {
+    alertas.push({
+      campo: 'porta.atrasoS',
+      nivel: 'aviso',
+      texto: `A campainha toca ${String(porta.atrasoS)} s depois de a pessoa chegar à porta, e não na hora.`,
+    })
   }
   if (invasao.atrasoS > 5) {
     alertas.push({

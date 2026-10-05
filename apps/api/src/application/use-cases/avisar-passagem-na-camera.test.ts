@@ -832,12 +832,14 @@ test('o que o Zelo diz, a Alexa diz: o nome que chega depois e a saída', async 
 /** As regras de sempre com o que o teste muda. */
 function regrasCom(mudancas: {
   pessoa?: Partial<RegrasDeAviso['pessoa']>
+  porta?: Partial<RegrasDeAviso['porta']>
   invasao?: Partial<RegrasDeAviso['invasao']>
   textos?: RegrasDeAviso['textos']
 }): RegrasDeAviso {
   return normalizarRegras({
     ...REGRAS_PADRAO,
     pessoa: { ...REGRAS_PADRAO.pessoa, ...mudancas.pessoa },
+    porta: { ...REGRAS_PADRAO.porta, ...mudancas.porta },
     invasao: { ...REGRAS_PADRAO.invasao, ...mudancas.invasao },
     textos: mudancas.textos ?? {},
   })
@@ -1021,4 +1023,34 @@ test('invasão: imediata por padrão; com atraso, a sirene espera — e a frase 
     ['alexa', 'Alerta! Pessoa identificada entrou na entrada.'],
   ])
   assert.equal(push.recebidos[0]?.tipo, 'invasao')
+})
+
+test('campainha: imediata por padrão; com atraso, toca só depois — e o nome volta na hora', async () => {
+  const imediata = montar([{ nome: NOME, rostos: amostras(ROSTO_DO_JOSE) }])
+  await imediata.caso.naPorta({ passagemId: 'p1', nome: NOME })
+  assert.equal(imediata.tocadas.length, 2)
+  assert.equal(imediata.esperas.length, 0)
+
+  const { caso, tocadas, push, esperas } = montar(
+    [{ nome: NOME, rostos: amostras(ROSTO_DO_JOSE) }],
+    undefined,
+    regrasCom({
+      porta: { atrasoS: 5 },
+      textos: { 'porta.fala': '{Quem} chegou {na_entrada}.' },
+    }),
+  )
+  await caso.naPorta({ passagemId: 'p1', nome: NOME })
+  assert.equal(tocadas.length, 0)
+  assert.equal(push.recebidos.length, 0)
+  assert.deepEqual(
+    esperas.map((espera) => espera.ms),
+    [5_000],
+  )
+  esperas[0]?.soltar()
+  await new Promise((pronto) => setImmediate(pronto))
+  assert.deepEqual(tocadas, [
+    ['zelo', `${NOME} chegou na entrada.`],
+    ['alexa', `${NOME} chegou na entrada.`],
+  ])
+  assert.equal(push.recebidos[0]?.tipo, 'porta')
 })

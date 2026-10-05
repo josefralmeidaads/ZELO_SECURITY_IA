@@ -724,6 +724,8 @@ export const RegrasDeAvisoSchema = z.object({
     /** Repetindo: só depois de tantos minutos. 0 = sempre. */
     intervaloDoIdentificadoMin: z.number(),
   }),
+  /** A campainha da porta: segundos até tocar. 0 = imediato. */
+  porta: z.object({ atrasoS: z.number() }),
   invasao: z.object({ atrasoS: z.number() }),
   /** Os textos reescritos, pela chave do modelo. Ausente: o de sempre. */
   textos: z.record(z.string(), z.string().max(300)),
@@ -1431,6 +1433,25 @@ export const EventoDaMaquinaSchema = z.discriminatedUnion('tipo', [
     trocaAutomatica: z.boolean(),
     /** O Zelo inteiro está sendo reiniciado — o painel volta sozinho. */
     reiniciando: z.boolean(),
+    /**
+     * O Zelo subiu pelo atalho e está **esperando a escolha do perfil**: só a
+     * API e o painel estão no ar. A primeira tela é a verificação da máquina;
+     * escolhido o perfil, o resto sobe com ele.
+     */
+    aguardando: z.boolean().optional(),
+    /**
+     * O Ollama desta máquina, conferido junto com a avaliação: no ar ou não,
+     * e os modelos baixados. `null` antes da primeira conferência.
+     */
+    ollama: z
+      .object({
+        responde: z.boolean(),
+        modelos: z.array(z.string()),
+        /** O modelo que o perfil `ultra` usa (o `OLLAMA_MODELO` do `.env`). */
+        modeloDoUltra: z.string(),
+      })
+      .nullable()
+      .optional(),
   }),
   z.object({ tipo: z.literal('falha'), mensagem: z.string() }),
 ])

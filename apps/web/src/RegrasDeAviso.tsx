@@ -230,6 +230,25 @@ export function RegrasDeAviso({
         </div>
       </Grupo>
 
+      <Grupo titulo="campainha da porta">
+        <div className="sm:grid-cols-2 grid grid-cols-1 gap-3">
+          <Numero
+            rotulo="campainha e frase depois de"
+            unidade="segundos · 0 = imediato"
+            valor={rascunho.porta.atrasoS}
+            faixa={faixa('atrasoS')}
+            alertas={de('porta.atrasoS')}
+            aoMudar={(atrasoS) => {
+              setRascunho({ ...rascunho, porta: { atrasoS } })
+            }}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A frase da campainha se reescreve logo abaixo, em “Campainha da
+          porta”.
+        </p>
+      </Grupo>
+
       <Grupo titulo="zona de invasão">
         <div className="sm:grid-cols-2 grid grid-cols-1 gap-3">
           <Numero

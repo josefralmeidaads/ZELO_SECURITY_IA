@@ -195,7 +195,8 @@ intervalo, com que atraso e com que palavras
   janela em minutos. A passagem que passa do máximo cala inteira, a saída
   inclusive. **A campainha e a sirene não entram na conta.** O contador fica na
   memória: reiniciar zera, e o pior que acontece é um aviso a mais.
-- **Atraso** antes de avisar (pessoa, veículo, invasão). Com atraso, o nome no
+- **Atraso** antes de avisar (pessoa, veículo, campainha e invasão; zero é
+  imediato, o padrão). Com atraso, o nome no
   vídeo não espera o aviso; a saída espera o mesmo tempo, para não vir antes.
 - **Veículo já identificado**: repetir ou não, e só depois de tantos minutos.
   Calado pelas regras, cala também na saída. Os 20 s do "mesmo veículo de há
