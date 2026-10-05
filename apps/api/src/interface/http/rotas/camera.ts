@@ -141,11 +141,9 @@ export function registrarRotaDaCamera(
   servidor.get<{ Params: { id: string; qual?: string } }>(
     '/camera/fotos/:id/:qual?',
     (requisicao, resposta) => {
-      const pedida = requisicao.params.qual
-      const qual: QualFoto =
-        pedida === 'rosto' || pedida === 'rosto-ia' || pedida === 'placa'
-          ? pedida
-          : 'original'
+      // O arquivo valida o nome: `rosto`, `placa`, a foto pequena de uma
+      // amostra (`amostra-3-rosto`)… Sem nome, a foto inteira.
+      const qual: QualFoto = requisicao.params.qual ?? 'original'
       const jpeg = passagens.foto(requisicao.params.id, qual)
       if (jpeg === undefined) {
         return resposta

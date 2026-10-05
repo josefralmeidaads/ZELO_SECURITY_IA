@@ -1083,8 +1083,8 @@ export class AvisarPassagemNaCamera {
    * Devolve a frase de confirmação — quem perguntou é quem responde, pelo
    * mesmo canal. O que dá para prometer depende do que a foto mostrou.
    */
-  nomear(passagemId: string, nome: string | null): string {
-    this.deps.passagens.marcar(passagemId, nome)
+  nomear(passagemId: string, nome: string | null, pessoa?: string): string {
+    this.deps.passagens.marcar(passagemId, nome, pessoa)
     if (nome === null) {
       return 'Certo, senhor. Continuo tratando como pessoa desconhecida.'
     }
@@ -1092,7 +1092,9 @@ export class AvisarPassagemNaCamera {
     // Tudo o que a passagem viu da pessoa fotografada — a foto e cada rosto e
     // roupa revistos —, e não só a foto: nada sobrescreve nada, cada amostra
     // soma (pedido do Jose em 2026-10-02). A biometria descarta as repetidas.
-    const amostras = this.deps.passagens.amostrasDe?.(passagemId) ?? [
+    // Com várias pessoas na passagem, `pessoa` diz de qual delas é o nome:
+    // só as amostras dela são ensinadas (2026-10-05).
+    const amostras = this.deps.passagens.amostrasDe?.(passagemId, pessoa) ?? [
       {
         assinaturas: this.deps.passagens.assinaturasDe(passagemId) ?? {},
         ...this.deps.passagens.miniaturasDe(passagemId),

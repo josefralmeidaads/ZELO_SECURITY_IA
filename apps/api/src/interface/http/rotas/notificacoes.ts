@@ -16,6 +16,7 @@ import {
   type CanaisDaCampainha,
   type EventoDeNotificacao,
   type PassagemDaCamera,
+  type PessoaDaPassagem,
   type PedidoDeNotificacao,
 } from '@zelo/contracts'
 
@@ -31,6 +32,7 @@ import {
 import type {
   ArquivoDePassagens,
   Passagem,
+  PessoaComNome,
 } from '../../../infrastructure/camera/arquivo-de-passagens.js'
 import type { RostosConhecidos } from '../../../infrastructure/camera/rostos-conhecidos.js'
 import type { VeiculosConhecidos } from '../../../infrastructure/camera/veiculos-conhecidos.js'
@@ -87,7 +89,7 @@ export interface DependenciasDeNotificacoes {
   readonly passagens: ArquivoDePassagens
   readonly rostos: RostosConhecidos
   /** O mesmo `nomear` que a resposta do WhatsApp usa. */
-  readonly nomear: (id: string, nome: string | null) => string
+  readonly nomear: (id: string, nome: string | null, pessoa?: string) => string
   /** Onde a campainha toca — lido das preferências a cada toque. */
   readonly canais: () => CanaisDaCampainha
   readonly canaisDaInvasao: () => CanaisDaCampainha
@@ -273,6 +275,9 @@ export function registrarRotasDeNotificacoes(
                 ? {}
                 : { conhecido: lida.veiculo.conhecido }),
               ...daConsulta(lida.veiculo.dados),
+              ...(lida.veiculosNaFoto === undefined
+                ? {}
+                : { naFoto: veiculosNaFoto(lida) }),
             },
           }),
       amostras: {
@@ -283,6 +288,79 @@ export function registrarRotasDeNotificacoes(
           amostras.filter((amostra) => amostra.aparencia !== undefined).length +
           (lida.aparencia === null ? 0 : 1),
       },
+      ...(lida.veiculo === undefined
+        ? { pessoas: passagens.pessoasDe(lida.id).map(pessoaParaPainel) }
+        : {}),
+    }
+  }
+
+  /** Os veículos da foto como a tela precisa — cada um pela passagem dele. */
+  function veiculosNaFoto(
+    lida: Passagem,
+  ): NonNullable<NonNullable<PassagemDaCamera['veiculo']>['naFoto']> {
+    return (lida.veiculosNaFoto ?? []).flatMap((naFoto) => {
+      const outra = passagens.ler(naFoto.passagemId)
+      const veiculo = outra?.veiculo
+      if (outra === undefined || veiculo === undefined) return []
+      const nome = outra.nome ?? veiculo.conhecido ?? undefined
+      return [
+        {
+          id: outra.id,
+          tipo: veiculo.tipo,
+          caixa: {
+            x: naFoto.x,
+            y: naFoto.y,
+            w: naFoto.w,
+            h: naFoto.h,
+            ...(naFoto.confianca === undefined
+              ? {}
+              : { confianca: naFoto.confianca }),
+          },
+          ...(veiculo.placa === undefined ? {} : { placa: veiculo.placa }),
+          placaCerta: veiculo.placaCerta,
+          ...(veiculo.cor === undefined ? {} : { cor: veiculo.cor }),
+          ...(nome === undefined ? {} : { nome }),
+          temAmpliada: outra.temRecorte,
+          ampliadaEPlaca: veiculo.ampliadaEPlaca,
+          esta: outra.id === lida.id,
+        },
+      ]
+    })
+  }
+
+  /** Uma pessoa da passagem como a tela precisa: as fotos, a caixa e o nome. */
+  function pessoaParaPainel(pessoa: PessoaComNome): PessoaDaPassagem {
+    // A foto do rosto de melhor qualidade; a de corpo, a primeira que houver.
+    // A amostra 0 é a da própria foto, guardada com outro nome.
+    const arquivo = (i: number, qual: 'rosto' | 'corpo'): string =>
+      i === 0
+        ? qual === 'rosto'
+          ? 'miniatura'
+          : 'corpo'
+        : `amostra-${String(i)}-${qual}`
+    const comRosto = pessoa.amostras
+      .filter((amostra) => amostra.temMiniatura)
+      .toSorted((a, b) => (b.qualidade ?? 0) - (a.qualidade ?? 0))[0]
+    const comCorpo = pessoa.amostras.find((amostra) => amostra.temCorpo)
+    return {
+      chave: pessoa.chave,
+      daFoto: pessoa.daFoto,
+      ...(pessoa.caixa === undefined ? {} : { caixa: pessoa.caixa }),
+      ...(comRosto === undefined
+        ? {}
+        : { fotoDoRosto: arquivo(comRosto.i, 'rosto') }),
+      ...(comCorpo === undefined
+        ? {}
+        : { fotoDoCorpo: arquivo(comCorpo.i, 'corpo') }),
+      rostos: pessoa.amostras.filter((amostra) => amostra.rosto !== undefined)
+        .length,
+      roupas: pessoa.amostras.filter(
+        (amostra) => amostra.aparencia !== undefined,
+      ).length,
+      ...(pessoa.nome === undefined ? {} : { nome: pessoa.nome }),
+      ...(pessoa.reconhecida === undefined
+        ? {}
+        : { reconhecida: pessoa.reconhecida }),
     }
   }
 
@@ -390,6 +468,7 @@ export function registrarRotasDeNotificacoes(
         const confirmacao = nomear(
           pedido.id,
           pedido.conhece ? (pedido.nome ?? null) : null,
+          pedido.pessoa,
         )
         const lida = passagem(pedido.id)
         if (lida !== undefined) socket.send(JSON.stringify(lida))

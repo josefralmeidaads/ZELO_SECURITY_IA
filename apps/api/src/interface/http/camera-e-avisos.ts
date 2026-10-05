@@ -21,7 +21,10 @@ import { ArquivoDePassagens } from '../../infrastructure/camera/arquivo-de-passa
 import { CamerasSalvas } from '../../infrastructure/camera/cameras-salvas.js'
 import { LinkPublico } from '../../infrastructure/camera/link-publico.js'
 import { CamerasAoVivo } from '../../infrastructure/camera/cameras-ao-vivo.js'
-import type { PonteDaCamera } from '../../infrastructure/camera/ponte-da-camera.js'
+import type {
+  PonteDaCamera,
+  RostoNaCamera,
+} from '../../infrastructure/camera/ponte-da-camera.js'
 import { RostosConhecidos } from '../../infrastructure/camera/rostos-conhecidos.js'
 import { VeiculosConhecidos } from '../../infrastructure/camera/veiculos-conhecidos.js'
 import { ConsultaDePlacaNaWeb } from '../../infrastructure/veiculo/consulta-de-placa-na-web.js'
@@ -346,7 +349,7 @@ export function montarCameraEAvisos(
    * o overlay passa a dizer o nome na hora, com 100% — foi o dono quem disse.
    * Nomear é igual em toda câmera (os rostos são da casa, não da câmera).
    */
-  const nomear = (id: string, nome: string | null): string => {
+  const nomear = (id: string, nome: string | null, pessoa?: string): string => {
     // Passagem de veículo: o nome vai para a placa.
     if (passagens.ler(id)?.veiculo !== undefined) {
       const camera =
@@ -356,9 +359,20 @@ export function montarCameraEAvisos(
       return avisoDeVeiculo(camera).nomear(id, nome)
     }
     const aviso = avisos.values().next().value ?? novoAviso('entrada')
-    const confirmacao = aviso.nomear(id, nome)
+    const confirmacao = aviso.nomear(id, nome, pessoa)
     const cena = emCena.get(id)
-    if (nome !== null && cena?.trilha !== undefined) {
+    if (nome === null || cena === undefined) return confirmacao
+    if (pessoa !== undefined) {
+      // Uma das pessoas da passagem: o nome pendura nas trilhas **dela**.
+      const dela = passagens.pessoasDe(id).find((item) => item.chave === pessoa)
+      const comRosto =
+        dela?.amostras.some((amostra) => amostra.rosto !== undefined) === true
+      for (const trilha of dela?.trilhas ?? []) {
+        cena.ponte.rotular(trilha, nome, 1, comRosto ? 'rosto' : 'aparencia')
+      }
+      return confirmacao
+    }
+    if (cena.trilha !== undefined) {
       // Com rosto na foto, o nome vale como reconhecido pelo rosto; sem ele,
       // a ponte continua de olho e confere quando o rosto aparecer.
       const comRosto = passagens.assinaturasDe(id)?.rosto !== undefined
@@ -411,6 +425,87 @@ export function montarCameraEAvisos(
       return passagem.id
     }
 
+    /**
+     * Um rosto ou uma roupa de alguém da passagem: guarda como amostra dela,
+     * tenta reconhecer e, reconhecendo, escreve o nome no vídeo.
+     */
+    const reverRosto = (rosto: RostoNaCamera): void => {
+      // Cada rosto e roupa revistos somam à passagem: nomeá-la depois ensina
+      // todos, e não só a foto (2026-10-02).
+      if (atual !== undefined) {
+        passagens.guardarAmostra(atual, {
+          trilha: rosto.trilha,
+          assinaturas: {
+            ...(rosto.assinatura === undefined
+              ? {}
+              : { rosto: rosto.assinatura }),
+            ...(rosto.aparencia === undefined
+              ? {}
+              : { aparencia: rosto.aparencia }),
+            ...(rosto.qualidade === undefined
+              ? {}
+              : { qualidade: rosto.qualidade }),
+          },
+          ...(rosto.miniatura === undefined
+            ? {}
+            : { miniatura: rosto.miniatura }),
+          ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
+        })
+      }
+      const reconhecida = avisar.reviu({
+        trilha: rosto.trilha,
+        assinaturas: {
+          rosto: rosto.assinatura,
+          aparencia: rosto.aparencia,
+          qualidade: rosto.qualidade,
+        },
+        ...(rosto.miniatura === undefined
+          ? {}
+          : { miniatura: rosto.miniatura }),
+        ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
+        ...(rosto.naPorta === undefined ? {} : { naPorta: rosto.naPorta }),
+        ...(rosto.naInvasao === undefined
+          ? {}
+          : { naInvasao: rosto.naInvasao }),
+      })
+      servidor.log.info(
+        {
+          camera: nome(),
+          passagem: atual,
+          trilha: rosto.trilha,
+          qualidade: rosto.qualidade,
+          reconhecida: reconhecida?.nome,
+        },
+        'câmera: rosto visto de novo',
+      )
+      if (reconhecida !== undefined) {
+        if (atual !== undefined) {
+          passagens.anotarReconhecimentoDaTrilha(
+            atual,
+            rosto.trilha,
+            reconhecida,
+          )
+        }
+        ponte.rotular(
+          rosto.trilha,
+          reconhecida.nome,
+          reconhecida.semelhanca,
+          reconhecida.por,
+        )
+        // Reconhecida pelo rosto depois da foto: sai da "Chamada" — a
+        // passagem já tem nome. Só se for a pessoa da foto.
+        const passagem = atual === undefined ? undefined : passagens.ler(atual)
+        if (
+          passagem !== undefined &&
+          reconhecida.por === 'rosto' &&
+          passagem.reconhecida?.por !== 'rosto' &&
+          (passagem.trilha === undefined || passagem.trilha === rosto.trilha)
+        ) {
+          passagens.anotarReconhecimento(passagem.id, reconhecida)
+        }
+      }
+    }
+
     ponte.ouvir({
       aoDetectar: (deteccao) => {
         const passagem = passagens.abrir({ ...deteccao, camera: nome() })
@@ -450,6 +545,20 @@ export function montarCameraEAvisos(
           assinaturas,
           ...miniaturas,
           ...(foto.trilha === undefined ? {} : { trilha: foto.trilha }),
+          ...(foto.pessoas === undefined
+            ? {}
+            : {
+                caixas: foto.pessoas.map(
+                  ({ trilha, x, y, w, h, confianca }) => ({
+                    trilha,
+                    x,
+                    y,
+                    w,
+                    h,
+                    ...(confianca === undefined ? {} : { confianca }),
+                  }),
+                ),
+              }),
         })
         servidor.log.info(
           {
@@ -477,6 +586,11 @@ export function montarCameraEAvisos(
             passagens.anotarReconhecimento(id, reconhecida)
             // O overlay passa a dizer quem é, com a semelhança de que é ela.
             if (reconhecida !== undefined && foto.trilha !== undefined) {
+              passagens.anotarReconhecimentoDaTrilha(
+                id,
+                foto.trilha,
+                reconhecida,
+              )
               ponte.rotular(
                 foto.trilha,
                 reconhecida.nome,
@@ -485,77 +599,19 @@ export function montarCameraEAvisos(
               )
             }
           })
-      },
-      aoReverRosto: (rosto) => {
-        // Cada rosto e roupa revistos somam à passagem: nomeá-la depois ensina
-        // todos, e não só a foto (2026-10-02).
-        if (atual !== undefined) {
-          passagens.guardarAmostra(atual, {
-            trilha: rosto.trilha,
-            assinaturas: {
-              ...(rosto.assinatura === undefined
-                ? {}
-                : { rosto: rosto.assinatura }),
-              ...(rosto.aparencia === undefined
-                ? {}
-                : { aparencia: rosto.aparencia }),
-              ...(rosto.qualidade === undefined
-                ? {}
-                : { qualidade: rosto.qualidade }),
-            },
-            ...(rosto.miniatura === undefined
-              ? {}
-              : { miniatura: rosto.miniatura }),
-            ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
-          })
-        }
-        const reconhecida = avisar.reviu({
-          trilha: rosto.trilha,
-          assinaturas: {
-            rosto: rosto.assinatura,
-            aparencia: rosto.aparencia,
-            qualidade: rosto.qualidade,
-          },
-          ...(rosto.miniatura === undefined
-            ? {}
-            : { miniatura: rosto.miniatura }),
-          ...(rosto.corpo === undefined ? {} : { corpo: rosto.corpo }),
-          ...(rosto.naPorta === undefined ? {} : { naPorta: rosto.naPorta }),
-          ...(rosto.naInvasao === undefined
-            ? {}
-            : { naInvasao: rosto.naInvasao }),
-        })
-        servidor.log.info(
-          {
-            camera: nome(),
-            passagem: atual,
-            trilha: rosto.trilha,
-            qualidade: rosto.qualidade,
-            reconhecida: reconhecida?.nome,
-          },
-          'câmera: rosto visto de novo',
-        )
-        if (reconhecida !== undefined) {
-          ponte.rotular(
-            rosto.trilha,
-            reconhecida.nome,
-            reconhecida.semelhanca,
-            reconhecida.por,
-          )
-          // Reconhecida pelo rosto depois da foto: sai da "Chamada" — a
-          // passagem já tem nome. Só se for a pessoa da foto.
-          const passagem =
-            atual === undefined ? undefined : passagens.ler(atual)
-          if (
-            passagem !== undefined &&
-            reconhecida.por === 'rosto' &&
-            passagem.reconhecida?.por !== 'rosto' &&
-            (passagem.trilha === undefined || passagem.trilha === rosto.trilha)
-          ) {
-            passagens.anotarReconhecimento(passagem.id, reconhecida)
+        // Os outros que estão na foto: cada um com o rosto e a roupa que a
+        // ponte tirou no mesmo quadro. Entram como se tivessem sido revistos,
+        // e é isso que dá a cada um a própria vez de ganhar nome (2026-10-05).
+        for (const outra of foto.pessoas ?? []) {
+          if (outra.trilha === foto.trilha) continue
+          if (outra.assinatura === undefined && outra.aparencia === undefined) {
+            continue
           }
+          const { x: _x, y: _y, w: _w, h: _h, ...revista } = outra
+          reverRosto(revista)
         }
       },
+      aoReverRosto: reverRosto,
       aoMelhorarRosto: (jpeg) => {
         const id = atual
         if (id === undefined) return
@@ -626,6 +682,26 @@ export function montarCameraEAvisos(
       },
       aoFotografarVeiculo: (foto) => {
         const id = abrirVeiculo(foto.passagem, foto.tipo, foto.confianca)
+        // Os outros veículos da foto, cada um pela passagem dele: é o que deixa
+        // dar nome ao caminhão e ao carro do mesmo quadro (2026-10-05).
+        const naFoto = (foto.naFoto ?? []).flatMap((outro) => {
+          const passagemId = passagemDoVeiculo.get(outro.passagem)
+          return passagemId === undefined
+            ? []
+            : [
+                {
+                  passagemId,
+                  x: outro.x,
+                  y: outro.y,
+                  w: outro.w,
+                  h: outro.h,
+                  ...(outro.confianca === undefined
+                    ? {}
+                    : { confianca: outro.confianca }),
+                },
+              ]
+        })
+        if (naFoto.length > 0) passagens.anotarVeiculosNaFoto(id, naFoto)
         servidor.log.info(
           {
             camera: nome(),

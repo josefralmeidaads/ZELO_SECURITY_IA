@@ -829,6 +829,36 @@ export const VeiculoDaPassagemSchema = z.object({
   conhecido: z.string().nullable().optional(),
   /** A segunda foto é a placa — ou o veículo inteiro, sem placa legível. */
   ampliadaEPlaca: z.boolean(),
+  /**
+   * Todos os veículos desta foto, este inclusive — cada um com a sua
+   * passagem, para o dono dar nome a cada um (2026-10-05).
+   */
+  naFoto: z
+    .array(
+      z.object({
+        /** A passagem deste veículo: é ela que o `passagem.nomear` recebe. */
+        id: z.string(),
+        tipo: TipoDeVeiculoSchema,
+        caixa: z.object({
+          x: z.number(),
+          y: z.number(),
+          w: z.number(),
+          h: z.number(),
+          confianca: z.number().optional(),
+        }),
+        placa: z.string().optional(),
+        placaCerta: z.boolean(),
+        cor: z.string().optional(),
+        /** O nome: o dado nesta passagem, ou o que a placa já tinha. */
+        nome: z.string().optional(),
+        /** Tem a foto ampliada (placa, ou o veículo inteiro). */
+        temAmpliada: z.boolean(),
+        ampliadaEPlaca: z.boolean(),
+        /** É o veículo desta passagem. */
+        esta: z.boolean(),
+      }),
+    )
+    .optional(),
 })
 
 /**
@@ -865,7 +895,47 @@ export const PassagemDaCameraSchema = z.object({
   amostras: z.object({ rostos: z.number(), roupas: z.number() }).optional(),
   /** Passagem de veículo; ausente, é de gente. */
   veiculo: VeiculoDaPassagemSchema.optional(),
+  /**
+   * Cada pessoa da passagem — com duas ou mais na cena, o dono escolhe uma
+   * por uma para dar nome (2026-10-05). Ausente nas passagens de veículo.
+   */
+  pessoas: z.array(z.lazy(() => PessoaDaPassagemSchema)).optional(),
 })
+
+/** Uma das pessoas de uma passagem. */
+export const PessoaDaPassagemSchema = z.object({
+  /** É por ela que o `passagem.nomear` diz de quem é o nome. */
+  chave: z.string(),
+  /** É a pessoa que a foto escolheu — a do recorte ampliado. */
+  daFoto: z.boolean(),
+  /** Onde ela está na foto inteira, de 0 a 1; ausente em quem veio depois. */
+  caixa: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      w: z.number(),
+      h: z.number(),
+      /** A confiança escrita na caixa da foto: "Pessoa 85%". */
+      confianca: z.number().optional(),
+    })
+    .optional(),
+  /** As fotos pequenas dela: o sufixo de `/camera/fotos/<id>/…`. */
+  fotoDoRosto: z.string().optional(),
+  fotoDoCorpo: z.string().optional(),
+  rostos: z.number(),
+  roupas: z.number(),
+  /** O que o dono respondeu: nome, `null` para "não conheço", ausente se nada. */
+  nome: z.string().nullable().optional(),
+  reconhecida: z
+    .object({
+      nome: z.string(),
+      semelhanca: z.number(),
+      por: z.enum(['rosto', 'aparencia']),
+    })
+    .optional(),
+})
+
+export type PessoaDaPassagem = z.infer<typeof PessoaDaPassagemSchema>
 
 export type PassagemDaCamera = z.infer<typeof PassagemDaCameraSchema>
 
@@ -1052,6 +1122,8 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     conhece: z.boolean(),
     /** Obrigatório com `conhece`. */
     nome: z.string().trim().min(1).max(40).optional(),
+    /** De qual das pessoas da passagem é o nome. Ausente: a da foto. */
+    pessoa: z.string().max(16).optional(),
   }),
   /** Esquecer alguém de verdade: nome e todas as fotos do rosto. */
   z.object({ tipo: z.literal('rosto.esquecer'), nome: z.string() }),

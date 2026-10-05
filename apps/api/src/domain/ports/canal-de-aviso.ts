@@ -123,9 +123,14 @@ export interface AmostraDaPassagem {
 /** O que se sabe de cada passagem, para nomeá-la depois. */
 export interface RegistroDePassagens {
   assinaturasDe(id: string): Assinaturas | undefined
-  /** A foto e todo rosto e roupa revistos da pessoa fotografada — o que nomear ensina. */
-  amostrasDe?(id: string): AmostraDaPassagem[]
+  /**
+   * O que nomear ensina: a foto e todo rosto e roupa revistos. Sem `pessoa`,
+   * os da pessoa fotografada; com ela (a chave de uma das pessoas da
+   * passagem), só os dela.
+   */
+  amostrasDe?(id: string, pessoa?: string): AmostraDaPassagem[]
   /** As fotos pequenas da passagem, que viram as da amostra se o dono nomear. */
   miniaturasDe(id: string): { miniatura?: Uint8Array; corpo?: Uint8Array }
-  marcar(id: string, nome: string | null): void
+  /** O nome dado pelo dono — à passagem, ou a uma das pessoas dela. */
+  marcar(id: string, nome: string | null, pessoa?: string): void
 }

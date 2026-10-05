@@ -47,6 +47,28 @@ export interface FotoNaCamera {
   /** Está agora na zona da campainha / da invasão (2026-10-03). */
   readonly naPorta?: boolean
   readonly naInvasao?: boolean
+  /**
+   * Todos os que estão na foto (2026-10-05): a caixa de cada um e, dos que
+   * não são o fotografado, o rosto e a roupa — para o dono dar nome a cada um.
+   */
+  readonly pessoas?: readonly PessoaNaFoto[]
+}
+
+/** Uma das pessoas da foto: onde está e, se analisada, o rosto e a roupa. */
+export interface PessoaNaFoto {
+  readonly trilha: number
+  /** De 0 a 1, a partir do canto de cima à esquerda. */
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  /** A confiança escrita na caixa da foto. */
+  readonly confianca?: number
+  readonly assinatura?: readonly number[]
+  readonly aparencia?: readonly number[]
+  readonly qualidade?: number
+  readonly miniatura?: Uint8Array
+  readonly corpo?: Uint8Array
 }
 
 /** Alguém chegou à grade da varanda vindo da rua — a campainha. */
@@ -94,6 +116,15 @@ export interface FotoDoVeiculoNaCamera extends VeiculoNaCamera {
   readonly certezaDaPlaca?: number
   readonly leituras: number
   readonly cor?: string
+  /** Todos os veículos da foto, pelo número da passagem de cada um. */
+  readonly naFoto?: readonly {
+    readonly passagem: number
+    readonly x: number
+    readonly y: number
+    readonly w: number
+    readonly h: number
+    readonly confianca?: number
+  }[]
 }
 
 /** Uma amostra do cadastro da Biometria, vinda da ponte. */
@@ -624,6 +655,7 @@ export class PonteDaCamera implements ControleDaCamera {
       confianca?: unknown
       quantidade?: unknown
       foto?: unknown
+      pessoas?: unknown
       rosto?: unknown
       assinatura?: unknown
       aparencia?: unknown
@@ -647,6 +679,7 @@ export class PonteDaCamera implements ControleDaCamera {
       certezaDaPlaca?: unknown
       leituras?: unknown
       cor?: unknown
+      veiculos?: unknown
       naPorta?: unknown
       naInvasao?: unknown
     }
@@ -687,6 +720,9 @@ export class PonteDaCamera implements ControleDaCamera {
         ...(typeof evento.trilha === 'number' ? { trilha: evento.trilha } : {}),
         ...biometria(evento),
         ...naZona(evento),
+        ...(Array.isArray(evento.pessoas)
+          ? { pessoas: pessoasDaFoto(evento.pessoas) }
+          : {}),
       })
       // Não repassado: são ~250KB de foto que o painel não usa — ele já está
       // vendo a câmera.
@@ -795,6 +831,9 @@ export class PonteDaCamera implements ControleDaCamera {
           : {}),
         leituras: typeof evento.leituras === 'number' ? evento.leituras : 0,
         ...(typeof evento.cor === 'string' ? { cor: evento.cor } : {}),
+        ...(Array.isArray(evento.veiculos)
+          ? { naFoto: veiculosDaFoto(evento.veiculos) }
+          : {}),
       })
       // Não repassado: as fotos pesam, e o painel já está vendo a câmera.
       return
@@ -889,6 +928,67 @@ function biometria(evento: {
       ? { corpo: Buffer.from(evento.corpo, 'base64') }
       : {}),
   }
+}
+
+/** Os veículos da foto, só os que vieram inteiros: passagem e caixa. */
+function veiculosDaFoto(
+  brutos: readonly unknown[],
+): NonNullable<FotoDoVeiculoNaCamera['naFoto']>[number][] {
+  return brutos.flatMap((bruto) => {
+    if (typeof bruto !== 'object' || bruto === null) return []
+    const { passagem, x, y, w, h, confianca } = bruto as Record<string, unknown>
+    if (
+      typeof passagem !== 'number' ||
+      typeof x !== 'number' ||
+      typeof y !== 'number' ||
+      typeof w !== 'number' ||
+      typeof h !== 'number'
+    ) {
+      return []
+    }
+    return [
+      {
+        passagem,
+        x,
+        y,
+        w,
+        h,
+        ...(typeof confianca === 'number' ? { confianca } : {}),
+      },
+    ]
+  })
+}
+
+/** As pessoas da foto, só as que vieram inteiras: trilha e caixa. */
+function pessoasDaFoto(brutas: readonly unknown[]): PessoaNaFoto[] {
+  return brutas.flatMap((bruta): PessoaNaFoto[] => {
+    if (typeof bruta !== 'object' || bruta === null) return []
+    const pessoa = bruta as Record<string, unknown>
+    const { trilha, x, y, w, h } = pessoa
+    if (
+      typeof trilha !== 'number' ||
+      typeof x !== 'number' ||
+      typeof y !== 'number' ||
+      typeof w !== 'number' ||
+      typeof h !== 'number'
+    ) {
+      return []
+    }
+    const { assinatura, aparencia, confianca } = pessoa
+    return [
+      {
+        trilha,
+        x,
+        y,
+        w,
+        h,
+        ...(typeof confianca === 'number' ? { confianca } : {}),
+        ...(numeros(assinatura) ? { assinatura } : {}),
+        ...(numeros(aparencia) ? { aparencia } : {}),
+        ...biometria(pessoa),
+      },
+    ]
+  })
 }
 
 function amostraDaPonte(

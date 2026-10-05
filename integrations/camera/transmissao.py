@@ -292,6 +292,9 @@ GOP = 30
 
 FILA_DE_DECODE = 15
 
+# Quantas pessoas da foto ganham caixa e análise própria (`_pessoas_da_foto`).
+PESSOAS_NA_FOTO = 6
+
 # A vazão do H.264 que vai ao painel, para 1080p — o tamanho das Yoosee.
 TAXA_DE_BITS = 5_000_000
 # Imagem maior leva mais, na mesma proporção: a XM de duas lentes manda
@@ -1068,7 +1071,16 @@ class Transmissao:
         if not candidatas:
             return
         self._ultima_revista = agora
-        pessoa = max(candidatas, key=lambda p: p.h)
+        # A de menos revistas primeiro (e, empatando, a maior): era sempre a
+        # maior, e com duas pessoas atrás do balcão uma juntava 10 rostos e a
+        # outra 1 (2026-10-05). Agora a vez gira entre todas.
+        pessoa = min(
+            candidatas,
+            key=lambda p: (
+                self._revistas.get(p.id, 0) + self._roupas_revistas.get(p.id, 0),
+                -p.h,
+            ),
+        )
         try:
             analise = self._rostos.analisar(bgr, pessoa)
         except Exception as erro:  # noqa: BLE001 — rever é bônus, nunca derruba
@@ -1782,9 +1794,31 @@ class Transmissao:
                     "certezaDaPlaca": vencedora[1] if vencedora else None,
                     "leituras": vencedora[2] if vencedora else 0,
                     "cor": cor,
+                    # Todos os veículos desta foto, pelo número da passagem de
+                    # cada um: o dono dá nome a cada um, e não só ao da foto
+                    # (2026-10-05: o caminhão e o Palio no mesmo quadro).
+                    "veiculos": self._veiculos_da_foto(veiculos),
                 }
             )
         )
+
+    def _veiculos_da_foto(self, veiculos) -> list[dict]:  # noqa: ANN001
+        lista: list[dict] = []
+        for veiculo in veiculos:
+            dono = self._vigia_de_veiculos.da_trilha(veiculo.id)
+            if dono is None:
+                continue
+            lista.append(
+                {
+                    "passagem": dono.numero,
+                    "x": round(veiculo.x, 4),
+                    "y": round(veiculo.y, 4),
+                    "w": round(veiculo.w, 4),
+                    "h": round(veiculo.h, 4),
+                    "confianca": round(veiculo.confianca, 3),
+                }
+            )
+        return lista
 
     def _avisar_placa(self, passagem: PassagemDeVeiculo) -> None:
         """A placa ficou certa depois da foto: vai à API com a ampliada dela."""
@@ -1971,6 +2005,20 @@ class Transmissao:
         self._candidato = None
         self._melhor = None
         mais_certa = fotografada or max(pessoas, key=lambda p: p.confianca)
+        # Quem está no quadro sem número do rastreador (ele ainda não firmou a
+        # trilha) ganha um número negativo, só desta foto: sem ele, a pessoa
+        # não tinha caixa nem cartão — o motociclista de 67% do Canal 1
+        # (2026-10-05). Negativo nunca colide com uma trilha de verdade.
+        numerados: list[Pessoa] = []
+        for indice, pessoa in enumerate(pessoas):
+            numerados.append(
+                pessoa if pessoa.id is not None else replace(pessoa, id=-(indice + 1))
+            )
+        mais_certa = next(
+            (n for p, n in zip(pessoas, numerados, strict=True) if p is mais_certa),
+            mais_certa,
+        )
+        pessoas = numerados
         foto = None
         try:
             foto = base64.b64encode(fotografar(bgr, pessoas)).decode("ascii")
@@ -2009,6 +2057,7 @@ class Transmissao:
                     # se reconhecer.
                     "trilha": mais_certa.id,
                     **self._na_zona(mais_certa),
+                    "pessoas": self._pessoas_da_foto(bgr, pessoas, mais_certa),
                 }
             )
         )
@@ -2025,6 +2074,46 @@ class Transmissao:
             threading.Thread(
                 target=self._melhorar_rosto, args=(bgr, marcos), name="camera-ia", daemon=True
             ).start()
+
+    def _pessoas_da_foto(self, bgr, pessoas: list[Pessoa], fotografada: Pessoa) -> list[dict]:  # noqa: ANN001
+        """Todos os que estão na foto — para o dono dar nome a cada um.
+
+        Pedido do Jose em 2026-10-05: com duas pessoas atrás do balcão, a foto
+        só deixava nomear uma. De cada pessoa vai a caixa (é onde a tela deixa
+        clicar) e, dos que não são o fotografado — esse já vai no evento —, o
+        rosto e a roupa tirados **deste mesmo quadro** (~20 ms cada).
+
+        Até `PESSOAS_NA_FOTO`, as de maior confiança: uma multidão não vira
+        dezenas de análises na thread da detecção.
+        """
+        lista: list[dict] = []
+        for pessoa in sorted(pessoas, key=lambda p: -p.confianca)[:PESSOAS_NA_FOTO]:
+            if pessoa.id is None:
+                continue
+            item: dict = {
+                "trilha": pessoa.id,
+                "x": round(pessoa.x, 4),
+                "y": round(pessoa.y, 4),
+                "w": round(pessoa.w, 4),
+                "h": round(pessoa.h, 4),
+                # A confiança que a foto escreve na caixa: o cartão repete
+                # ("Pessoa 85%") para o dono achar quem é quem.
+                "confianca": round(pessoa.confianca, 3),
+            }
+            if pessoa.id != fotografada.id and self._rostos is not None:
+                try:
+                    analise = self._rostos.analisar(bgr, pessoa)
+                except Exception as erro:  # noqa: BLE001 — a caixa ainda vai
+                    print(f"[camera] o recorte de outra pessoa da foto falhou: {erro}")
+                    analise = None
+                if analise is not None:
+                    item |= {
+                        "assinatura": analise.assinatura,
+                        "aparencia": analise.aparencia,
+                        **_biometria(analise),
+                    }
+            lista.append(item)
+        return lista
 
     def _melhorar_rosto(self, bgr, marcos) -> None:  # noqa: ANN001
         """O rosto da foto refeito pelo GFPGAN — só para ver (`rosto.melhorar`)."""

@@ -125,3 +125,72 @@ test('a "Chamada": sem nome e sem rosto reconhecido; o teto não apaga pendente'
     fim()
   }
 })
+
+test('várias pessoas na foto: cada uma ganha o próprio nome e as próprias amostras', () => {
+  const { arquivo, fim } = pasta()
+  try {
+    const { id } = arquivo.abrir({ confianca: 0.9, quantidade: 2 })
+    arquivo.fotografar(id, {
+      original: FOTO,
+      assinaturas: { rosto: ROSTO_A },
+      trilha: 1,
+      caixas: [
+        { trilha: 1, x: 0.4, y: 0.2, w: 0.1, h: 0.3 },
+        { trilha: 2, x: 0.1, y: 0.3, w: 0.1, h: 0.3 },
+      ],
+    })
+    arquivo.guardarAmostra(id, { trilha: 2, assinaturas: { rosto: ROSTO_B } })
+    arquivo.guardarAmostra(id, { trilha: 2, assinaturas: { aparencia: ROUPA } })
+
+    const pessoas = arquivo.pessoasDe(id)
+    assert.deepEqual(
+      pessoas.map((pessoa) => [pessoa.chave, pessoa.daFoto]),
+      // Da esquerda para a direita na foto.
+      [
+        ['p2', false],
+        ['p1', true],
+      ],
+    )
+    // Só as amostras da segunda pessoa — nada da primeira.
+    const daSegunda = arquivo.amostrasDe(id, 'p2')
+    assert.equal(daSegunda.length, 2)
+    assert.equal(
+      daSegunda.some((amostra) => amostra.assinaturas.rosto === ROSTO_A),
+      false,
+    )
+
+    // Nomear a segunda não dá nome à passagem nem à primeira, e ela continua
+    // na Chamada: falta a primeira.
+    arquivo.marcar(id, 'Bruno', 'p2')
+    assert.equal(arquivo.ler(id)?.nome, undefined)
+    assert.equal(arquivo.pessoasDe(id)[0]?.nome, 'Bruno')
+    assert.equal(arquivo.pendentes().length, 1)
+
+    // A da foto: a passagem ganha o nome também, e sai da Chamada.
+    arquivo.marcar(id, 'José', 'p1')
+    assert.equal(arquivo.ler(id)?.nome, 'José')
+    assert.equal(arquivo.pendentes().length, 0)
+  } finally {
+    fim()
+  }
+})
+
+test('a foto pequena de uma amostra é servida; caminho inventado, não', () => {
+  const { arquivo, fim } = pasta()
+  try {
+    const { id } = arquivo.abrir({ confianca: 0.9, quantidade: 1 })
+    arquivo.guardarAmostra(id, {
+      trilha: 3,
+      assinaturas: { rosto: ROSTO_B },
+      miniatura: FOTO,
+    })
+    assert.deepEqual(
+      [...(arquivo.foto(id, 'amostra-1-rosto') ?? [])],
+      [1, 2, 3],
+    )
+    assert.equal(arquivo.foto(id, '../../.env'), undefined)
+    assert.equal(arquivo.foto(id, 'amostra-1-rosto/../x'), undefined)
+  } finally {
+    fim()
+  }
+})

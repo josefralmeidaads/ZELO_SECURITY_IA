@@ -22,6 +22,12 @@ import type {
   TipoDeVeiculo,
 } from '../../domain/services/veiculo.js'
 import {
+  agruparPessoas,
+  type AmostraDaPessoa,
+  type CaixaNaFoto,
+  type PessoaDaPassagem,
+} from '../../domain/services/pessoas-da-passagem.js'
+import {
   semelhanca,
   type Assinaturas,
   type Reconhecimento,
@@ -38,8 +44,13 @@ interface AmostraGuardada {
   readonly temCorpo: boolean
 }
 
-/** Amostras por passagem: o bastante para um rosto de vários ângulos. */
-const AMOSTRAS_POR_PASSAGEM = 30
+/**
+ * Amostras por pessoa (a trilha): o bastante para um rosto de vários ângulos.
+ * Era um teto só para a passagem inteira, e com duas pessoas em cena a
+ * primeira enchia as 30 e a segunda ficava sem nenhuma (2026-10-05).
+ */
+const AMOSTRAS_POR_TRILHA = 12
+const AMOSTRAS_POR_PASSAGEM = 60
 /** Duas amostras assim parecidas são a mesma — a segunda não acrescenta nada. */
 const AMOSTRA_REPETIDA = 0.97
 /**
@@ -95,9 +106,45 @@ export interface Passagem {
   readonly amostras?: readonly AmostraGuardada[]
   /** Passagem de veículo: o tipo, a placa, a cor e a consulta. */
   readonly veiculo?: VeiculoGuardado
+  /** Onde cada pessoa está na foto, pela trilha — o que a tela deixa clicar. */
+  readonly caixas?: readonly CaixaNaFoto[]
+  /**
+   * O que o dono respondeu de **cada pessoa** da passagem, pela chave dela:
+   * um nome, ou `null` para "não conheço" (2026-10-05).
+   */
+  readonly nomes?: Readonly<Record<string, string | null>>
+  /** Quem o reconhecimento achou em cada trilha, na hora. */
+  readonly reconhecidas?: Readonly<Record<string, Reconhecimento>>
+  /** Veículo: todos os veículos da foto, cada um pela passagem dele. */
+  readonly veiculosNaFoto?: readonly VeiculoNaFoto[]
 }
 
-export type QualFoto = 'original' | 'rosto' | 'rosto-ia' | 'placa'
+/** Um veículo da foto de outra passagem de veículo (2026-10-05). */
+export interface VeiculoNaFoto {
+  readonly passagemId: string
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly confianca?: number
+}
+
+/** `original`, `rosto`, `rosto-ia`, `placa` — ou a foto pequena de uma amostra. */
+export type QualFoto = string
+
+/**
+ * Os arquivos de foto que uma passagem tem. Nada de caminho vindo de fora: o
+ * nome tem de ser um destes.
+ */
+const FOTO_VALIDA =
+  /^(original|rosto|rosto-ia|placa|miniatura|corpo|amostra-\d{1,3}-(rosto|corpo))$/
+
+/** Uma das pessoas da passagem, com o que o dono e o reconhecimento disseram. */
+export interface PessoaComNome extends PessoaDaPassagem {
+  /** O nome dado pelo dono; `null`: não conhece; ausente: não respondeu. */
+  readonly nome?: string | null
+  readonly reconhecida?: Reconhecimento
+}
 
 /** Ids gerados aqui: tempo em base 36 e acaso. Nada de caminho vindo de fora. */
 const ID_VALIDO = /^[a-z0-9]{8,12}-[a-f0-9]{8}$/
@@ -242,6 +289,13 @@ export class ArquivoDePassagens
     })
   }
 
+  /** Os veículos que saíram na mesma foto deste. */
+  anotarVeiculosNaFoto(id: string, naFoto: readonly VeiculoNaFoto[]): void {
+    const passagem = this.ler(id)
+    if (passagem?.veiculo === undefined) return
+    this.#gravar({ ...passagem, veiculosNaFoto: naFoto })
+  }
+
   lerVeiculo(id: string): VeiculoDaPassagem | undefined {
     const passagem = this.ler(id)
     const veiculo = passagem?.veiculo
@@ -266,6 +320,8 @@ export class ArquivoDePassagens
       miniatura?: Uint8Array
       corpo?: Uint8Array
       trilha?: number
+      /** Todos os que estão na foto: é o que deixa escolher cada um. */
+      caixas?: readonly CaixaNaFoto[]
     },
   ): Passagem | undefined {
     const passagem = this.ler(id)
@@ -291,6 +347,7 @@ export class ArquivoDePassagens
       aparencia: dados.assinaturas.aparencia ?? null,
       qualidade: dados.assinaturas.qualidade ?? null,
       ...(dados.trilha === undefined ? {} : { trilha: dados.trilha }),
+      ...(dados.caixas === undefined ? {} : { caixas: dados.caixas }),
     }
     this.#gravar(atualizada)
     return atualizada
@@ -316,12 +373,16 @@ export class ArquivoDePassagens
     if (rosto === undefined && aparencia === undefined) return
     const guardadas = passagem.amostras ?? []
     if (guardadas.length >= AMOSTRAS_POR_PASSAGEM) return
+    // O teto e a repetição são **da pessoa**: a roupa parecida de outro (um
+    // uniforme) não é repetição, e quem chegou depois ainda tem vez.
+    const daTrilha = guardadas.filter((outra) => outra.trilha === dados.trilha)
+    if (daTrilha.length >= AMOSTRAS_POR_TRILHA) return
     const repetida = (
       vetor: readonly number[] | undefined,
       campo: 'rosto' | 'aparencia',
     ): boolean =>
       vetor === undefined ||
-      guardadas.some((outra) => {
+      daTrilha.some((outra) => {
         const ja = outra[campo]
         return ja !== undefined && semelhanca(vetor, ja) >= AMOSTRA_REPETIDA
       })
@@ -356,9 +417,10 @@ export class ArquivoDePassagens
    * fotografada** — a trilha da foto. Sem trilha na foto, ou com amostras de
    * uma trilha só, todas: é uma pessoa só.
    */
-  amostrasDe(id: string): AmostraDaPassagem[] {
+  amostrasDe(id: string, pessoa?: string): AmostraDaPassagem[] {
     const passagem = this.ler(id)
     if (passagem === undefined) return []
+    if (pessoa !== undefined) return this.#amostrasDaPessoa(passagem, pessoa)
     const da = this.miniaturasDe(id)
     const foto: AmostraDaPassagem = {
       assinaturas: {
@@ -411,6 +473,78 @@ export class ArquivoDePassagens
         }
       }),
     ]
+  }
+
+  /** As amostras de **uma** das pessoas da passagem, com as fotos pequenas. */
+  #amostrasDaPessoa(passagem: Passagem, chave: string): AmostraDaPassagem[] {
+    const alvo = this.pessoasDe(passagem.id).find(
+      (pessoa) => pessoa.chave === chave,
+    )
+    if (alvo === undefined) return []
+    const ler = (nome: string): Uint8Array | undefined => {
+      const arquivo = join(this.pasta, passagem.id, nome)
+      return existsSync(arquivo) ? readFileSync(arquivo) : undefined
+    }
+    return alvo.amostras.map((amostra): AmostraDaPassagem => {
+      // A de número 0 é a da própria foto, guardada com outro nome.
+      const miniatura = amostra.temMiniatura
+        ? ler(
+            amostra.i === 0
+              ? 'miniatura.jpg'
+              : `amostra-${String(amostra.i)}-rosto.jpg`,
+          )
+        : undefined
+      const corpo = amostra.temCorpo
+        ? ler(
+            amostra.i === 0
+              ? 'corpo.jpg'
+              : `amostra-${String(amostra.i)}-corpo.jpg`,
+          )
+        : undefined
+      return {
+        assinaturas: {
+          ...(amostra.rosto === undefined ? {} : { rosto: amostra.rosto }),
+          ...(amostra.aparencia === undefined
+            ? {}
+            : { aparencia: amostra.aparencia }),
+          ...(amostra.qualidade === undefined
+            ? {}
+            : { qualidade: amostra.qualidade }),
+        },
+        ...(miniatura === undefined ? {} : { miniatura }),
+        ...(corpo === undefined ? {} : { corpo }),
+      }
+    })
+  }
+
+  /**
+   * As pessoas da passagem, cada uma com o que se sabe dela — o que a tela
+   * mostra para o dono escolher e dar nome (2026-10-05).
+   */
+  pessoasDe(id: string): PessoaComNome[] {
+    const passagem = this.ler(id)
+    if (passagem === undefined || passagem.veiculo !== undefined) return []
+    const pasta = join(this.pasta, id)
+    return pessoasDa(passagem, {
+      temMiniatura: existsSync(join(pasta, 'miniatura.jpg')),
+      temCorpo: existsSync(join(pasta, 'corpo.jpg')),
+    })
+  }
+
+  /** Quem o reconhecimento achou numa trilha. O rosto não cede à roupa. */
+  anotarReconhecimentoDaTrilha(
+    id: string,
+    trilha: number,
+    reconhecida: Reconhecimento,
+  ): void {
+    const passagem = this.ler(id)
+    if (passagem === undefined) return
+    const antes = passagem.reconhecidas?.[String(trilha)]
+    if (antes?.por === 'rosto' && reconhecida.por !== 'rosto') return
+    this.#gravar({
+      ...passagem,
+      reconhecidas: { ...passagem.reconhecidas, [String(trilha)]: reconhecida },
+    })
   }
 
   /**
@@ -466,7 +600,7 @@ export class ArquivoDePassagens
   }
 
   foto(id: string, qual: QualFoto): Buffer | undefined {
-    if (!ID_VALIDO.test(id)) return undefined
+    if (!ID_VALIDO.test(id) || !FOTO_VALIDA.test(qual)) return undefined
     const arquivo = join(this.pasta, id, `${qual}.jpg`)
     return existsSync(arquivo) ? readFileSync(arquivo) : undefined
   }
@@ -514,10 +648,22 @@ export class ArquivoDePassagens
     }
   }
 
-  marcar(id: string, nome: string | null): void {
+  marcar(id: string, nome: string | null, pessoa?: string): void {
     const passagem = this.ler(id)
     if (passagem === undefined) return
-    this.#gravar({ ...passagem, nome })
+    if (pessoa === undefined) {
+      this.#gravar({ ...passagem, nome })
+      return
+    }
+    // O nome de uma das pessoas. Sendo a da foto (ou a única), vale também
+    // como o nome da passagem — é o que o WhatsApp e as telas antigas leem.
+    const pessoas = this.pessoasDe(id)
+    const alvo = pessoas.find((item) => item.chave === pessoa)
+    this.#gravar({
+      ...passagem,
+      nomes: { ...passagem.nomes, [pessoa]: nome },
+      ...(alvo?.daFoto === true || pessoas.length <= 1 ? { nome } : {}),
+    })
   }
 
   #gravar(passagem: Passagem): void {
@@ -583,9 +729,70 @@ function pendente(passagem: Passagem): boolean {
       passagem.temFoto
     )
   }
+  // Várias pessoas: a passagem espera enquanto alguma delas, com rosto ou
+  // roupa para ensinar, não tiver nome nem rosto reconhecido.
+  const pessoas = pessoasDa(passagem, { temMiniatura: false, temCorpo: false })
+  if (pessoas.length >= 2) {
+    // Quem está na foto conta mesmo sem amostra: o dono quer dar nome a ele.
+    return pessoas.some(
+      (pessoa) =>
+        pessoa.nome === undefined && pessoa.reconhecida?.por !== 'rosto',
+    )
+  }
   return (
     passagem.nome === undefined &&
     passagem.reconhecida?.por !== 'rosto' &&
     (passagem.temFoto || (passagem.amostras?.length ?? 0) > 0)
   )
+}
+
+/**
+ * As pessoas de uma passagem (`agruparPessoas`), cada uma com o nome que o
+ * dono deu e com quem o reconhecimento achou que era.
+ */
+function pessoasDa(
+  passagem: Passagem,
+  daFoto: { temMiniatura: boolean; temCorpo: boolean },
+): PessoaComNome[] {
+  const amostraDaFoto: AmostraDaPessoa[] =
+    passagem.assinatura === null && passagem.aparencia === null
+      ? []
+      : [
+          {
+            i: 0,
+            trilha: passagem.trilha,
+            rosto: passagem.assinatura ?? undefined,
+            aparencia: passagem.aparencia ?? undefined,
+            qualidade: passagem.qualidade ?? undefined,
+            ...daFoto,
+          },
+        ]
+  return agruparPessoas({
+    trilhaDaFoto: passagem.trilha,
+    amostras: [...amostraDaFoto, ...(passagem.amostras ?? [])],
+    caixas: passagem.caixas ?? [],
+  }).map((pessoa): PessoaComNome => {
+    const daTrilha = pessoa.trilhas
+      .map((trilha) => passagem.reconhecidas?.[String(trilha)])
+      .filter((achada) => achada !== undefined)
+    // O rosto primeiro; na pessoa da foto vale também o da passagem.
+    const peloRosto = daTrilha.find((achada) => achada.por === 'rosto')
+    const daPassagem =
+      pessoa.daFoto && passagem.reconhecida !== null
+        ? passagem.reconhecida
+        : undefined
+    const reconhecida = peloRosto ?? daPassagem ?? daTrilha[0]
+    // A resposta à pessoa; na da foto, vale também a dada à passagem.
+    const nome =
+      passagem.nomes?.[pessoa.chave] !== undefined
+        ? passagem.nomes[pessoa.chave]
+        : pessoa.daFoto
+          ? passagem.nome
+          : undefined
+    return {
+      ...pessoa,
+      ...(nome === undefined ? {} : { nome }),
+      ...(reconhecida === undefined ? {} : { reconhecida }),
+    }
+  })
 }
