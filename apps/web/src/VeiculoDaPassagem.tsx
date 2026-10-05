@@ -2,6 +2,7 @@ import type { PassagemDaCamera, PedidoDeNotificacao } from '@zelo/contracts'
 import { useState } from 'react'
 
 import { enderecoHttp } from './api.js'
+import { VeiculosDaFoto } from './VeiculosDaFoto.js'
 
 type Veiculo = NonNullable<PassagemDaCamera['veiculo']>
 
@@ -217,6 +218,14 @@ export function VeiculoDaPassagem({
           )}
         </div>
       </form>
+
+      {veiculo.naFoto !== undefined && passagem.temFoto && (
+        <VeiculosDaFoto
+          naFoto={veiculo.naFoto}
+          fotoInteira={foto('')}
+          pedir={pedir}
+        />
+      )}
 
       {(erro ?? aviso) !== undefined && (
         <p

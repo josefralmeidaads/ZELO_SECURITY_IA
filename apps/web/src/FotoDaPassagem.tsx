@@ -6,6 +6,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket, enderecoHttp } from './api.js'
+import { PessoasDaPassagem } from './PessoasDaPassagem.js'
 import { VeiculoDaPassagem } from './VeiculoDaPassagem.js'
 
 type Passagem = Extract<EventoDeNotificacao, { tipo: 'passagem' }>
@@ -100,6 +101,31 @@ export function FotoDaPassagem({
         aviso={aviso}
         {...(aoAbrirVeiculos === undefined ? {} : { aoAbrirVeiculos })}
       />
+    )
+  }
+
+  // Duas ou mais pessoas na passagem: cada uma com o próprio nome — no PC e
+  // no celular que abriu pelo push (2026-10-05).
+  if (passagem !== undefined && (passagem.pessoas?.length ?? 0) >= 2) {
+    return (
+      <div className="flex flex-col gap-4">
+        <p className="text-sm">
+          {passagem.camera === undefined ? '' : `Câmera ${passagem.camera} · `}
+          {new Date(passagem.em).toLocaleString('pt-BR')} ·{' '}
+          {Math.round(passagem.confianca * 100)}% de confiança
+        </p>
+        <PessoasDaPassagem
+          passagem={passagem}
+          pedir={(pedido) => socket.current?.send(JSON.stringify(pedido))}
+        />
+        {aviso !== undefined && (
+          <p
+            className={`text-sm ${aviso.ok ? 'text-state-ok' : 'text-state-warn'}`}
+          >
+            {aviso.texto}
+          </p>
+        )}
+      </div>
     )
   }
 

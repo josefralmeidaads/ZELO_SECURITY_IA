@@ -6,6 +6,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket, enderecoHttp } from './api.js'
+import { PessoasDaPassagem } from './PessoasDaPassagem.js'
 
 /**
  * A "Chamada": quem passou pelas câmeras e ainda não tem nome — para o dono
@@ -118,6 +119,38 @@ function CartaoDaPassagem({
     return `${base}${base.includes('?') ? '&' : '?'}v=${passagem.temFoto ? 'f' : 'p'}`
   }
   const amostras = passagem.amostras
+
+  // Duas ou mais pessoas: um cartão para cada, e a foto com as caixas.
+  if ((passagem.pessoas?.length ?? 0) >= 2) {
+    return (
+      <li className="md:col-span-2 flex flex-col gap-2 border border-border p-3">
+        <p className="text-xs">
+          {passagem.camera === undefined ? '' : `Câmera ${passagem.camera} · `}
+          {new Date(passagem.em).toLocaleString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          })}
+          {aoAbrirFoto === undefined ? null : (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="cursor-pointer text-accent underline"
+                onClick={() => {
+                  aoAbrirFoto(passagem.id)
+                }}
+              >
+                ver as fotos grandes
+              </button>
+            </>
+          )}
+        </p>
+        <PessoasDaPassagem passagem={passagem} pedir={pedir} />
+      </li>
+    )
+  }
 
   return (
     <li className="flex flex-col gap-2 border border-border p-3">

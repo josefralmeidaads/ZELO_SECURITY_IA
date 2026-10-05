@@ -1,12 +1,14 @@
 import {
   EventoDeNotificacaoSchema,
   type CanaisDaCampainha,
+  type PassagemDaCamera,
   type PedidoDeNotificacao,
   type VeiculoConhecidoDoPainel,
 } from '@zelo/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { enderecoDoSocket, enderecoHttp } from './api.js'
+import { VeiculosDaFoto } from './VeiculosDaFoto.js'
 
 const TIPO: Record<VeiculoConhecidoDoPainel['tipo'], string> = {
   carro: 'Carro',
@@ -41,6 +43,8 @@ export function Veiculos(): React.JSX.Element {
   const [resultado, setResultado] = useState<
     { mensagem: string; ok: boolean } | undefined
   >()
+  // As passagens lidas, pelo id: é delas que vêm os outros veículos da foto.
+  const [lidas, setLidas] = useState<Record<string, PassagemDaCamera>>({})
 
   useEffect(() => {
     const aberto = new WebSocket(enderecoDoSocket('/notificacoes'))
@@ -55,6 +59,9 @@ export function Veiculos(): React.JSX.Element {
         setCanais(evento.data.veiculo)
       } else if (evento.data.tipo === 'resultado') {
         setResultado(evento.data)
+      } else if (evento.data.tipo === 'passagem') {
+        const lida = evento.data
+        setLidas((antes) => ({ ...antes, [lida.id]: lida }))
       }
     }
     return () => {
@@ -133,6 +140,7 @@ export function Veiculos(): React.JSX.Element {
                 key={veiculo.placa}
                 veiculo={veiculo}
                 pedir={pedir}
+                lidas={lidas}
               />
             ))}
           </ul>
@@ -148,6 +156,7 @@ export function Veiculos(): React.JSX.Element {
                 key={veiculo.placa}
                 veiculo={veiculo}
                 pedir={pedir}
+                lidas={lidas}
               />
             ))}
           </ul>
@@ -160,13 +169,21 @@ export function Veiculos(): React.JSX.Element {
 function CartaoDoVeiculo({
   veiculo,
   pedir,
+  lidas,
 }: {
   veiculo: VeiculoConhecidoDoPainel
   pedir: (pedido: PedidoDeNotificacao) => void
+  lidas: Readonly<Record<string, PassagemDaCamera>>
 }): React.JSX.Element {
   const [nome, setNome] = useState(veiculo.nome ?? '')
   const [vista, setVista] = useState(0)
   const passagem = veiculo.passagens[vista] ?? veiculo.passagens[0]
+  // A passagem à vista, para saber quem mais estava na foto.
+  const naFoto =
+    passagem === undefined ? undefined : lidas[passagem]?.veiculo?.naFoto
+  useEffect(() => {
+    if (passagem !== undefined) pedir({ tipo: 'passagem.ler', id: passagem })
+  }, [passagem, pedir])
   const foto = (qual: string): string =>
     enderecoHttp(`/camera/fotos/${encodeURIComponent(passagem ?? '')}${qual}`)
   const quando = (iso: string): string =>
@@ -325,6 +342,9 @@ function CartaoDoVeiculo({
           esquecer
         </button>
       </div>
+      {naFoto !== undefined && passagem !== undefined && (
+        <VeiculosDaFoto naFoto={naFoto} fotoInteira={foto('')} pedir={pedir} />
+      )}
     </li>
   )
 }
