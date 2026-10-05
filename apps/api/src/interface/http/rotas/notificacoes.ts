@@ -538,6 +538,9 @@ export function registrarRotasDeNotificacoes(
       case 'push.desvincular':
         push.desvincular(pedido.endpoint)
         break
+      case 'push.renomear':
+        push.renomear(pedido.endpoint, pedido.nome)
+        break
       case 'whatsapp.conectar':
         // Não aguardado: o QR chega pelo evento `mudou`, segundos depois.
         void whatsapp.conectar()
@@ -545,8 +548,8 @@ export function registrarRotasDeNotificacoes(
       case 'whatsapp.desconectar':
         await whatsapp.desconectar()
         return
-      case 'whatsapp.numero':
-        whatsapp.definirNumero(pedido.numero)
+      case 'whatsapp.numeros':
+        whatsapp.definirNumeros(pedido.numeros)
         return
       case 'alexa.conectar':
         // Sem sessão, o endereço do login chega pelo evento `mudou`.

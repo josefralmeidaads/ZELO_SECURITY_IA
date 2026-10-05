@@ -954,7 +954,8 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
       /** O texto do QR — o painel desenha. `null` fora de `aguardando_qr`. */
       qr: z.string().nullable(),
       erro: z.string().nullable(),
-      numero: z.string(),
+      /** Quem recebe os avisos e as perguntas — um ou mais celulares. */
+      numeros: z.array(z.string()).readonly(),
     }),
     /** A campainha nos Echos. */
     alexa: z.object({
@@ -1089,9 +1090,16 @@ export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
   z.object({ tipo: z.literal('push.desvincular'), endpoint: z.string() }),
   z.object({ tipo: z.literal('whatsapp.conectar') }),
   z.object({ tipo: z.literal('whatsapp.desconectar') }),
+  /** A lista inteira de números que recebem (até 5); vazia, ninguém recebe. */
   z.object({
-    tipo: z.literal('whatsapp.numero'),
-    numero: CelularBrasileiroSchema,
+    tipo: z.literal('whatsapp.numeros'),
+    numeros: z.array(CelularBrasileiroSchema).max(5),
+  }),
+  /** O nome que o aparelho do push mostra na lista ("Android da Maria"). */
+  z.object({
+    tipo: z.literal('push.renomear'),
+    endpoint: z.string(),
+    nome: z.string().trim().min(1).max(60),
   }),
   /**
    * Liga ou desliga a vigilância. `cameras`: os ids escolhidos, `null` para

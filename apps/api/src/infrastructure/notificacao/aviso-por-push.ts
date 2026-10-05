@@ -92,6 +92,17 @@ export class AvisoPorPush implements CanalDeAviso {
     ])
   }
 
+  /** O nome na lista: com dois Android, "Android" não diz qual é qual. */
+  renomear(endpoint: string, nome: string): void {
+    this.#gravar(
+      this.aparelhos().map((aparelho) =>
+        aparelho.assinatura.endpoint === endpoint
+          ? { ...aparelho, nome }
+          : aparelho,
+      ),
+    )
+  }
+
   desvincular(endpoint: string): void {
     this.#gravar(
       this.aparelhos().filter(

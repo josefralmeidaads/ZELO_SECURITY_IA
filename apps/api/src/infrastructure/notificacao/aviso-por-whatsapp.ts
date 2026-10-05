@@ -25,12 +25,40 @@ export interface RetratoDoWhatsApp {
   readonly estado: EstadoDoWhatsApp
   readonly qr: string | null
   readonly erro: string | null
-  readonly numero: string
+  readonly numeros: readonly string[]
 }
 
-const NUMERO = 'whatsapp.numero'
+/** A lista de números que recebem (2026-10-05: iPhone e Android juntos). */
+const NUMEROS = 'whatsapp.numeros'
+/** O número único de antes da lista — lido uma vez, para não perder. */
+const NUMERO_ANTIGO = 'whatsapp.numero'
 /** O número do Jose, dito no pedido: (32) 9 9850-9807. */
 const NUMERO_PADRAO = '+5532998509807'
+/** Cada número a mais é uma mensagem a mais por aviso, pela mesma conta. */
+export const MAXIMO_DE_NUMEROS = 5
+
+/**
+ * Os números guardados, sem repetidos. Sem a lista, o número único de antes
+ * (ou o padrão) — quem já tinha configurado não perde nada.
+ */
+export function lerNumeros(guardado: Pick<Guardado, 'ler'>): string[] {
+  const lista = guardado.ler(NUMEROS)
+  if (lista !== null) {
+    try {
+      const lidos = JSON.parse(lista) as unknown
+      if (Array.isArray(lidos)) {
+        return [
+          ...new Set(
+            lidos.filter((item): item is string => typeof item === 'string'),
+          ),
+        ].slice(0, MAXIMO_DE_NUMEROS)
+      }
+    } catch {
+      // Lista quebrada: cai no número antigo.
+    }
+  }
+  return [guardado.ler(NUMERO_ANTIGO) ?? NUMERO_PADRAO]
+}
 
 /** O `destroy()`/`logout()` podem nunca resolver com o Chromium travado. */
 const PRAZO_PARA_ENCERRAR_MS = 10_000
@@ -69,6 +97,7 @@ interface MensagemDaLib {
     readonly id: { readonly _serialized: string }
     readonly body?: string
   } | null>
+  getContact?(): Promise<{ readonly number?: string } | null>
 }
 
 /**
@@ -94,6 +123,11 @@ interface Conversa {
   /** Passagem de veículo: a descrição ("Carro Fiat Palio, cinza, placa …"). */
   readonly veiculo?: string
   readonly ate: number
+  /**
+   * A conversa de quem respondeu primeiro: o "qual é o nome?" vai só para
+   * ela. Antes da primeira resposta, a pergunta está em todos os números.
+   */
+  quem?: string
 }
 
 /**
@@ -131,7 +165,8 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
   readonly #conversas = new Map<string, Conversa>()
   /** Id da mensagem da pergunta → passagem: para quem responde citando. */
   readonly #perguntas = new Map<string, string>()
-  #destinoResolvido: { numero: string; id: string } | undefined
+  /** Número → id do WhatsApp, resolvido uma vez por `getNumberId`. */
+  readonly #resolvidos = new Map<string, string>()
   readonly #enviadas = new Set<string>()
 
   constructor(pasta: string, guardado: Guardado) {
@@ -151,16 +186,21 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
       estado: this.#estado,
       qr: this.#qr,
       erro: this.#erro,
-      numero: this.numero,
+      numeros: this.numeros,
     }
   }
 
-  get numero(): string {
-    return this.#guardado.ler(NUMERO) ?? NUMERO_PADRAO
+  get numeros(): string[] {
+    return lerNumeros(this.#guardado)
   }
 
-  definirNumero(numero: string): void {
-    this.#guardado.gravar(NUMERO, numero)
+  definirNumeros(numeros: readonly string[]): void {
+    this.#guardado.gravar(
+      NUMEROS,
+      JSON.stringify([...new Set(numeros)].slice(0, MAXIMO_DE_NUMEROS)),
+    )
+    // Quem saiu da lista não conta mais como conversa do Zelo.
+    this.#resolvidos.clear()
     this.#mudou()
   }
 
@@ -260,8 +300,10 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
         : sugestao === undefined
           ? `*Zelo*\nVocê conhece essa pessoa (passagem das ${hora})? Responda *SIM* ou *NÃO*.`
           : `*Zelo*\nParece ser *${sugestao}* (passagem das ${hora}). É essa pessoa? Responda *SIM* ou *NÃO*.`
-    const id = await this.#mandar(texto)
-    if (id !== undefined) this.#perguntas.set(id, passagemId)
+    // A pergunta vai a todos os números; cada uma, citada, leva à passagem.
+    for (const id of await this.#mandar(texto)) {
+      this.#perguntas.set(id, passagemId)
+    }
     this.#conversas.delete(passagemId)
     this.#conversas.set(passagemId, {
       estado: sugestao === undefined ? 'conhece' : 'confirma',
@@ -277,88 +319,160 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
     }
   }
 
-  /** A confirmação do nome, na mesma conversa. */
+  /**
+   * A confirmação do nome — para todos os números: quem não respondeu fica
+   * sabendo que a pergunta já tem resposta.
+   */
   async responder(texto: string): Promise<void> {
     await this.#mandar(`*Zelo*\n${texto}`)
   }
 
-  /** Devolve o id da mensagem — quando a lib o devolve (mídia não devolve). */
+  /**
+   * Manda para todos os números (ou só para `para`, ids já resolvidos) e
+   * devolve os ids das mensagens — quando a lib os devolve (mídia não
+   * devolve). Um número que falha não impede os outros; falhando todos, o
+   * erro sobe.
+   */
   async #mandar(
     texto: string,
     jpeg?: Uint8Array,
     arquivo = 'foto.jpg',
-  ): Promise<string | undefined> {
+    para?: readonly string[],
+  ): Promise<string[]> {
     const cliente = this.#cliente
     if (cliente === undefined || this.#estado !== 'conectado') {
       throw new Error('WhatsApp não conectado — pareie pelo painel.')
     }
-    const destino = await this.#destino(cliente)
-    const enviada =
-      jpeg === undefined
-        ? await cliente.sendMessage(destino, texto)
-        : await cliente.sendMessage(
-            destino,
-            new MessageMedia(
-              'image/jpeg',
-              Buffer.from(jpeg).toString('base64'),
-              arquivo,
-              jpeg.byteLength,
-            ),
-            { caption: texto },
-          )
-    // O que o próprio Zelo mandou não pode voltar como resposta do dono: na
-    // conversa "mensagens para mim", as duas coisas chegam como `fromMe`.
-    //
-    // `enviada` pode vir vazia: com o WhatsApp Web de setembro de 2026 a lib
-    // envia a mídia e devolve `undefined`. A foto chegou; só não há id para
-    // anotar — e a legenda dela nunca parece resposta de nome mesmo.
-    const id = (enviada as { id?: { _serialized?: string } } | undefined)?.id
-      ?._serialized
-    if (id === undefined) return undefined
-    this.#enviadas.add(id)
-    if (this.#enviadas.size > 200) {
-      const velha = this.#enviadas.values().next().value
-      if (velha !== undefined) this.#enviadas.delete(velha)
+    const destinos = para ?? (await this.#destinos(cliente))
+    const ids: string[] = []
+    const falhas: unknown[] = []
+    for (const destino of destinos) {
+      try {
+        const enviada =
+          jpeg === undefined
+            ? await cliente.sendMessage(destino, texto)
+            : await cliente.sendMessage(
+                destino,
+                new MessageMedia(
+                  'image/jpeg',
+                  Buffer.from(jpeg).toString('base64'),
+                  arquivo,
+                  jpeg.byteLength,
+                ),
+                { caption: texto },
+              )
+        // O que o próprio Zelo mandou não pode voltar como resposta do dono:
+        // na conversa "mensagens para mim", as duas coisas chegam `fromMe`.
+        //
+        // `enviada` pode vir vazia: com o WhatsApp Web de setembro de 2026 a
+        // lib envia a mídia e devolve `undefined`. A foto chegou; só não há
+        // id para anotar — e a legenda nunca parece resposta de nome mesmo.
+        const id = (enviada as { id?: { _serialized?: string } } | undefined)
+          ?.id?._serialized
+        if (id === undefined) continue
+        ids.push(id)
+        this.#enviadas.add(id)
+        if (this.#enviadas.size > 200) {
+          const velha = this.#enviadas.values().next().value
+          if (velha !== undefined) this.#enviadas.delete(velha)
+        }
+      } catch (erro) {
+        falhas.push(erro)
+      }
     }
-    return id
+    if (falhas.length > 0 && falhas.length === destinos.length) {
+      throw falhas[0]
+    }
+    return ids
   }
 
-  async #destino(cliente: ClienteDaLib): Promise<string> {
-    const numero = this.numero
-    if (this.#destinoResolvido?.numero === numero) {
-      return this.#destinoResolvido.id
+  /** Os ids de todos os números. Número fora do WhatsApp fica de fora. */
+  async #destinos(cliente: ClienteDaLib): Promise<string[]> {
+    const ids: string[] = []
+    const fora: string[] = []
+    for (const numero of this.numeros) {
+      const id = await this.#resolver(cliente, numero)
+      if (id === undefined) fora.push(numero)
+      else ids.push(id)
     }
+    if (ids.length === 0) {
+      throw new Error(
+        fora.length === 0
+          ? 'Nenhum número para receber — cadastre um no painel.'
+          : `Nenhum número está no WhatsApp: ${fora.join(', ')}.`,
+      )
+    }
+    return ids
+  }
+
+  async #resolver(
+    cliente: ClienteDaLib,
+    numero: string,
+  ): Promise<string | undefined> {
+    const salvo = this.#resolvidos.get(numero)
+    if (salvo !== undefined) return salvo
     const id = await cliente.getNumberId(numero.replace(/\D/g, ''))
-    if (id === null) {
-      throw new Error(`O número ${numero} não está no WhatsApp.`)
-    }
-    this.#destinoResolvido = { numero, id: id._serialized }
+    if (id === null) return undefined
+    this.#resolvidos.set(numero, id._serialized)
     return id._serialized
+  }
+
+  /**
+   * De qual conversa a mensagem é — o id para responder nela — ou `undefined`
+   * se não é de nenhum dos números (nem a "mensagens para mim").
+   *
+   * Pelo número do contato, e não só pelo id: quem responde de outra conta
+   * pode chegar como `…@lid`, que não bate com o `…@c.us` resolvido.
+   */
+  async #conversaDe(mensagem: MensagemDaLib): Promise<string | undefined> {
+    const ids = new Set(this.#resolvidos.values())
+    if (mensagem.fromMe) {
+      if (mensagem.from === mensagem.to) return mensagem.to
+      return ids.has(mensagem.to) ? mensagem.to : undefined
+    }
+    if (ids.has(mensagem.from)) return mensagem.from
+    try {
+      const contato = await mensagem.getContact?.()
+      const digitos = contato?.number?.replace(/\D/g, '')
+      if (digitos === undefined || digitos === '') return undefined
+      for (const [numero, id] of this.#resolvidos) {
+        if (numero.replace(/\D/g, '') === digitos) return id
+      }
+    } catch {
+      // Contato que não carrega: não é resposta.
+    }
+    return undefined
   }
 
   /**
    * Uma mensagem nova em qualquer conversa: é resposta ao chatbot?
    *
    * Três condições, cada uma fecha um erro: há conversa aberta (senão uma
-   * anotação qualquer para si mesmo viraria nome), é a conversa do número
-   * configurado (ou a "mensagens para mim"), e não foi o Zelo que mandou.
+   * anotação qualquer para si mesmo viraria nome), é a conversa de um dos
+   * números configurados (ou a "mensagens para mim"), e não foi o Zelo que
+   * mandou.
    */
   async #talvezResposta(mensagem: MensagemDaLib): Promise<void> {
     this.#esquecerVencidas()
     if (this.#conversas.size === 0) return
+    const cliente = this.#cliente
+    if (cliente !== undefined && this.#resolvidos.size === 0) {
+      await this.#destinos(cliente).catch(() => [])
+    }
     if (this.#enviadas.has(mensagem.id._serialized)) return
     if (mensagem.type !== 'chat') return
 
-    const destino = this.#destinoResolvido?.id
-    const daConversa = mensagem.fromMe
-      ? mensagem.to === destino || mensagem.from === mensagem.to
-      : mensagem.from === destino
-    if (!daConversa) return
+    const quem = await this.#conversaDe(mensagem)
+    if (quem === undefined) return
 
     const passagemId = await this.#qualPassagem(mensagem)
     const conversa =
       passagemId === undefined ? undefined : this.#conversas.get(passagemId)
     if (passagemId === undefined || conversa === undefined) return
+    // Com vários números, a conversa segue com quem respondeu primeiro.
+    if (conversa.quem !== undefined && conversa.quem !== quem) return
+    conversa.quem = quem
+    const soParaQuem = [quem]
 
     const resposta = simOuNao(mensagem.body)
     const nome = nomeRespondido(mensagem.body)
@@ -372,6 +486,9 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
           conversa.veiculo === undefined
             ? '*Zelo*\nEntão quem é? Responda o nome, ou *NÃO* para deixar como desconhecida.'
             : '*Zelo*\nEntão que nome dou a este veículo? Responda o nome, ou *NÃO* para deixar sem nome.',
+          undefined,
+          undefined,
+          soParaQuem,
         )
       } else if (typeof nome === 'string') {
         this.#concluir(passagemId, nome)
@@ -385,6 +502,9 @@ export class AvisoPorWhatsApp extends EventEmitter implements CanalDeAviso {
         conversa.veiculo === undefined
           ? `*Zelo*\nQual é o nome da pessoa da passagem das ${conversa.hora}?`
           : `*Zelo*\nQue nome dou ao veículo (${conversa.veiculo})? Ex.: "Palio do José".`,
+        undefined,
+        undefined,
+        soParaQuem,
       )
       return
     }

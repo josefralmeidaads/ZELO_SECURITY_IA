@@ -232,6 +232,8 @@ function Push({
   const [aqui, setAqui] = useState<string | undefined>()
   const [erro, setErro] = useState<string | undefined>()
   const [ocupado, setOcupado] = useState(false)
+  // Com dois Android, "Android" não diz qual é qual: o dono dá o nome.
+  const [nome, setNome] = useState(nomeDoAparelho)
 
   const suportado =
     window.isSecureContext &&
@@ -289,7 +291,7 @@ function Push({
         tipo: 'push.vincular',
         assinatura: { endpoint: json.endpoint, keys: { p256dh, auth } },
         origem: window.location.origin,
-        nome: nomeDoAparelho(),
+        nome: nome.trim() === '' ? nomeDoAparelho() : nome.trim(),
       })
       setAqui(json.endpoint)
     } catch (falha) {
@@ -304,7 +306,8 @@ function Push({
       <h3 className="rotulo-hud text-accent">push no celular</h3>
       <p className="text-xs text-muted-foreground">
         O aviso imediato: chegada e saída, com o tempo que a pessoa ficou. Tocar
-        na notificação abre a foto.
+        na notificação abre a foto. Vale para quantos celulares quiser — iPhone
+        ou Android: abra o painel em cada um e ative.
       </p>
 
       {!suportado ? (
@@ -334,14 +337,27 @@ function Push({
               </Botao>
             </>
           ) : (
-            <Botao
-              aoClicar={() => {
-                void ativar()
-              }}
-              desligado={ocupado}
-            >
-              {ocupado ? 'ativando…' : 'ativar neste aparelho'}
-            </Botao>
+            <>
+              <input
+                value={nome}
+                onChange={(evento) => {
+                  setNome(evento.target.value)
+                }}
+                maxLength={60}
+                aria-label="Nome deste aparelho"
+                placeholder="ex.: Android da Maria"
+                // 16px: abaixo disso o celular dá zoom ao focar.
+                className="w-52 border border-border bg-surface-muted px-2 py-1.5 text-base outline-none focus-visible:border-accent"
+              />
+              <Botao
+                aoClicar={() => {
+                  void ativar()
+                }}
+                desligado={ocupado}
+              >
+                {ocupado ? 'ativando…' : 'ativar neste aparelho'}
+              </Botao>
+            </>
           )}
         </div>
       )}
@@ -354,8 +370,17 @@ function Push({
               key={aparelho.endpoint}
               className="flex items-center justify-between gap-3 border border-border px-3 py-2 text-xs"
             >
-              <span>
-                {aparelho.nome}
+              <span className="flex min-w-0 items-center gap-2">
+                <NomeDoAparelho
+                  nome={aparelho.nome}
+                  aoRenomear={(novo) => {
+                    pedir({
+                      tipo: 'push.renomear',
+                      endpoint: aparelho.endpoint,
+                      nome: novo,
+                    })
+                  }}
+                />
                 {aparelho.endpoint === aqui ? ' · este' : ''}
               </span>
               <span className="text-muted-foreground">
@@ -390,6 +415,56 @@ function chaveEmBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
+/** O nome na lista de aparelhos — clicar deixa trocar. */
+function NomeDoAparelho({
+  nome,
+  aoRenomear,
+}: {
+  nome: string
+  aoRenomear: (nome: string) => void
+}): React.JSX.Element {
+  const [editando, setEditando] = useState<string | undefined>()
+  if (editando === undefined) {
+    return (
+      <button
+        type="button"
+        title="Trocar o nome deste aparelho"
+        className="cursor-pointer truncate text-left underline decoration-dotted"
+        onClick={() => {
+          setEditando(nome)
+        }}
+      >
+        {nome}
+      </button>
+    )
+  }
+  return (
+    <form
+      className="flex items-center gap-1"
+      onSubmit={(evento) => {
+        evento.preventDefault()
+        if (editando.trim() !== '' && editando.trim() !== nome) {
+          aoRenomear(editando.trim())
+        }
+        setEditando(undefined)
+      }}
+    >
+      <input
+        value={editando}
+        onChange={(evento) => {
+          setEditando(evento.target.value)
+        }}
+        maxLength={60}
+        aria-label="Novo nome do aparelho"
+        className="w-40 border border-border bg-surface-muted px-1.5 py-0.5 text-base outline-none focus-visible:border-accent"
+      />
+      <button type="submit" className="cursor-pointer text-accent">
+        ok
+      </button>
+    </form>
+  )
+}
+
 function nomeDoAparelho(): string {
   const agente = navigator.userAgent
   if (/iPhone/.test(agente)) return 'iPhone'
@@ -417,9 +492,10 @@ function WhatsApp({
   pedir: (pedido: PedidoDeNotificacao) => void
 }): React.JSX.Element {
   const whatsapp = estado.whatsapp
-  const [numero, setNumero] = useState(() => mascarar(whatsapp.numero))
-  const e164 = paraE164(numero)
-  const mudou = e164 !== undefined && e164 !== whatsapp.numero
+  const [novo, setNovo] = useState('')
+  const e164 = paraE164(novo)
+  const repetido = e164 !== undefined && whatsapp.numeros.includes(e164)
+  const cheio = whatsapp.numeros.length >= MAXIMO_DE_NUMEROS
 
   const cor =
     whatsapp.estado === 'conectado'
@@ -479,30 +555,82 @@ function WhatsApp({
         </div>
       )}
 
-      <label className="flex flex-col gap-1">
-        <span className="rotulo-hud">número que recebe</span>
-        <div className="flex items-center gap-2">
-          <input
-            type="tel"
-            inputMode="numeric"
-            value={numero}
-            onChange={(evento) => {
-              setNumero(mascarar(evento.target.value))
-            }}
-            placeholder="(32) 9 9850-9807"
-            className="w-48 border border-border bg-surface-muted px-2 py-1.5 text-sm outline-none focus-visible:border-accent"
-          />
-          {mudou && (
-            <Botao
-              aoClicar={() => {
-                pedir({ tipo: 'whatsapp.numero', numero: e164 })
-              }}
+      <div className="flex flex-col gap-2">
+        <span className="rotulo-hud">
+          números que recebem ({String(whatsapp.numeros.length)} de{' '}
+          {String(MAXIMO_DE_NUMEROS)})
+        </span>
+        <p className="text-xs text-muted-foreground">
+          Todos recebem a foto e o "você conhece?". Quem responder primeiro
+          segue a conversa do nome, e a confirmação chega a todos. iPhone ou
+          Android, tanto faz: é o número do WhatsApp.
+        </p>
+        {whatsapp.numeros.length === 0 && (
+          <p className="text-xs text-state-warn">
+            Nenhum número: o WhatsApp não manda aviso para ninguém.
+          </p>
+        )}
+        <ul className="flex flex-col gap-1">
+          {whatsapp.numeros.map((numero) => (
+            <li
+              key={numero}
+              className="flex w-fit items-center gap-4 border border-border px-3 py-1.5 text-sm"
             >
-              salvar
-            </Botao>
-          )}
-        </div>
-      </label>
+              <span data-numerico>{mascarar(numero)}</span>
+              <button
+                type="button"
+                className="cursor-pointer text-xs text-muted-foreground hover:text-state-error"
+                onClick={() => {
+                  pedir({
+                    tipo: 'whatsapp.numeros',
+                    numeros: whatsapp.numeros.filter(
+                      (outro) => outro !== numero,
+                    ),
+                  })
+                }}
+              >
+                remover
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!cheio && (
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(evento) => {
+              evento.preventDefault()
+              if (e164 === undefined || repetido) return
+              pedir({
+                tipo: 'whatsapp.numeros',
+                numeros: [...whatsapp.numeros, e164],
+              })
+              setNovo('')
+            }}
+          >
+            <input
+              type="tel"
+              inputMode="numeric"
+              value={novo}
+              onChange={(evento) => {
+                setNovo(mascarar(evento.target.value))
+              }}
+              placeholder="(32) 9 9999-9999"
+              aria-label="Novo número de WhatsApp"
+              className="w-48 border border-border bg-surface-muted px-2 py-1.5 text-base outline-none focus-visible:border-accent"
+            />
+            <button
+              type="submit"
+              disabled={e164 === undefined || repetido}
+              className="rotulo-hud cursor-pointer border border-accent-dim px-3 py-1.5 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              adicionar
+            </button>
+            {repetido && (
+              <span className="text-xs text-state-warn">já está na lista</span>
+            )}
+          </form>
+        )}
+      </div>
     </section>
   )
 }
@@ -511,6 +639,9 @@ function WhatsApp({
  * A máscara é só apresentação; o valor de verdade é E.164 — a regra do
  * imw-guiricema (`phoneInputToE164`/`e164ToPhoneInput`).
  */
+/** O mesmo teto da API (`aviso-por-whatsapp.ts`). */
+const MAXIMO_DE_NUMEROS = 5
+
 function mascarar(entrada: string): string {
   const digitos = entrada
     .replace(/\D/g, '')

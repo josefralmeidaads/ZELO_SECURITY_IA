@@ -188,6 +188,12 @@ do roteador principal.
   "salvo" e, respondido, sai da lista (Chamada, recentes de gente e de
   veículo, pessoas de uma foto); "mostrar os já respondidos" traz o resto
   para corrigir. Falta provar no iPhone com a aba voltando do segundo plano.
+- **Vários celulares no push e no WhatsApp — feito em 2026-10-05.** O push já
+  aceitava vários aparelhos; agora cada um tem nome próprio ("Android da
+  Maria"), dado ao ativar e trocado na lista. O WhatsApp recebe até 5
+  números: a foto e o "você conhece?" vão a todos, quem responde primeiro
+  segue a conversa do nome, e a confirmação volta a todos. Falta provar com
+  o Android de verdade e com resposta vinda de outro número (`@lid`).
 - **Câmera 5 aos trancos — medido em 2026-10-05.** A causa é a rede da
   câmera, não o Zelo: lendo o RTSP cru, 13–16 buracos de mais de 300 ms a
   cada 30 s (até 938 ms), ping de 71 ms de média e 282 ms de pico (o DVR: 31
