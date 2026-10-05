@@ -4,6 +4,7 @@ import {
   type LimitesDoPerfil,
   type PedidoDaMaquina,
   type PerfilDeMaquina,
+  type VideoNa,
 } from '@zelo/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -139,6 +140,9 @@ function Espera({ aoLiberar }: { aoLiberar: () => void }): React.JSX.Element {
     }
   }, [])
 
+  /** A escolha de vídeo desta tela; sem mexer, a da última vez. */
+  const [videoEscolhido, setVideo] = useState<VideoNa | undefined>()
+
   // Antes da primeira resposta: nada na tela — em 2,5 s isto se resolve.
   if (estado === undefined) {
     return <div className="min-h-screen bg-background" />
@@ -169,6 +173,8 @@ function Espera({ aoLiberar }: { aoLiberar: () => void }): React.JSX.Element {
           <Escolha
             estado={estado}
             falha={falha}
+            video={videoEscolhido ?? estado.escolhido?.video ?? 'auto'}
+            aoEscolherVideo={setVideo}
             aoAvaliar={() => {
               pedir({ tipo: 'avaliar', emulada: null, reler: true })
             }}
@@ -178,7 +184,7 @@ function Espera({ aoLiberar }: { aoLiberar: () => void }): React.JSX.Element {
                 tipo: 'escolher',
                 perfil,
                 emulada: null,
-                video: estado.escolhido?.video ?? 'auto',
+                video: videoEscolhido ?? estado.escolhido?.video ?? 'auto',
               })
             }}
           />
@@ -226,14 +232,24 @@ function Subindo({ perfil }: { perfil: PerfilDeMaquina }): React.JSX.Element {
   )
 }
 
+const VIDEOS: readonly { id: VideoNa; rotulo: string }[] = [
+  { id: 'auto', rotulo: 'automático' },
+  { id: 'gpu', rotulo: 'placa' },
+  { id: 'cpu', rotulo: 'processador' },
+]
+
 function Escolha({
   estado,
   falha,
+  video,
+  aoEscolherVideo,
   aoAvaliar,
   aoEntrar,
 }: {
   estado: Estado
   falha: string | undefined
+  video: VideoNa
+  aoEscolherVideo: (video: VideoNa) => void
   aoAvaliar: () => void
   aoEntrar: (perfil: PerfilDeMaquina) => void
 }): React.JSX.Element {
@@ -298,6 +314,44 @@ function Escolha({
             avaliar de novo
           </Botao>
         </div>
+      </section>
+
+      {/* À vista (2026-10-05): escondida aqui, a escolha "processador" de um
+          teste antigo voltava a cada início — e a Câmera 5, de 6 megapixels,
+          ia toda para a CPU numa máquina com RTX. */}
+      <section className="flex flex-col gap-2 border border-border px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="rotulo-hud mr-2 text-accent">vídeo das câmeras</h2>
+          {VIDEOS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={video === item.id}
+              onClick={() => {
+                aoEscolherVideo(item.id)
+              }}
+              className={`rotulo-hud cursor-pointer border px-2 py-1 transition-colors duration-150 ${
+                video === item.id
+                  ? 'border-accent bg-accent text-background'
+                  : 'border-accent-dim text-accent hover:border-accent'
+              }`}
+            >
+              {item.rotulo}
+            </button>
+          ))}
+        </div>
+        {video === 'cpu' && avaliacao?.placa != null ? (
+          <p className="text-xs text-state-warn">
+            Esta máquina tem placa ({avaliacao.placa.nome}), e o vídeo vai todo
+            para o processador: mais CPU para cada câmera. Automático é o
+            recomendado — o processador serve para testar uma máquina sem placa.
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Automático: a placa quando houver, o processador quando não. Vale
+            para o perfil que entrar agora.
+          </p>
+        )}
       </section>
 
       {avaliacao !== null && !estado.avaliando && (
