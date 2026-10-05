@@ -5,6 +5,7 @@ import type {
   CanalDeAviso,
 } from '../../domain/ports/canal-de-aviso.js'
 import type { Relogio } from '../../domain/ports/relogio.js'
+import { ContadorDeAvisos } from '../../domain/services/contador-de-avisos.js'
 import type {
   ConsultaDePlaca,
   RegistroDePassagensDeVeiculo,
@@ -26,12 +27,20 @@ import {
   fraseDaSaida,
   fraseDoVeiculo,
   marcaEModelo,
+  modeloDoVeiculo,
+  placaFalada,
   placaValida,
   rotuloDoTipo,
   type DadosDaPlaca,
   type QuemPassou,
   type TipoDeVeiculo,
 } from '../../domain/services/veiculo.js'
+import {
+  REGRAS_PADRAO,
+  textoDoAviso,
+  type ChaveDeModelo,
+  type RegrasDeAviso,
+} from '../../domain/value-objects/regras-de-aviso.js'
 import type { CanaisLigados } from './avisar-passagem-na-camera.js'
 
 /** A foto do veículo, como a ponte manda (`veiculo_foto`). */
@@ -93,6 +102,11 @@ interface EmCena {
   nome?: string | undefined
   /** Mesmo veículo de há pouco: a passagem existe, mas o Zelo não fala dela. */
   calada: boolean
+  /**
+   * Calada pelas regras do dono (o já identificado que não repete, ou o
+   * máximo de avisos): nem a saída é avisada.
+   */
+  semAviso?: boolean
 }
 
 /**
@@ -117,6 +131,8 @@ interface EmCena {
  */
 export class AvisarVeiculoNaCamera {
   readonly #emCena = new Map<string, EmCena>()
+  /** Quantos avisos cada placa já teve — para o máximo das regras. */
+  readonly #contador = new ContadorDeAvisos()
 
   constructor(
     private readonly deps: {
@@ -141,6 +157,13 @@ export class AvisarVeiculoNaCamera {
         pergunta: { readonly veiculo: string; readonly sugestao?: string },
       ) => Promise<void>
       readonly aoFalhar?: (canal: string, erro: unknown) => void
+      /**
+       * As regras do dono: repetir ou não o veículo já identificado, máximo,
+       * atraso e textos. Lidas a cada aviso. Ausente: as de sempre.
+       */
+      readonly regras?: () => RegrasDeAviso
+      /** A espera do atraso. Ausente: o relógio de verdade. */
+      readonly esperar?: (ms: number) => Promise<void>
       /**
        * O rótulo mudou depois da foto — a consulta atrasada, o nome dado
        * pelo dono: o overlay é atualizado com ele.
@@ -198,10 +221,16 @@ export class AvisarVeiculoNaCamera {
     )
     cena.placa = quem.placa
     cena.nome = quem.nome
-    cena.calada =
+    const deHaPouco =
       antes !== undefined &&
       antes.ultimaCamera === this.deps.camera() &&
       this.deps.relogio.agora().getTime() - antes.ultimaVez < MESMO_VEICULO_MS
+    // As regras do dono: o já identificado que não se repete, ou o máximo de
+    // avisos do mesmo veículo. O de há pouco não gasta aviso nenhum.
+    cena.semAviso =
+      !deHaPouco &&
+      (this.#jaIdentificadoCala(quem, antes) || !this.#cabeAviso(quem))
+    cena.calada = deHaPouco || cena.semAviso
     // A consulta passou da espera: os dados vêm numa segunda frase — ou, com
     // o veículo de há pouco, só no overlay.
     void consulta?.then((dados) => {
@@ -222,29 +251,35 @@ export class AvisarVeiculoNaCamera {
       return rotulo(quem)
     }
 
-    const frase = fraseDoVeiculo(quem)
-    const falados = this.#falar(frase)
-    const ligado = this.#ligado()
-    const canais = await this.#enviar(
-      [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
-        ligado(canal.nome),
-      ),
-      this.#aviso(foto.passagemId, quem, cena.hora, {
-        ...(foto.original === undefined ? {} : { original: foto.original }),
-        ...(foto.ampliada === undefined ? {} : { ampliada: foto.ampliada }),
-        ampliadaEPlaca: foto.ampliadaEPlaca,
-      }),
-    )
-    this.deps.aoRegistrar?.({
-      momento: 'foto',
-      passagemId: foto.passagemId,
-      ...(quem.placa === undefined ? {} : { placa: quem.placa }),
-      frase,
-      canais: { ...(await falados), ...canais },
+    await this.#comAtraso(async () => {
+      const frase = this.#texto(
+        'veiculo.fala',
+        this.#variaveis(quem, cena.hora, 'falada'),
+        fraseDoVeiculo(quem),
+      )
+      const falados = this.#falar(frase)
+      const ligado = this.#ligado()
+      const canais = await this.#enviar(
+        [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
+          ligado(canal.nome),
+        ),
+        this.#aviso(foto.passagemId, quem, cena.hora, {
+          ...(foto.original === undefined ? {} : { original: foto.original }),
+          ...(foto.ampliada === undefined ? {} : { ampliada: foto.ampliada }),
+          ampliadaEPlaca: foto.ampliadaEPlaca,
+        }),
+      )
+      this.deps.aoRegistrar?.({
+        momento: 'foto',
+        passagemId: foto.passagemId,
+        ...(quem.placa === undefined ? {} : { placa: quem.placa }),
+        frase,
+        canais: { ...(await falados), ...canais },
+      })
+      if (quem.placa !== undefined && ligado('whatsapp')) {
+        await this.#perguntar(foto.passagemId, cena.hora, quem)
+      }
     })
-    if (quem.placa !== undefined && ligado('whatsapp')) {
-      await this.#perguntar(foto.passagemId, cena.hora, quem)
-    }
     return rotulo(quem)
   }
 
@@ -259,7 +294,7 @@ export class AvisarVeiculoNaCamera {
       placaCerta: true,
       ...(lida.ampliada === undefined ? {} : { ampliada: lida.ampliada }),
     })
-    const { quem, consulta } = await this.#identificar(
+    const { quem, antes, consulta } = await this.#identificar(
       lida.passagemId,
       placa,
       anterior?.tipo ?? cena.tipo,
@@ -267,6 +302,12 @@ export class AvisarVeiculoNaCamera {
     )
     cena.placa = placa
     cena.nome = quem.nome
+    // Agora se sabe quem é: se é um já identificado que o dono mandou não
+    // repetir, a passagem cala daqui em diante — a saída inclusive.
+    if (!cena.calada && this.#jaIdentificadoCala(quem, antes)) {
+      cena.semAviso = true
+      cena.calada = true
+    }
     if (cena.calada) return rotulo(quem)
 
     const frase = fraseDaPlacaDepois(quem)
@@ -315,31 +356,74 @@ export class AvisarVeiculoNaCamera {
       ...(cena?.placa === undefined ? {} : { placa: cena.placa }),
       ...(cena?.nome === undefined ? {} : { nome: cena.nome }),
     }
-    const frase = fraseDaSaida(quem, duracaoFalada(duracaoS))
-    if (this.#ligado()('zelo')) this.deps.voz.dizer(frase)
-    this.deps.aoRegistrar?.({
-      momento: 'saida',
-      passagemId,
-      ...(cena?.placa === undefined ? {} : { placa: cena.placa }),
-      frase,
-    })
-    const ligado = this.#ligado()
+    if (cena?.semAviso === true) {
+      this.deps.aoRegistrar?.({
+        momento: 'saida',
+        passagemId,
+        ...(cena.placa === undefined ? {} : { placa: cena.placa }),
+        calada: true,
+      })
+      return
+    }
+    const artigoENome = `o ${rotuloDoTipo(tipo).toLowerCase()}`.replace(
+      /^o moto$/,
+      'a moto',
+    )
+    const chegada = cena === undefined ? '' : ` Chegou às ${cena.hora}.`
     const nome =
       cena?.nome ??
       (cena?.placa === undefined
         ? `O ${rotuloDoTipo(tipo).toLowerCase()}`
         : `${rotuloDoTipo(tipo)} ${cena.placa}`)
-    await this.#enviar(
-      [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
-        ligado(canal.nome),
-      ),
-      {
-        tipo: 'saida',
-        titulo: `${nome} saiu da câmera ${daCamera(camera)}`,
-        texto: `Permaneceu ${duracaoEscrita(duracaoS)} na câmera ${daCamera(camera)}.${cena === undefined ? '' : ` Chegou às ${cena.hora}.`}`,
+    // Espera o mesmo que a chegada esperou: senão sairia antes dela.
+    await this.#comAtraso(async () => {
+      const variaveis = (placa: (lida: string) => string) => ({
+        quem:
+          cena?.nome !== undefined && cena.placa !== undefined
+            ? `veículo ${cena.nome}`
+            : cena?.placa === undefined
+              ? artigoENome
+              : `${artigoENome} de placa ${placa(cena.placa)}`,
+        da_camera: daCamera(camera),
+        chegada,
+      })
+      const frase = this.#texto(
+        'veiculo.saida.fala',
+        { ...variaveis(placaFalada), duracao: duracaoFalada(duracaoS) },
+        fraseDaSaida(quem, duracaoFalada(duracaoS)),
+      )
+      if (this.#ligado()('zelo')) this.deps.voz.dizer(frase)
+      this.deps.aoRegistrar?.({
+        momento: 'saida',
         passagemId,
-      },
-    )
+        ...(cena?.placa === undefined ? {} : { placa: cena.placa }),
+        frase,
+      })
+      const ligado = this.#ligado()
+      const escritas = {
+        ...variaveis((lida) => lida),
+        duracao: duracaoEscrita(duracaoS),
+      }
+      await this.#enviar(
+        [...this.deps.imediatos, ...this.deps.comFoto].filter((canal) =>
+          ligado(canal.nome),
+        ),
+        {
+          tipo: 'saida',
+          titulo: this.#texto(
+            'veiculo.saida.titulo',
+            escritas,
+            `${nome} saiu da câmera ${daCamera(camera)}`,
+          ),
+          texto: this.#texto(
+            'veiculo.saida.texto',
+            escritas,
+            `Permaneceu ${duracaoEscrita(duracaoS)} na câmera ${daCamera(camera)}.${chegada}`,
+          ),
+          passagemId,
+        },
+      )
+    })
   }
 
   /**
@@ -516,9 +600,18 @@ export class AvisarVeiculoNaCamera {
     const original = fotos.original
     return {
       tipo: 'veiculo',
-      titulo: `🚗 ${quemE} na câmera ${daCamera(quem.camera)}`,
+      titulo: this.#texto(
+        'veiculo.titulo',
+        this.#variaveis(quem, hora, 'escrita'),
+        `🚗 ${quemE} na câmera ${daCamera(quem.camera)}`,
+      ),
+      // A consulta da placa segue embaixo do texto, reescrito ou não.
       texto: [
-        `${descricaoEscrita(quem)} às ${hora}.${jaVisto}`,
+        this.#texto(
+          'veiculo.texto',
+          this.#variaveis(quem, hora, 'escrita'),
+          `${descricaoEscrita(quem)} às ${hora}.${jaVisto}`,
+        ),
         ...(consulta === undefined ? [] : [consulta]),
       ].join('\n'),
       passagemId,
@@ -537,6 +630,93 @@ export class AvisarVeiculoNaCamera {
             },
           }),
     }
+  }
+
+  #regras(): RegrasDeAviso {
+    return this.deps.regras?.() ?? REGRAS_PADRAO
+  }
+
+  /** O texto que o dono reescreveu, ou o de sempre. */
+  #texto(
+    chave: ChaveDeModelo,
+    variaveis: Readonly<Record<string, string>>,
+    padrao: string,
+  ): string {
+    return textoDoAviso(this.#regras(), chave, variaveis, padrao)
+  }
+
+  /** O que os textos reescritos podem usar. A placa falada sai soletrada. */
+  #variaveis(
+    quem: QuemPassou,
+    hora: string,
+    placa: 'falada' | 'escrita',
+  ): Record<string, string> {
+    const veiculo = rotuloDoTipo(quem.tipo).toLowerCase()
+    const modelo =
+      quem.dados === undefined ? undefined : modeloDoVeiculo(quem.dados)
+    return {
+      quem: quem.nome ?? `${quem.tipo === 'moto' ? 'uma' : 'um'} ${veiculo}`,
+      veiculo,
+      placa:
+        quem.placa === undefined
+          ? 'não legível'
+          : placa === 'falada'
+            ? placaFalada(quem.placa)
+            : quem.placa,
+      cor: quem.cor === undefined ? '' : `, cor ${quem.cor}`,
+      modelo: modelo ?? '',
+      da_camera: daCamera(quem.camera),
+      hora,
+      descricao: descricaoEscrita(quem),
+    }
+  }
+
+  /**
+   * O veículo já identificado pela placa numa passagem anterior, e a regra
+   * do dono para ele: não repetir nunca, ou só depois de um intervalo.
+   */
+  #jaIdentificadoCala(
+    quem: QuemPassou,
+    antes: VeiculoConhecido | undefined,
+  ): boolean {
+    if (quem.placa === undefined || antes === undefined) return false
+    const { repetirIdentificado, intervaloDoIdentificadoMin } =
+      this.#regras().veiculo
+    if (!repetirIdentificado) return true
+    return (
+      intervaloDoIdentificadoMin > 0 &&
+      this.deps.relogio.agora().getTime() - antes.ultimaVez <
+        intervaloDoIdentificadoMin * 60_000
+    )
+  }
+
+  /** Cabe mais um aviso deste veículo — e, cabendo, já conta. */
+  #cabeAviso(quem: QuemPassou): boolean {
+    const { maximo, janelaMin } = this.#regras().veiculo
+    return this.#contador.gastar(
+      quem.placa ?? `sem-placa@${quem.camera.toLowerCase()}`,
+      this.deps.relogio.agora().getTime(),
+      maximo,
+      janelaMin * 60_000,
+    )
+  }
+
+  /**
+   * O aviso na hora (o padrão: quem chamou espera por ele) ou depois do
+   * atraso das regras — e aí ninguém espera.
+   */
+  async #comAtraso(avisar: () => Promise<void>): Promise<void> {
+    const segundos = this.#regras().veiculo.atrasoS
+    if (segundos <= 0) {
+      await avisar()
+      return
+    }
+    const aguardar = this.deps.esperar ?? esperar
+    void aguardar(segundos * 1000)
+      .then(avisar)
+      .catch((erro: unknown) => {
+        this.deps.aoFalhar?.('atraso', erro)
+      })
   }
 
   #cena(passagemId: string, tipo: TipoDeVeiculo): EmCena {

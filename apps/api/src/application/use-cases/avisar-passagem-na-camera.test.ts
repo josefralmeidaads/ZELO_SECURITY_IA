@@ -10,6 +10,11 @@ import type {
   Assinaturas,
   PessoaConhecida,
 } from '../../domain/services/reconhecer-rosto.js'
+import {
+  normalizarRegras,
+  REGRAS_PADRAO,
+  type RegrasDeAviso,
+} from '../../domain/value-objects/regras-de-aviso.js'
 import { AvisarPassagemNaCamera } from './avisar-passagem-na-camera.js'
 
 /** Vetores de rosto como amostras da biometria (cadastro, qualidade boa). */
@@ -44,7 +49,10 @@ function gravador(nome: string): CanalDeAviso & { recebidos: AvisoDaCamera[] } {
 function montar(
   conhecidas: PessoaConhecida[] = [],
   assinaturasDaPassagem?: Assinaturas,
+  regras: RegrasDeAviso = REGRAS_PADRAO,
 ) {
+  // Os atrasos pedidos: o teste solta cada um quando quiser.
+  const esperas: { ms: number; soltar: () => void }[] = []
   const push = gravador('push')
   const whatsapp = gravador('whatsapp')
   const falado: string[] = []
@@ -96,12 +104,18 @@ function montar(
       perguntas.push([id, sugestao])
       return Promise.resolve()
     },
+    regras: () => regras,
+    esperar: (ms) =>
+      new Promise<void>((soltar) => {
+        esperas.push({ ms, soltar })
+      }),
   })
   const avancar = (ms: number): void => {
     relogio.ms += ms
   }
   return {
     caso,
+    esperas,
     push,
     whatsapp,
     falado,
@@ -811,4 +825,200 @@ test('o que o Zelo diz, a Alexa diz: o nome que chega depois e a saída', async 
     falado,
   )
   assert.match(falado[2] ?? '', /permaneceu por onze segundos e saiu da câmera/)
+})
+
+// --- As regras do dono (2026-10-05) ----------------------------------------
+
+/** As regras de sempre com o que o teste muda. */
+function regrasCom(mudancas: {
+  pessoa?: Partial<RegrasDeAviso['pessoa']>
+  invasao?: Partial<RegrasDeAviso['invasao']>
+  textos?: RegrasDeAviso['textos']
+}): RegrasDeAviso {
+  return normalizarRegras({
+    ...REGRAS_PADRAO,
+    pessoa: { ...REGRAS_PADRAO.pessoa, ...mudancas.pessoa },
+    invasao: { ...REGRAS_PADRAO.invasao, ...mudancas.invasao },
+    textos: mudancas.textos ?? {},
+  })
+}
+
+/** Uma passagem inteira do José: detectou, fotografou e saiu. */
+async function passagemDoJose(
+  caso: AvisarPassagemNaCamera,
+  id: string,
+): Promise<void> {
+  await caso.detectou({ passagemId: id, confianca: 0.9, quantidade: 1 })
+  await caso.fotografou({
+    passagemId: id,
+    original: ORIGINAL,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+  })
+  await caso.saiu(15)
+}
+
+test('máximo de avisos da mesma pessoa: a passagem além dele cala inteira, e volta com a janela', async () => {
+  const { caso, falado, push, whatsapp, avancar } = montar(
+    [{ nome: NOME, rostos: amostras(ROSTO_DO_JOSE) }],
+    undefined,
+    regrasCom({ pessoa: { maximo: 1, janelaMin: 60 } }),
+  )
+
+  await passagemDoJose(caso, 'p1')
+  const ditas = falado.length
+  const noWhatsApp = whatsapp.recebidos.length
+  assert.equal(ditas, 2) // identificado + saída
+
+  // Dez minutos depois, de novo: só o push da detecção, que sai antes de se
+  // saber quem é. Nem fala, nem WhatsApp, nem saída.
+  avancar(10 * 60_000)
+  const pushes = push.recebidos.length
+  await passagemDoJose(caso, 'p2')
+  assert.equal(falado.length, ditas)
+  assert.equal(whatsapp.recebidos.length, noWhatsApp)
+  assert.deepEqual(
+    push.recebidos.slice(pushes).map((aviso) => aviso.tipo),
+    ['deteccao'],
+  )
+
+  // A janela andou: fala de novo.
+  avancar(60 * 60_000)
+  await passagemDoJose(caso, 'p3')
+  assert.equal(falado.length, ditas + 2)
+})
+
+test('máximo de avisos sem nome é por câmera, e a campainha toca do mesmo jeito', async () => {
+  const { caso, falado, push, tocadas } = montar(
+    [],
+    undefined,
+    regrasCom({ pessoa: { maximoSemNome: 1, janelaMin: 30 } }),
+  )
+  const desconhecida = async (id: string): Promise<void> => {
+    await caso.detectou({ passagemId: id, confianca: 0.8, quantidade: 1 })
+    await caso.fotografou({ passagemId: id, assinaturas: {} })
+  }
+  await desconhecida('p1')
+  await caso.saiu(5)
+  assert.equal(falado.length, 2)
+
+  const pushes = push.recebidos.length
+  await desconhecida('p2')
+  // Calada, até o push da detecção — o balde de gente sem nome já encheu.
+  assert.equal(falado.length, 2)
+  assert.equal(push.recebidos.length, pushes)
+
+  // A porta não entra na conta: é a campainha.
+  await caso.naPorta({ passagemId: 'p2' })
+  assert.equal(tocadas.length, 2) // zelo e alexa
+})
+
+test('o intervalo do mesmo nome é o das regras', async () => {
+  const { caso, falado, avancar } = montar(
+    [{ nome: NOME, rostos: amostras(ROSTO_DO_JOSE) }],
+    undefined,
+    regrasCom({ pessoa: { intervaloS: 30 } }),
+  )
+  // Sem foto: o nome chega pela primeira vez no meio da passagem.
+  await caso.detectou({ passagemId: 'p1', confianca: 0.9, quantidade: 1 })
+  caso.reviu({ trilha: 1, assinaturas: { rosto: ROSTO_DO_JOSE } })
+  assert.equal(falado.length, 1)
+  await caso.saiu(5)
+  const ditas = falado.length
+
+  // Outra passagem 10 s depois: com os 8 s de sempre falaria; com 30, não.
+  avancar(10_000)
+  await caso.detectou({ passagemId: 'p2', confianca: 0.9, quantidade: 1 })
+  caso.reviu({ trilha: 2, assinaturas: { rosto: ROSTO_DO_JOSE } })
+  assert.equal(falado.length, ditas)
+  avancar(25_000)
+  caso.reviu({ trilha: 3, assinaturas: { rosto: ROSTO_DO_JOSE } })
+  assert.equal(falado.length, ditas + 1)
+})
+
+test('texto reescrito vale no Zelo, na Alexa, no push e no WhatsApp; o resto fica como era', async () => {
+  const { caso, falado, anunciadas, push, whatsapp } = montar(
+    [{ nome: NOME, rostos: amostras(ROSTO_DO_JOSE) }],
+    undefined,
+    regrasCom({
+      textos: {
+        'pessoa.fala': 'Atenção: {nome} chegou {da_camera}{pela_roupa}.',
+        'pessoa.titulo': '{Nome} · {hora}',
+        'pessoa.saida.fala': '{Nome} foi embora depois de {duracao}.',
+      },
+    }),
+  )
+  await passagemDoJose(caso, 'p1')
+
+  assert.deepEqual(falado, [
+    `Atenção: ${NOME} chegou da entrada.`,
+    `${NOME} foi embora depois de quinze segundos.`,
+  ])
+  assert.deepEqual(
+    anunciadas.map(([, frase]) => frase),
+    falado,
+  )
+  const chegada = whatsapp.recebidos.find((aviso) => aviso.tipo === 'chegada')
+  assert.equal(chegada?.titulo, `${NOME} · 17:32`)
+  // O texto do WhatsApp não foi reescrito: é o de sempre.
+  assert.match(chegada.texto, /pelo rosto \(100% de semelhança\) às 17:32/)
+  assert.equal(
+    push.recebidos.at(-1)?.titulo,
+    `${NOME} saiu da câmera da entrada`,
+  )
+})
+
+test('atraso: o nome volta na hora, e a fala e o aviso só depois de soltar a espera', async () => {
+  const { caso, falado, whatsapp, esperas } = montar(
+    [{ nome: NOME, rostos: amostras(ROSTO_DO_JOSE) }],
+    undefined,
+    regrasCom({ pessoa: { atrasoS: 4 } }),
+  )
+  await caso.detectou({ passagemId: 'p1', confianca: 0.9, quantidade: 1 })
+  const reconhecida = await caso.fotografou({
+    passagemId: 'p1',
+    original: ORIGINAL,
+    assinaturas: { rosto: ROSTO_DO_JOSE },
+  })
+  // O nome no vídeo não espera o aviso.
+  assert.equal(reconhecida?.nome, NOME)
+  assert.deepEqual(falado, [])
+  assert.deepEqual(
+    esperas.map((espera) => espera.ms),
+    [4_000, 4_000], // o push da detecção e o aviso da foto
+  )
+
+  for (const espera of esperas) espera.soltar()
+  await new Promise((pronto) => setImmediate(pronto))
+  assert.equal(falado.length, 1)
+  assert.equal(whatsapp.recebidos.length, 1)
+})
+
+test('invasão: imediata por padrão; com atraso, a sirene espera — e a frase é a do dono', async () => {
+  const imediata = montar()
+  await imediata.caso.invadiu({ passagemId: 'p1' })
+  assert.equal(imediata.sirenes.length, 2)
+  assert.equal(imediata.esperas.length, 0)
+
+  const { caso, sirenes, esperas, push } = montar(
+    [],
+    undefined,
+    regrasCom({
+      invasao: { atrasoS: 3 },
+      textos: { 'invasao.fala': 'Alerta! {Quem} entrou {na_camera}.' },
+    }),
+  )
+  await caso.invadiu({ passagemId: 'p1' })
+  assert.equal(sirenes.length, 0)
+  assert.equal(push.recebidos.length, 0)
+  assert.deepEqual(
+    esperas.map((espera) => espera.ms),
+    [3_000],
+  )
+  esperas[0]?.soltar()
+  await new Promise((pronto) => setImmediate(pronto))
+  assert.deepEqual(sirenes, [
+    ['zelo', 'Alerta! Pessoa identificada entrou na entrada.'],
+    ['alexa', 'Alerta! Pessoa identificada entrou na entrada.'],
+  ])
+  assert.equal(push.recebidos[0]?.tipo, 'invasao')
 })

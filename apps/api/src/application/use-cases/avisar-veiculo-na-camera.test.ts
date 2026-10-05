@@ -12,6 +12,11 @@ import type {
   VeiculoDaPassagem,
 } from '../../domain/ports/veiculos.js'
 import type { DadosDaPlaca } from '../../domain/services/veiculo.js'
+import {
+  normalizarRegras,
+  REGRAS_PADRAO,
+  type RegrasDeAviso,
+} from '../../domain/value-objects/regras-de-aviso.js'
 import { AvisarVeiculoNaCamera } from './avisar-veiculo-na-camera.js'
 
 const PALIO: DadosDaPlaca = {
@@ -116,7 +121,10 @@ function passagensEmMemoria(): RegistroDePassagensDeVeiculo {
   }
 }
 
-function montar(dados: DadosDaPlaca | undefined = PALIO) {
+function montar(
+  dados: DadosDaPlaca | undefined = PALIO,
+  regras: RegrasDeAviso = REGRAS_PADRAO,
+) {
   const push = gravador('push')
   const whatsapp = gravador('whatsapp')
   const falado: string[] = []
@@ -155,6 +163,7 @@ function montar(dados: DadosDaPlaca | undefined = PALIO) {
       perguntas.push(pergunta)
       return Promise.resolve()
     },
+    regras: () => regras,
   })
   const passou = async (placa: string | undefined, placaCerta = true) => {
     const { id } = passagens.abrirVeiculo({
@@ -280,4 +289,81 @@ test('a saída diz quanto tempo ficou, pelo nome da placa', async () => {
     t.falado.at(-1) ?? '',
     /veículo Palio do José, placa .* permaneceu por cinco minutos na câmera do quintal/,
   )
+})
+
+// --- As regras do dono (2026-10-05) ----------------------------------------
+
+function regrasDoVeiculo(
+  veiculo: Partial<RegrasDeAviso['veiculo']>,
+  textos: RegrasDeAviso['textos'] = {},
+): RegrasDeAviso {
+  return normalizarRegras({
+    ...REGRAS_PADRAO,
+    veiculo: { ...REGRAS_PADRAO.veiculo, ...veiculo },
+    textos,
+  })
+}
+
+test('não repetir o já identificado: a segunda passagem da placa cala, a saída inclusive', async () => {
+  const t = montar(PALIO, regrasDoVeiculo({ repetirIdentificado: false }))
+  const primeira = await t.passou('HEO2C84')
+  await t.aviso.saiu(primeira.id, 30)
+  const ditas = t.falado.length
+  const pushes = t.push.recebidos.length
+  assert.equal(ditas, 2)
+
+  t.relogio.ms += 3 * 60 * 60_000
+  const segunda = await t.passou('HEO2C84')
+  await t.aviso.saiu(segunda.id, 30)
+  assert.equal(t.falado.length, ditas)
+  assert.equal(t.push.recebidos.length, pushes)
+  // O vídeo continua dizendo quem é.
+  assert.equal(segunda.rotulo.placa, 'HEO2C84')
+
+  // Outra placa é outro veículo: fala.
+  await t.passou('ABC1D23')
+  assert.equal(t.falado.length, ditas + 1)
+})
+
+test('repetir só depois do intervalo: 10 min calado, 40 min fala', async () => {
+  const t = montar(PALIO, regrasDoVeiculo({ intervaloDoIdentificadoMin: 30 }))
+  await t.passou('HEO2C84')
+  t.relogio.ms += 10 * 60_000
+  await t.passou('HEO2C84')
+  assert.equal(t.falado.length, 1)
+  t.relogio.ms += 40 * 60_000
+  await t.passou('HEO2C84')
+  assert.equal(t.falado.length, 2)
+})
+
+test('máximo de avisos do mesmo veículo dentro da janela', async () => {
+  const t = montar(PALIO, regrasDoVeiculo({ maximo: 2, janelaMin: 60 }))
+  for (let vez = 0; vez < 3; vez += 1) {
+    await t.passou('HEO2C84')
+    t.relogio.ms += 5 * 60_000
+  }
+  assert.equal(t.falado.length, 2)
+  t.relogio.ms += 60 * 60_000
+  await t.passou('HEO2C84')
+  assert.equal(t.falado.length, 3)
+})
+
+test('texto reescrito do veículo: a placa falada sai soletrada, a escrita não', async () => {
+  const t = montar(
+    PALIO,
+    regrasDoVeiculo(
+      {},
+      {
+        'veiculo.fala': 'Chegou {quem}, placa {placa}{cor}.',
+        'veiculo.titulo': '{Veiculo} {placa} {da_camera}',
+      },
+    ),
+  )
+  await t.passou('HEO2C84')
+  assert.equal(
+    t.falado[0],
+    'Chegou um carro, placa agá, é, ó, dois, cê, oito, quatro, cor cinza.',
+  )
+  assert.deepEqual(t.naAlexa, t.falado)
+  assert.equal(t.push.recebidos[0]?.titulo, 'Carro HEO2C84 do quintal')
 })

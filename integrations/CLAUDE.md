@@ -182,6 +182,33 @@ conhece?".
   até onde foi medido e detecção só nas que ficam com 3/s ou mais.
 - A mensagem de erro e o log nunca levam a senha (`sem_senha`).
 
+### Regras de aviso (2026-10-05)
+
+O dono ajusta, na camada de avisos, quantas vezes o Zelo avisa, com que
+intervalo, com que atraso e com que palavras
+(`apps/api/.../value-objects/regras-de-aviso.ts`).
+
+- **O padrão é o Zelo de sempre.** Os 8 s do mesmo nome pelo rosto e o 1 min
+  pela roupa saíram de constante do caso de uso e viraram regra, com os mesmos
+  números. Sem nada salvo, nenhum aviso muda — os testes antigos passam iguais.
+- **Máximo por pessoa, por gente sem nome (por câmera) e por veículo**, numa
+  janela em minutos. A passagem que passa do máximo cala inteira, a saída
+  inclusive. **A campainha e a sirene não entram na conta.** O contador fica na
+  memória: reiniciar zera, e o pior que acontece é um aviso a mais.
+- **Atraso** antes de avisar (pessoa, veículo, invasão). Com atraso, o nome no
+  vídeo não espera o aviso; a saída espera o mesmo tempo, para não vir antes.
+- **Veículo já identificado**: repetir ou não, e só depois de tantos minutos.
+  Calado pelas regras, cala também na saída. Os 20 s do "mesmo veículo de há
+  pouco" continuam como eram.
+- **Textos**: 18 modelos (fala do Zelo e da Alexa; título e texto do push e do
+  WhatsApp). Sem reescrever vale a frase de sempre, com a concordância toda;
+  reescrita, vale para todas as situações, e as variáveis levam a diferença
+  (`{quem}`, `{pela_roupa}`…; `{Quem}` começa a frase).
+- **Alertas pelo perfil** (`avaliar-regras-de-aviso.ts`): conferidos a cada
+  mudança na tela, antes de salvar, com números medidos — a frase leva ~4 s,
+  as filas descartam o que espera mais de 15 s, e sem placa a voz toma
+  processador do YOLO. Alerta não impede de salvar.
+
 ### Zonas, invasão e depuração por vídeo (2026-10-02)
 
 - **Qualquer parte do corpo** na zona conta (`encosta`: grade 5x5 da caixa +

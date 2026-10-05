@@ -43,11 +43,26 @@ import {
   registrarRotasDeNotificacoes,
   VIGILANCIA,
   CAMERAS_VIGIADAS,
+  REGRAS_DE_AVISO,
   lerCamerasVigiadas,
 } from './rotas/notificacoes.js'
+import { limitesDeCameras } from '../../domain/services/limites-de-cameras.js'
 import type { PerfilGravado } from '../../domain/value-objects/perfil-de-maquina.js'
+import {
+  normalizarRegras,
+  type RegrasDeAviso,
+} from '../../domain/value-objects/regras-de-aviso.js'
 import type { Preferencias, RotasDoPainel } from './rotas/painel.js'
 import { registrarRotasPublicas } from './rotas/publico.js'
+
+/** As regras guardadas — ou as de sempre, se o que está lá não se lê. */
+function lerRegrasDeAviso(guardadas: string | null): RegrasDeAviso {
+  try {
+    return normalizarRegras(JSON.parse(guardadas ?? 'null'))
+  } catch {
+    return normalizarRegras(null)
+  }
+}
 
 /**
  * A câmera da Entrada e o que acontece quando ela vê alguém: o push na hora,
@@ -85,6 +100,9 @@ export function montarCameraEAvisos(
     perfilGravado,
   })
   const canais = (): CanaisLigados => lerCanais(CANAIS_DA_CAMPAINHA)
+  // As regras de aviso do dono, lidas uma vez e trocadas pelo painel: os
+  // casos de uso as leem a cada aviso, então mudar vale na hora.
+  let regrasDeAviso = lerRegrasDeAviso(preferencias.ler(REGRAS_DE_AVISO))
   // A invasão tem os próprios: o dono pode querer a sirene só no celular.
   const canaisDaInvasao = (): CanaisLigados => lerCanais(CANAIS_DA_INVASAO)
   // E os do veículo: carro na garagem não precisa tocar na Alexa, se o dono
@@ -212,6 +230,7 @@ export function montarCameraEAvisos(
         cameras.listar().find((camera) => camera.id === id)?.nome ?? 'Entrada',
       canais,
       canaisDaInvasao,
+      regras: () => regrasDeAviso,
       relogio,
       // Cada toque, uma linha: quando, quem, e o que cada canal respondeu.
       aoTocarCampainha: (registro) => {
@@ -274,6 +293,7 @@ export function montarCameraEAvisos(
       camera: () =>
         cameras.listar().find((camera) => camera.id === id)?.nome ?? 'Entrada',
       canais: canaisDoVeiculo,
+      regras: () => regrasDeAviso,
       relogio,
       veiculos,
       passagens,
@@ -697,6 +717,23 @@ export function montarCameraEAvisos(
     whatsapp,
     alexa,
     camera: aoVivo,
+    regras: {
+      ler: () => regrasDeAviso,
+      gravar: (novas) => {
+        regrasDeAviso = normalizarRegras(novas)
+        preferencias.gravar(REGRAS_DE_AVISO, JSON.stringify(regrasDeAviso))
+        return regrasDeAviso
+      },
+      // Sem placa que sirva, o YOLO e a voz dividem o mesmo processador — é
+      // o que muda o que a tela alerta.
+      maquina: () => {
+        const limites = limitesDeCameras(perfilGravado())
+        return {
+          perfil: limites.perfil,
+          yoloNoProcessador: limites.video !== null,
+        }
+      },
+    },
     biometria: {
       cadastro,
       ouvir: (ouvinte) => {

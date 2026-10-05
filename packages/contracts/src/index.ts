@@ -697,6 +697,61 @@ export const CanaisDaCampainhaSchema = z.object({
 
 export type CanaisDaCampainha = z.infer<typeof CanaisDaCampainhaSchema>
 
+/**
+ * As regras de aviso do dono: quantas vezes, com que intervalo, com que
+ * atraso e com que palavras. A API põe cada número na faixa antes de guardar;
+ * sem nada guardado valem os do Zelo de sempre.
+ */
+export const RegrasDeAvisoSchema = z.object({
+  pessoa: z.object({
+    /** Segundos até repetir o nome de quem foi reconhecido pelo rosto. */
+    intervaloS: z.number(),
+    intervaloPelaRoupaS: z.number(),
+    /** Avisos da mesma pessoa na janela. 0 = sem limite. */
+    maximo: z.number(),
+    /** Avisos de gente sem nome, por câmera, na janela. 0 = sem limite. */
+    maximoSemNome: z.number(),
+    janelaMin: z.number(),
+    /** Segundos de espera antes do aviso. 0 = na hora. */
+    atrasoS: z.number(),
+  }),
+  veiculo: z.object({
+    maximo: z.number(),
+    janelaMin: z.number(),
+    atrasoS: z.number(),
+    /** O veículo já identificado pela placa é anunciado de novo ao voltar. */
+    repetirIdentificado: z.boolean(),
+    /** Repetindo: só depois de tantos minutos. 0 = sempre. */
+    intervaloDoIdentificadoMin: z.number(),
+  }),
+  invasao: z.object({ atrasoS: z.number() }),
+  /** Os textos reescritos, pela chave do modelo. Ausente: o de sempre. */
+  textos: z.record(z.string(), z.string().max(300)),
+})
+
+/** Um texto que o dono pode reescrever, com o de sempre e as variáveis. */
+export const ModeloDeAvisoSchema = z.object({
+  chave: z.string(),
+  /** O aviso a que pertence: "Pessoa na câmera", "Zona de invasão"… */
+  grupo: z.string(),
+  /** `fala`: Zelo e Alexa. `titulo` e `texto`: push e WhatsApp. */
+  canal: z.enum(['fala', 'titulo', 'texto']),
+  padrao: z.string(),
+  variaveis: z.array(z.object({ nome: z.string(), exemplo: z.string() })),
+})
+
+/** O que uma regra pode custar, dito antes de salvar. */
+export const AlertaDeAvisoSchema = z.object({
+  /** A regra de que fala: `pessoa.intervaloS`, `textos.porta.fala`… */
+  campo: z.string(),
+  nivel: z.enum(['aviso', 'risco']),
+  texto: z.string(),
+})
+
+export type RegrasDeAviso = z.infer<typeof RegrasDeAvisoSchema>
+export type ModeloDeAviso = z.infer<typeof ModeloDeAvisoSchema>
+export type AlertaDeAviso = z.infer<typeof AlertaDeAvisoSchema>
+
 export const EstadoDaAlexaSchema = z.enum([
   'desligada',
   'iniciando',
@@ -841,6 +896,20 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     campainha: CanaisDaCampainhaSchema,
     /** Onde a sirene da zona de invasão toca — os mesmos canais. */
     invasao: CanaisDaCampainhaSchema,
+    /** As regras de aviso em vigor, as de sempre, e o que há para reescrever. */
+    avisos: z
+      .object({
+        regras: RegrasDeAvisoSchema,
+        padrao: RegrasDeAvisoSchema,
+        /** O mínimo e o máximo de cada número, pelo nome do campo. */
+        faixas: z.record(z.string(), z.tuple([z.number(), z.number()])),
+        modelos: z.array(ModeloDeAvisoSchema),
+        /** Os alertas das regras **em vigor**. */
+        alertas: z.array(AlertaDeAvisoSchema),
+        /** O perfil de máquina contra o qual as regras são conferidas. */
+        perfil: z.string().nullable(),
+      })
+      .optional(),
     /** Onde o aviso de veículo sai: Zelo, Alexa, push, WhatsApp. */
     veiculo: CanaisDaCampainhaSchema,
     /** Os veículos que já passaram, conhecidos pela placa. */
@@ -898,6 +967,11 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
     cameras: z.array(z.object({ id: z.string(), nome: z.string() })),
   }),
   /** A resposta de um "testar": o que chegou e o que falhou, por canal. */
+  /** A resposta do `avisos.avaliar`: os alertas do que está na tela. */
+  z.object({
+    tipo: z.literal('avisos.alertas'),
+    alertas: z.array(AlertaDeAvisoSchema),
+  }),
   z.object({
     tipo: z.literal('resultado'),
     mensagem: z.string(),
@@ -906,6 +980,10 @@ export const EventoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
 ])
 
 export const PedidoDeNotificacaoSchema = z.discriminatedUnion('tipo', [
+  /** Salva as regras de aviso: valem a partir do próximo aviso. */
+  z.object({ tipo: z.literal('avisos.regras'), regras: RegrasDeAvisoSchema }),
+  /** Só confere o que está na tela, sem salvar — os alertas voltam. */
+  z.object({ tipo: z.literal('avisos.avaliar'), regras: RegrasDeAvisoSchema }),
   z.object({
     tipo: z.literal('push.vincular'),
     /** O `PushSubscription.toJSON()` do navegador. */

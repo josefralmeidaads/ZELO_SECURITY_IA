@@ -1,6 +1,17 @@
 import type { FastifyInstance } from 'fastify'
 
 import {
+  avaliarRegrasDeAviso,
+  type MaquinaDosAvisos,
+} from '../../../domain/services/avaliar-regras-de-aviso.js'
+import {
+  FAIXAS,
+  MODELOS_DE_AVISO,
+  normalizarRegras,
+  REGRAS_PADRAO,
+  type RegrasDeAviso,
+} from '../../../domain/value-objects/regras-de-aviso.js'
+import {
   PedidoDeNotificacaoSchema,
   type CanaisDaCampainha,
   type EventoDeNotificacao,
@@ -58,6 +69,8 @@ export function lerCamerasVigiadas(valor: string | null): string[] | null {
 export const CANAIS_DA_CAMPAINHA = 'campainha.canais'
 export const CANAIS_DA_INVASAO = 'invasao.canais'
 export const CANAIS_DO_VEICULO = 'veiculo.canais'
+/** As regras de aviso do dono, em JSON. Ausente: as de sempre. */
+export const REGRAS_DE_AVISO = 'avisos.regras'
 
 export interface DependenciasDeNotificacoes {
   readonly push: AvisoPorPush
@@ -86,6 +99,15 @@ export interface DependenciasDeNotificacoes {
     renomear(placa: string, nome: string | null): string
     /** A consulta de novo — devolve o que achou, ou por que não achou. */
     consultar(placa: string): Promise<string>
+  }
+  /**
+   * As regras de aviso: as em vigor, como trocá-las, e a máquina contra a
+   * qual a tela confere o que o dono está escolhendo.
+   */
+  readonly regras?: {
+    ler(): RegrasDeAviso
+    gravar(regras: unknown): RegrasDeAviso
+    maquina(): MaquinaDosAvisos
   }
   /** Toca a campainha como se alguém tivesse chegado à porta agora. */
   readonly testarCampainha: () => Promise<void>
@@ -127,6 +149,7 @@ export function registrarRotasDeNotificacoes(
     testarSirene,
     biometria,
     veiculos,
+    regras,
   }: DependenciasDeNotificacoes,
 ): void {
   const sockets = new Set<SocketDeNotificacoes>()
@@ -147,6 +170,26 @@ export function registrarRotasDeNotificacoes(
       alexa: alexa.retrato(),
       campainha: canais(),
       invasao: canaisDaInvasao(),
+      ...(regras === undefined
+        ? {}
+        : {
+            avisos: {
+              regras: regras.ler(),
+              padrao: REGRAS_PADRAO,
+              faixas: Object.fromEntries(
+                Object.entries(FAIXAS).map(([campo, [minimo, maximo]]) => [
+                  campo,
+                  [minimo, maximo] as [number, number],
+                ]),
+              ),
+              modelos: MODELOS_DE_AVISO.map((modelo) => ({
+                ...modelo,
+                variaveis: [...modelo.variaveis],
+              })),
+              alertas: avaliarRegrasDeAviso(regras.ler(), regras.maquina()),
+              perfil: regras.maquina().perfil,
+            },
+          }),
       veiculo: veiculos?.canais() ?? canaisDaInvasao(),
       veiculos: (veiculos?.repositorio.listar() ?? []).map((veiculo) => {
         const consulta = daConsulta(veiculo.dados)
@@ -422,6 +465,28 @@ export function registrarRotasDeNotificacoes(
         return
       case 'alexa.desconectar':
         alexa.desconectar()
+        return
+      case 'avisos.regras':
+        if (regras === undefined) return
+        regras.gravar(pedido.regras)
+        responder(
+          socket,
+          true,
+          'Regras de aviso salvas — valem a partir do próximo aviso.',
+        )
+        break
+      case 'avisos.avaliar':
+        if (regras === undefined) return
+        // Só confere o que está na tela; nada é guardado.
+        socket.send(
+          JSON.stringify({
+            tipo: 'avisos.alertas',
+            alertas: avaliarRegrasDeAviso(
+              normalizarRegras(pedido.regras),
+              regras.maquina(),
+            ),
+          } satisfies EventoDeNotificacao),
+        )
         return
       case 'invasao.canais':
         preferencias.gravar(CANAIS_DA_INVASAO, JSON.stringify(pedido.canais))
