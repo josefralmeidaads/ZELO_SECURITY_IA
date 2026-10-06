@@ -1519,24 +1519,42 @@ def so_avisos(config: Config) -> int:
 
     cerebro.ao_comando = atender_ordem
 
-    remota = cerebro.escolha_de_audio() or {}
-    escolhida = remota.get("saida")
-    saida, aviso_de_saida = achar_saida(
-        (escolhida or None) if escolhida is not None else config.voz_saida
-    )
+    # A escolha do painel ganha do `.env`, como no laço completo: `None` é "o
+    # painel nunca escolheu"; string vazia é "siga o padrão do Windows".
+    escolha_do_painel: dict[str, str | None] = {"saida": None}
+
+    def observar() -> object:
+        """O que a vigia compara: os aparelhos do Windows e a saída do painel."""
+        remota = cerebro.escolha_de_audio()
+        if remota is not None and "saida" in remota:
+            escolha_do_painel["saida"] = remota["saida"]
+        return contar_dispositivos(), escolha_do_painel["saida"]
+
+    def alvo() -> str | None:
+        escolhido = escolha_do_painel["saida"]
+        if escolhido is not None:
+            return escolhido or None
+        return config.voz_saida
+
+    vigia = VigiaDeDispositivos(assinatura=observar)
+    observar()
+
+    saida, aviso_de_saida = achar_saida(alvo())
     if aviso_de_saida is not None:
         print(f"{AMBAR}{aviso_de_saida}{FIM}")
 
     cerebro.reportar(tipo="pronto", voz=sintetizador.identificador)
     print(f"\n{AMBAR}Perfil sem escuta: o Zelo só fala os avisos. Ctrl+C encerra.{FIM}\n")
 
-    try:
-        with (
-            MonitorDaMaquina(lambda medidas: cerebro.reportar(tipo="maquina", **medidas)),
-            Falante(sintetizador.taxa_de_amostragem, saida) as falante,
-        ):
+    def falar_avisos(saida: int | None) -> None:
+        """Fala os avisos até alguém mexer nos dispositivos de áudio."""
+        with Falante(sintetizador.taxa_de_amostragem, saida) as falante:
             em_uso["falante"] = falante
-            while True:
+            # Só o laço com escuta reportava, e neste perfil a camada de áudio
+            # do painel ficava em "o pipeline de voz não reportou os
+            # dispositivos" (2026-10-06). Sem microfone aberto: `None`.
+            _reportar_audio(cerebro, None, saida)
+            while not vigia.mudou.is_set():
                 aviso = avisos.tirar(time.monotonic())
                 if aviso is None:
                     time.sleep(0.05)
@@ -1544,6 +1562,23 @@ def so_avisos(config: Config) -> int:
                 rotulo = {"campainha": "CAMPAINHA", "sirene": "INVASÃO"}.get(aviso.som, "AVISO")
                 print(f"{AMBAR}● {rotulo}{FIM}  {aviso.texto}")
                 _tocar_campainha(cerebro, falante, sintetizador, aviso.texto, aviso.som)
+        em_uso["falante"] = None
+
+    try:
+        with vigia, MonitorDaMaquina(
+            lambda medidas: cerebro.reportar(tipo="maquina", **medidas)
+        ):
+            while True:
+                falar_avisos(saida)
+
+                vigia.reconhecer()
+                # O alto-falante já fechou: a única janela para o PortAudio
+                # reler a lista sem invalidar um stream vivo.
+                reinicializar_portaudio()
+                saida, aviso_de_saida = achar_saida(alvo())
+                if aviso_de_saida is not None:
+                    print(f"{AMBAR}{aviso_de_saida}{FIM}")
+                print(f"{CINZA}áudio mudou — reabrindo o alto-falante.{FIM}")
     except AltoFalanteIndisponivel as erro:
         print(f"\n{VERMELHO}{erro}{FIM}\n")
         return 1
