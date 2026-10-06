@@ -98,5 +98,9 @@ Thumbs.db
 # Resíduo de export
 mnt/
 
+# O driver da placa Intel grava isto na pasta de onde a ponte da câmera roda
+# quando tropeça compilando o modelo do OpenVINO (driver antigo, 2026-10-06).
+kernel.errors.txt
+
 # Configuração da casa: contém local_key de cada dispositivo.
 integrations/tuya/casa.json

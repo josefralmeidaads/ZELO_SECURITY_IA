@@ -646,9 +646,15 @@ async function subirPainelDoCelular() {
  * sessão, o NVDEC, o NVENC e o YOLO só existem enquanto alguém assiste.
  */
 async function subirCamera() {
+  // Sem a DLL a ponte sobe do mesmo jeito: a câmera RTSP (Intelbras, XM,
+  // Hikvision) não passa por ela. Desligar tudo aqui deixava sem vídeo o
+  // cliente que não tem nenhuma Yoosee (2026-10-06). Só a Yoosee pelo id
+  // fica de fora, e a ponte diz isso quando alguém tenta abri-la.
   if (!existsSync(DLL_DO_YOOSEE)) {
-    log('camera', `sem ${DLL_DO_YOOSEE} — câmera desligada.`)
-    return
+    log(
+      'camera',
+      `sem ${DLL_DO_YOOSEE} — só as câmeras RTSP abrem; a Yoosee pelo id, não.`,
+    )
   }
   const conferencia = spawnSync(
     PYTHON_CAMERA,
