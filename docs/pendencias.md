@@ -167,13 +167,16 @@ do roteador principal.
   pessoa da foto; e quem o YOLO não marca na foto (sentado atrás do balcão,
   meio encoberto) não ganha cartão.
 - **Máquina sem placa NVIDIA: vídeo e IA prontos para o que houver**
-  (pedido de 2026-10-05). Já existe: sem NVIDIA, decode e encode caem
-  sozinhos para o processador (`hevc` → `libx264`) e o YOLO roda na CPU, com
-  teto pelo perfil (`docs/teste-performance.md`). Falta: usar a placa AMD ou
-  Intel quando houver — decode/encode pelo DXVA/D3D11VA, QSV ou AMF (os dois
-  últimos já estão na lista, sem prova em máquina real) e o YOLO pelo
-  **DirectML** (onnxruntime-directml, exportando o `yolo26s` para ONNX) —, e
-  provar numa máquina sem NVIDIA de verdade.
+  (pedido de 2026-10-05; **a parte Intel foi feita em 2026-10-06**, para o
+  notebook i5 com Iris no perfil `baixo` — `docs/teste-performance.md` §11).
+  A ponte lê a marca da placa e monta a fila: Intel e AMD decodificam pelo
+  D3D11VA e codificam pelo Quick Sync ou pelo Media Foundation, e o YOLO roda
+  na placa Intel pelo OpenVINO (`integrations/camera/aceleracao.py`). A
+  avaliação da máquina (`m`) passou a contar a Intel integrada. Provado só na
+  RTX daqui, pelos caminhos que servem a qualquer placa. **Falta:** rodar a
+  bancada no notebook de verdade (Quick Sync, D3D11VA e YOLO na Iris) e
+  trocar a estimativa de 12 detecções/s pelo medido; e o YOLO em placa AMD,
+  que continua no processador.
 - **Passagens recentes no PC — feito em 2026-10-05.** A Chamada e a tela
   Veículos têm "todas as passagens recentes", as mesmas do push e do
   WhatsApp. Gente e veículo com tetos separados (50 e 150): os carros da rua

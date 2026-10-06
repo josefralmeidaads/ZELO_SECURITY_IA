@@ -152,7 +152,8 @@ test('GTX 750 e RX 550 não rodam a IA: o caminho é o do processador', () => {
   )
   assert.match(
     avaliarMaquina(maquina({ placas: [RX_550] })).sobreAPlaca,
-    /AMD e Intel/,
+    // Desde 2026-10-06 a Intel integrada ajuda; a AMD, só no vídeo.
+    /ainda não roda em AMD/,
   )
 })
 
@@ -198,4 +199,102 @@ test('emular nunca dá mais do que a máquina tem', () => {
   assert.equal(avaliacao.hardware.threads, 4)
   // Sem NVIDIA de verdade, não existe 1660 emulada.
   assert.equal(avaliacao.placa, null)
+})
+
+// --- Intel integrada (2026-10-06): o notebook i5 com Iris -------------------
+
+const IRIS_XE: PlacaDeVideo = {
+  nome: 'Intel(R) Iris(R) Xe Graphics',
+  fabricante: 'intel',
+  vramMb: 1_024,
+  computeCapability: null,
+}
+const NOTEBOOK_I5 = {
+  processador: '11th Gen Intel(R) Core(TM) i5-1135G7',
+  nucleos: 4,
+  threads: 8,
+  ramGb: 16,
+}
+
+test('notebook i5 com Iris Xe: no baixo, o vídeo e o YOLO vão para a placa Intel', () => {
+  const notebook = maquina({ ...NOTEBOOK_I5, placas: [IRIS_XE] })
+  const avaliacao = avaliarMaquina(notebook)
+  // A placa da IA "de sempre" é a NVIDIA: aqui não há.
+  assert.equal(avaliacao.placa, null)
+  assert.match(avaliacao.sobreAPlaca, /Iris.*OpenVINO/)
+  assert.match(avaliacao.sobreAPlaca, /estimados/)
+
+  const baixo = perfil(notebook, 'baixo')
+  assert.equal(baixo.cabe, true)
+  assert.equal(baixo.ondeDetecta, 'gpu')
+  assert.deepEqual(baixo.componentes, {
+    yolo: true,
+    escuta: false,
+    conversa: false,
+  })
+  assert.equal(baixo.cameras, 5)
+  // 12 detecções/s estimadas na Iris Xe: quatro câmeras a 3 por segundo.
+  assert.equal(baixo.deteccoesTotais, 12)
+  assert.equal(baixo.camerasComDeteccao, 4)
+  assert.equal(baixo.deteccoesPorCamera, 3)
+  // O teto de threads fica: é o que segura o processador se o OpenVINO faltar.
+  assert.equal(baixo.threadsDoYolo, 3)
+  assert.equal(baixo.rastreador, 'bytetrack')
+})
+
+test('com Intel, o LLM continua não cabendo — a placa integrada não o roda', () => {
+  const notebook = maquina({ ...NOTEBOOK_I5, placas: [IRIS_XE] })
+  assert.equal(perfil(notebook, 'alto').cabe, false)
+  assert.equal(perfil(notebook, 'ultra').cabe, false)
+  assert.notEqual(avaliarMaquina(notebook).recomendado, 'alto')
+})
+
+test('a mesma máquina sem a Iris rende menos: vídeo e YOLO no processador', () => {
+  const comIris = perfil(
+    maquina({ ...NOTEBOOK_I5, placas: [IRIS_XE] }),
+    'baixo',
+  )
+  const semIris = perfil(maquina({ ...NOTEBOOK_I5, placas: [] }), 'baixo')
+  assert.equal(semIris.ondeDetecta, 'cpu')
+  assert.ok((semIris.deteccoesTotais ?? 0) < (comIris.deteccoesTotais ?? 0))
+  assert.ok(semIris.camerasComDeteccao < comIris.camerasComDeteccao)
+})
+
+test('UHD rende metade da Iris Xe; HD de quatro dígitos não serve', () => {
+  const uhd = maquina({
+    ...NOTEBOOK_I5,
+    placas: [{ ...IRIS_XE, nome: 'Intel(R) UHD Graphics 620' }],
+  })
+  assert.equal(perfil(uhd, 'baixo').ondeDetecta, 'gpu')
+  assert.equal(perfil(uhd, 'baixo').deteccoesTotais, 6)
+
+  const antiga = maquina({
+    ...NOTEBOOK_I5,
+    placas: [{ ...IRIS_XE, nome: 'Intel(R) HD Graphics 4600' }],
+  })
+  assert.equal(perfil(antiga, 'baixo').ondeDetecta, 'cpu')
+  assert.match(avaliarMaquina(antiga).sobreAPlaca, /antiga demais/)
+})
+
+test('notebook com Iris e uma NVIDIA fraca: quem ajuda é a Iris', () => {
+  const optimus = maquina({
+    ...NOTEBOOK_I5,
+    placas: [
+      {
+        nome: 'NVIDIA GeForce MX150',
+        fabricante: 'nvidia',
+        vramMb: 2_048,
+        computeCapability: 6.1,
+      },
+      IRIS_XE,
+    ],
+  })
+  assert.equal(avaliarMaquina(optimus).placa, null)
+  assert.equal(perfil(optimus, 'baixo').ondeDetecta, 'gpu')
+})
+
+test('placa AMD: o texto diz que o vídeo usa a placa e a IA não', () => {
+  const amd = maquina({ placas: [RX_550] })
+  assert.match(avaliarMaquina(amd).sobreAPlaca, /vídeo usa a placa/)
+  assert.equal(perfil(amd, 'baixo').ondeDetecta, 'cpu')
 })

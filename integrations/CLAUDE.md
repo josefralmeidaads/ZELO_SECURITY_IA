@@ -242,6 +242,18 @@ intervalo, com que atraso e com que palavras
   `_decodificar` troca sozinho para o próximo candidato depois de 10 exceções
   seguidas sem nenhum quadro, reaproveitando o que chegou desde o último VPS —
   sem NVIDIA, o software entra em ~1 s. Antes disso a câmera ficava muda.
+- **A fila de vídeo e o YOLO seguem a placa da máquina** (`aceleracao.py`,
+  2026-10-06, para o notebook i5 com Intel Iris). A marca vem do registro do
+  Windows (id PCI), sem abrir processo. NVIDIA: `hevc_cuvid` → `h264_nvenc` e
+  torch com CUDA, como sempre. Intel: `hevc_d3d11va` (o `hevc` com a
+  aceleração do Windows) → `hevc_qsv` → software; `h264_qsv` → `h264_mf` →
+  `libx264`; YOLO pelo **OpenVINO na placa Intel**, com o modelo exportado na
+  forma da imagem de cada câmera (`modelos/yolo26s_<alt>x<larg>_openvino_model`,
+  ~2 s, uma vez). Sem OpenVINO ou sem placa Intel, o YOLO é o torch no
+  processador — no processador o OpenVINO não rende mais por núcleo. **Provado
+  só na RTX daqui** (D3D11VA, `h264_mf`, OpenVINO pelo OpenCL, mesmas caixas
+  do torch); o Quick Sync e a Iris de verdade faltam. `CAMERA_YOLO_MOTOR`,
+  `CAMERA_YOLO_APARELHO` e `CAMERA_PLACAS` forçam cada escolha pelo `.env`.
 - **Perfil da máquina** (`docs/teste-performance.md`): `CAMERA_VIDEO`
   (auto/gpu/cpu), `CAMERA_DETECCOES_TOTAIS` (teto dividido entre as câmeras
   que detectam), `CAMERA_YOLO_THREADS`, `CAMERA_RASTREADOR`, e a emulação

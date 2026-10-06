@@ -64,6 +64,14 @@ from .protocolo import (
     qualidade_da_foto,
     separar_adts,
 )
+from .aceleracao import (
+    fabricantes_de_placa,
+    forma_de_entrada,
+    modelo_openvino,
+    motor_do_yolo,
+    ordem_dos_codificadores,
+    ordem_dos_decodificadores,
+)
 from .ancora import AncoraDaZona
 from .veiculo import (
     CLASSES_DE_VEICULO,
@@ -198,15 +206,48 @@ class _YoloEmprestado:
     ocupada entre uma abertura e outra.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        motor: str = "torch",
+        aparelho: str | None = None,
+        forma: tuple[int, int] | None = None,
+    ) -> None:
         from ultralytics import YOLO  # importa torch: segundos, só aqui
 
-        self.modelo = YOLO(MODELO)
+        # `torch` é o de sempre (CUDA, ou o processador). `openvino` é o da
+        # máquina sem NVIDIA (`aceleracao.py`): o modelo exportado na forma da
+        # imagem desta câmera, rodando em `aparelho` — a placa Intel ou o
+        # processador.
+        self.motor = motor
+        self.aparelho = aparelho
+        self.forma = forma
+        # O que o `track` leva a mais. No torch, nada: tudo como sempre.
+        self.argumentos: dict[str, object] = {}
+        if motor == "openvino" and forma is not None:
+            self.modelo = YOLO(str(modelo_openvino(Path(MODELO), forma)), task="detect")
+            self.argumentos = {
+                "imgsz": list(forma),
+                "device": f"intel:{(aparelho or 'CPU').lower()}",
+            }
+        else:
+            self.modelo = YOLO(MODELO)
         self.dono: Transmissao | None = None
         # Antes do primeiro `track`: o ultralytics pendura o rastreador no
         # mesmo evento, depois, e os ganchos correm na ordem — este vê o
         # resultado cru, e o rastreador recebe o que sempre recebeu.
         self.modelo.add_callback("on_predict_postprocess_end", self._antes_do_rastreador)
+        if self.argumentos:
+            # O OpenVINO compila o modelo para o aparelho na primeira
+            # inferência (~4 s na placa). Feita aqui, com uma imagem preta: se
+            # o aparelho não serve, a falha aparece agora — e não como "a
+            # detecção falhou" em cada quadro, para sempre.
+            import numpy as np
+
+            self.modelo.predict(
+                np.zeros((forma[0], forma[1], 3), dtype=np.uint8),
+                verbose=False,
+                **self.argumentos,
+            )
 
     def _antes_do_rastreador(self, preditor) -> None:  # noqa: ANN001
         dono = self.dono
@@ -236,11 +277,40 @@ _RESERVA_DE_YOLOS: list[_YoloEmprestado] = []
 _TRAVA_DA_RESERVA = threading.Lock()
 
 
-def _pegar_yolo() -> tuple[_YoloEmprestado, bool]:
-    """Um YOLO da reserva, ou um novo. O segundo valor: veio da reserva."""
+# Os aparelhos em que o OpenVINO não subiu nesta execução: não se tenta de
+# novo a cada câmera que abre. Com `torch` aqui dentro, o OpenVINO inteiro
+# ficou de fora e o YOLO é o torch de sempre.
+_OPENVINO_NAO_SUBIU: set[str] = set()
+
+
+def _pegar_yolo(
+    motor: str = "torch",
+    aparelho: str | None = None,
+    forma: tuple[int, int] | None = None,
+) -> tuple[_YoloEmprestado, bool]:
+    """Um YOLO da reserva, ou um novo. O segundo valor: veio da reserva.
+
+    O da reserva tem de ser do mesmo motor e da mesma forma de imagem — o
+    modelo do OpenVINO é exportado para uma forma só. Sem o OpenVINO subir no
+    aparelho escolhido, tenta o processador; sem ele também, o torch.
+    """
+    if "torch" in _OPENVINO_NAO_SUBIU:
+        motor, aparelho, forma = "torch", None, None
     with _TRAVA_DA_RESERVA:
-        if _RESERVA_DE_YOLOS:
-            return _RESERVA_DE_YOLOS.pop(), True
+        for indice, guardado in enumerate(_RESERVA_DE_YOLOS):
+            if (guardado.motor, guardado.forma) == (motor, forma):
+                return _RESERVA_DE_YOLOS.pop(indice), True
+    if motor == "openvino":
+        for tentativa in dict.fromkeys((aparelho or "CPU", "CPU")):
+            if tentativa in _OPENVINO_NAO_SUBIU:
+                continue
+            try:
+                return _YoloEmprestado("openvino", tentativa, forma), False
+            except Exception as erro:  # noqa: BLE001 — o próximo da fila
+                _OPENVINO_NAO_SUBIU.add(tentativa)
+                print(f"[camera] o YOLO pelo OpenVINO não subiu em {tentativa}: {erro}")
+        _OPENVINO_NAO_SUBIU.add("torch")
+        print("[camera] sem OpenVINO: o YOLO segue pelo torch")
     return _YoloEmprestado(), False
 
 
@@ -377,18 +447,20 @@ class Espectador:
             self.fila.put_nowait(None)
 
 
-_DECODIFICADORES = ("hevc_cuvid", "hevc_qsv", "hevc_amf", "hevc_mf", "hevc")
+# As placas desta máquina, lidas uma vez: é por elas que a fila de vídeo se
+# monta (`aceleracao.py`). `None` = não deu para saber, e a fila é a inteira.
+_FABRICANTES = fabricantes_de_placa()
 
 
 def _decodificadores() -> tuple[str, ...]:
-    """A ordem de tentativa, pela escolha de vídeo do perfil."""
-    return ("hevc",) if VIDEO_NA == "cpu" else _DECODIFICADORES
+    """A ordem de tentativa, pela placa da máquina e pela escolha do perfil."""
+    return ordem_dos_decodificadores(_FABRICANTES, VIDEO_NA)
 
 
 def _criar_decodificador(
     candidatos: tuple[str, ...] | None = None,
 ) -> tuple[av.CodecContext, str]:
-    """NVDEC primeiro, e software só se nenhum decodificador de hardware subir.
+    """O da placa primeiro, e software só se nenhum de hardware subir.
 
     "Subir" aqui é só ser **criado**: o codec abre no primeiro pacote. Quem
     desiste de um que não abre é o `_decodificar`, que chama de novo com os
@@ -396,7 +468,19 @@ def _criar_decodificador(
     """
     for nome in candidatos if candidatos is not None else _decodificadores():
         try:
-            contexto = av.CodecContext.create(nome, "r")
+            if nome == "hevc_d3d11va":
+                # O decodificador de sempre, com a placa do Windows por baixo:
+                # serve a Intel, a AMD e a NVIDIA. Sem volta calada para o
+                # software — se a placa não decodifica HEVC, a fila anda.
+                from av.codec.hwaccel import HWAccel
+
+                contexto = av.CodecContext.create(
+                    "hevc",
+                    "r",
+                    hwaccel=HWAccel(device_type="d3d11va", allow_software_fallback=False),
+                )
+            else:
+                contexto = av.CodecContext.create(nome, "r")
         except Exception:  # noqa: BLE001 — próximo candidato
             continue
         # Sem LOW_DELAY o cuvid segura até 4 quadros antes de entregar o
@@ -404,7 +488,11 @@ def _criar_decodificador(
         contexto.flags |= Flags.low_delay
         # Perda de rede é rotina nesta câmera (medida no SAFE_HOUSE): o
         # decodificador tolera e esconde em vez de recusar o quadro.
-        contexto.options = {"err_detect": "ignore_err"}
+        contexto.options = {
+            "err_detect": "ignore_err",
+            # O Quick Sync enfileira 4 quadros por padrão; 1 é o ao vivo.
+            **({"async_depth": "1"} if nome == "hevc_qsv" else {}),
+        }
         return contexto, nome
     raise RuntimeError("nenhum decodificador HEVC disponível")
 
@@ -431,17 +519,40 @@ _CODIFICADORES: tuple[tuple[str, str, dict[str, str]], ...] = (
             "aq-strength": "12",
         },
     ),
-    ("h264_qsv", "nv12", {"preset": "veryfast", "forced_idr": "1"}),
+    (
+        "h264_qsv",
+        "nv12",
+        # O Quick Sync da Intel. `async_depth=1` e sem `look_ahead`: um quadro
+        # entra, um pacote sai — os padrões dele enfileiram quadros. Não
+        # provado em placa Intel (2026-10-06): se não abrir, vem o `h264_mf`.
+        {"preset": "veryfast", "forced_idr": "1", "async_depth": "1", "look_ahead": "0"},
+    ),
     ("h264_amf", "nv12", {"usage": "ultralowlatency"}),
+    (
+        "h264_mf",
+        "nv12",
+        # O codificador de hardware que o driver registra no Windows — serve a
+        # Intel, a AMD e a NVIDIA. `display_remoting` é o cenário de tela ao
+        # vivo: medido aqui (na RTX), 1º pacote no 1º quadro e o IDR pedido sai.
+        {"hw_encoding": "1", "scenario": "display_remoting", "rate_control": "cbr"},
+    ),
     ("libx264", "yuv420p", {"preset": "veryfast", "tune": "zerolatency"}),
 )
 
 
+def _codificadores() -> tuple[tuple[str, str, dict[str, str]], ...]:
+    """Os codificadores desta máquina, na ordem de tentativa."""
+    por_nome = {nome: (nome, formato, opcoes) for nome, formato, opcoes in _CODIFICADORES}
+    return tuple(
+        por_nome[nome]
+        for nome in ordem_dos_codificadores(_FABRICANTES, VIDEO_NA)
+        if nome in por_nome
+    )
+
+
 def _criar_codificador(largura: int, altura: int) -> tuple[av.CodecContext, str, str]:
     """Hardware primeiro; `libx264` só se nenhum codificador de GPU abrir."""
-    for nome, formato, opcoes in _CODIFICADORES:
-        if VIDEO_NA == "cpu" and nome != "libx264":
-            continue
+    for nome, formato, opcoes in _codificadores():
         try:
             contexto = av.CodecContext.create(nome, "w")
             contexto.width = largura
@@ -453,6 +564,9 @@ def _criar_codificador(largura: int, altura: int) -> tuple[av.CodecContext, str,
             contexto.max_b_frames = 0
             contexto.bit_rate = taxa_de_bits(largura, altura)
             contexto.options = dict(opcoes)
+            if nome == "h264_mf":
+                # É a marca de baixo atraso que o Media Foundation lê.
+                contexto.flags |= Flags.low_delay
             contexto.open()
         except Exception:  # noqa: BLE001 — próximo candidato
             continue
@@ -1411,7 +1525,20 @@ class Transmissao:
         if not self._rodando:
             return
         try:
-            emprestado, da_reserva = _pegar_yolo()
+            motor, aparelho = motor_do_yolo()
+            forma = None
+            # O modelo do OpenVINO é exportado na forma da imagem: o primeiro
+            # quadro diz qual é. O torch não precisa, e carrega já.
+            while motor == "openvino" and forma is None and self._rodando:
+                try:
+                    primeiro = self._fila_de_deteccao.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                forma = forma_de_entrada(primeiro.height, primeiro.width, TAMANHO_DE_ENTRADA)
+                primeiro = None
+            if not self._rodando:
+                return
+            emprestado, da_reserva = _pegar_yolo(motor, aparelho, forma)
         except Exception as erro:  # noqa: BLE001 — sem detecção o vídeo segue
             print(f"[camera] YOLO indisponível ({erro}) — seguindo só com vídeo")
             self.modelo = None
@@ -1419,20 +1546,27 @@ class Transmissao:
             return
         emprestado.dono = self
         modelo = emprestado.modelo
-        self.modelo = Path(MODELO).stem
+        self._argumentos_do_yolo = emprestado.argumentos
+        pelo_openvino = emprestado.motor == "openvino"
+        self.modelo = Path(MODELO).stem + (" · OpenVINO" if pelo_openvino else "")
         self._capta_fracos = True
         try:
             import torch
 
             if THREADS_DO_YOLO > 0:
                 torch.set_num_threads(THREADS_DO_YOLO)
-            self.yolo_na = "placa" if torch.cuda.is_available() else "processador"
+            if pelo_openvino:
+                na_placa = (emprestado.aparelho or "").startswith("GPU")
+            else:
+                na_placa = torch.cuda.is_available()
+            self.yolo_na = "placa" if na_placa else "processador"
         except Exception:  # noqa: BLE001 — só informativo
             self.yolo_na = None
         print(
             f"[camera] YOLO {'reaproveitado' if da_reserva else 'carregado'}: "
             f"{self.modelo} · pessoa ≥ {CONFIANCA_MINIMA:.0%}"
             f" · na {self.yolo_na or '?'}"
+            + (f" ({emprestado.aparelho}, {forma[0]}x{forma[1]})" if pelo_openvino and forma else "")
             + (f" · teto {DETECCOES_TOTAIS:g}/s somando as câmeras" if DETECCOES_TOTAIS > 0 else "")
         )
         with _TRAVA_DO_TETO:
@@ -2157,8 +2291,9 @@ class Transmissao:
             tracker=RASTREADOR,
             classes=classes,
             conf=self._relance.piso if relance else CONFIANCA_DO_RASTREADOR,
-            imgsz=TAMANHO_DE_ENTRADA,
             verbose=False,
+            # Pelo OpenVINO, a forma fixa do modelo e o aparelho (`_pegar_yolo`).
+            **{"imgsz": TAMANHO_DE_ENTRADA, **getattr(self, "_argumentos_do_yolo", {})},
         )[0]
         self._inferencia_ms = (time.monotonic() - inicio) * 1000
 

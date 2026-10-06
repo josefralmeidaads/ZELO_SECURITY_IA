@@ -139,32 +139,6 @@ def preparar() -> None:
 # --- medir -----------------------------------------------------------------
 
 
-def _abrir_decodificador():  # noqa: ANN202 — (CodecContext, nome)
-    """O `_criar_decodificador` da ponte, mas **abrindo** cada candidato.
-
-    Achado desta bancada (2026-10-03): o da ponte só cria o contexto, e o
-    `hevc_cuvid` é criado com sucesso numa máquina sem NVIDIA — a falha só vem
-    ao abrir, no primeiro pacote, e a ponte engole pacote ruim. Resultado: 0
-    quadros. Abrir também não prova nada: o `hevc_qsv` abre num i5-13400F, que
-    não tem vídeo integrado, e só falha no primeiro quadro. A correção de
-    verdade tem de decodificar um quadro antes de escolher; aqui, o cliente
-    sem placa nenhuma, que é o decode em software.
-    """
-    import av
-    from av.codec.context import Flags
-
-    for nome in ("hevc",):
-        try:
-            contexto = av.CodecContext.create(nome, "r")
-            contexto.flags |= Flags.low_delay
-            contexto.options = {"err_detect": "ignore_err"}
-            contexto.open()
-        except Exception:  # noqa: BLE001 — próximo candidato
-            continue
-        return contexto, nome
-    raise RuntimeError("nenhum decodificador HEVC abriu")
-
-
 @dataclass
 class Camera:
     indice: int
@@ -177,6 +151,8 @@ class Camera:
     pos_ms: list[float] = field(default_factory=list)
     decodificador: str = ""
     codificador: str = ""
+    # Por onde o YOLO rodou: "torch", "openvino em GPU", "openvino em CPU".
+    yolo: str = ""
     pronta: threading.Event = field(default_factory=threading.Event)
     erro: str | None = None
 
@@ -239,12 +215,22 @@ class Simulada:
             pular = 0
 
     def _decodificar(self) -> None:
-        from .transmissao import _criar_codificador, _criar_decodificador
+        from .transmissao import (
+            FALHAS_PARA_TROCAR_DE_DECODIFICADOR,
+            _criar_codificador,
+            _criar_decodificador,
+            _decodificadores,
+        )
 
-        # Lido aqui e não no import: o `main` liga o modo depois de importar.
-        sem_gpu = os.environ.get("CUDA_VISIBLE_DEVICES") == "-1"
-        criar = _abrir_decodificador if sem_gpu else _criar_decodificador
-        decodificador, self.camera.decodificador = criar()
+        # A fila da ponte para a placa desta máquina (`aceleracao.py`), com a
+        # mesma regra de troca: quem falha em todo pacote sem dar um quadro
+        # cede a vez ao próximo. `--sem-gpu` deixa só o software na fila.
+        candidatos = _decodificadores()
+        decodificador, nome = _criar_decodificador(candidatos)
+        restantes = candidatos[candidatos.index(nome) + 1 :]
+        falhas_seguidas = 0
+        algum_quadro = False
+        self.camera.decodificador = nome
         codificador = None
         inicio = time.monotonic()
         formato = "nv12"
@@ -256,7 +242,19 @@ class Simulada:
             try:
                 quadros = [q for p in decodificador.parse(payload) for q in decodificador.decode(p)]
             except Exception:  # noqa: BLE001 — como na ponte: pacote ruim não derruba
+                falhas_seguidas += 1
+                if (
+                    not algum_quadro
+                    and restantes
+                    and falhas_seguidas >= FALHAS_PARA_TROCAR_DE_DECODIFICADOR
+                ):
+                    decodificador, nome = _criar_decodificador(restantes)
+                    restantes = restantes[restantes.index(nome) + 1 :]
+                    self.camera.decodificador = nome
+                    falhas_seguidas = 0
                 continue
+            falhas_seguidas = 0
+            algum_quadro = algum_quadro or bool(quadros)
             for quadro in quadros:
                 if quadro.is_corrupt:
                     continue
@@ -283,23 +281,37 @@ class Simulada:
                         pass
 
     def _detectar(self) -> None:
-        from ultralytics import YOLO
-
+        from .aceleracao import forma_de_entrada, motor_do_yolo
         from .transmissao import (
             CLASSES_DE_VEICULO,
             CONFIANCA_DO_RASTREADOR,
-            MODELO,
             PESSOA_COCO,
             RASTREADOR,
             TAMANHO_DE_ENTRADA,
+            _pegar_yolo,
         )
 
         try:
-            modelo = YOLO(MODELO)
+            # O YOLO que a ponte carregaria aqui: torch com CUDA, ou o
+            # OpenVINO na placa Intel ou no processador.
+            motor, aparelho = motor_do_yolo()
+            forma = None
+            while motor == "openvino" and forma is None and self._rodando.is_set():
+                try:
+                    primeiro = self._fila_de_deteccao.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                forma = forma_de_entrada(primeiro.height, primeiro.width, TAMANHO_DE_ENTRADA)
+                primeiro = None
+            emprestado, _ = _pegar_yolo(motor, aparelho, forma)
         except Exception as erro:  # noqa: BLE001
             self.camera.erro = str(erro)
             self.camera.pronta.set()
             return
+        modelo = emprestado.modelo
+        self.camera.yolo = emprestado.motor + (
+            f" em {emprestado.aparelho}" if emprestado.aparelho else ""
+        )
         classes = [PESSOA_COCO, *CLASSES_DE_VEICULO]
         while self._rodando.is_set():
             try:
@@ -315,8 +327,8 @@ class Simulada:
                 tracker=RASTREADOR,
                 classes=classes,
                 conf=CONFIANCA_DO_RASTREADOR,
-                imgsz=TAMANHO_DE_ENTRADA,
                 verbose=False,
+                **{"imgsz": TAMANHO_DE_ENTRADA, **emprestado.argumentos},
             )[0]
             gasto = (time.monotonic() - inicio) * 1000
             self.camera.pronta.set()
@@ -436,6 +448,7 @@ def medir(cameras: int, segundos: float, perfil: str, com_yolo: bool = True) -> 
                 "erro": c.erro,
                 "decode": c.decodificador,
                 "encode": c.codificador,
+                "yolo": c.yolo,
                 "fps_video": round(c.decodificados / duracao, 1),
                 "fps_yolo": round(c.detectados / duracao, 1),
                 "yolo_ms_p50": _p(c.inferencia_ms, 0.5),
@@ -538,6 +551,9 @@ def main() -> None:
         # caem o YOLO (vai para a CPU), o NVDEC e o NVENC — a cadeia de
         # `transmissao.py` desce até o decode e o `libx264` em software.
         os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+        # E nem o Windows acelera: sem isto, o D3D11VA e o Media Foundation
+        # ainda usariam a placa que o CUDA deixou de ver.
+        os.environ["CAMERA_SEM_PLACA"] = "1"
 
     if argumentos.acao == "preparar":
         preparar()

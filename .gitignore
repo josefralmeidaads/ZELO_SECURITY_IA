@@ -74,7 +74,17 @@ venv/
 # tem 199MB e o GitHub recusa acima de 100MB, e mesmo os menores incham o
 # histórico para sempre em troca de nada — o que o repositório precisa guardar
 # é o briefing que saiu deles, não o material bruto.
-UI/
+#
+# Com a barra na frente: só a pasta `UI/` da raiz. Sem ela, no Windows (que não
+# distingue maiúsculas) a regra pegava também `packages/ui/`, e cinco arquivos
+# novos do design system ficaram fora do Git sem ninguém ver (2026-10-06).
+/UI/
+
+# Vídeos: as gravações de tela dos pedidos (ERROS.mp4, MELHORIA_*.mp4) ficam
+# na raiz e passam de 100MB, o teto do GitHub. Pedido do Jose em 2026-10-06:
+# de fora do Git, só os vídeos.
+*.mp4
+*.mkv
 
 # === Ferramentas ===
 # Reinstalável: npx ui-ux-pro-max-cli init --ai claude

@@ -122,9 +122,39 @@ function gb(mb: number): string {
   return (mb / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
 }
 
+/**
+ * Detecções por segundo do YOLO **na placa Intel**, pelo OpenVINO, somando as
+ * câmeras.
+ *
+ * **Estimado, não medido**: a máquina de teste (i5-13400F) não tem vídeo
+ * integrado. A Iris Xe é a de notebook i5 de 11ª geração em diante; a UHD e a
+ * HD são as anteriores, com um terço dos núcleos gráficos. Quando o notebook
+ * for medido (`bancada_cameras.py`), é aqui que o número troca.
+ */
+function deteccoesNaIntegrada(placa: PlacaDeVideo): number {
+  return /iris.*xe|\barc\b/i.test(placa.nome) ? 12 : 6
+}
+
+/**
+ * A placa Intel em que o vídeo e o YOLO do Zelo rodam (2026-10-06): as
+ * integradas da 6ª geração em diante — HEVC pelo Windows e OpenVINO. As HD
+ * de quatro dígitos (4000, 4600) ficam de fora: não decodificam HEVC.
+ */
+function integradaQueServe(
+  placas: readonly PlacaDeVideo[],
+): PlacaDeVideo | undefined {
+  return placas.find(
+    (placa) =>
+      placa.fabricante === 'intel' &&
+      /iris|uhd|\barc\b|\bxe\b|hd graphics [56]\d\d\b/i.test(placa.nome),
+  )
+}
+
 /** A placa que roda a IA, se alguma servir — e a frase que explica. */
 export function escolherPlaca(placas: readonly PlacaDeVideo[]): {
   placa: PlacaDeVideo | null
+  /** A Intel integrada, quando é ela (e não uma NVIDIA) que ajuda. */
+  integrada: PlacaDeVideo | null
   sobreAPlaca: string
 } {
   const nvidias = placas
@@ -135,7 +165,19 @@ export function escolherPlaca(placas: readonly PlacaDeVideo[]): {
   if (util !== undefined) {
     return {
       placa: util,
+      integrada: null,
       sobreAPlaca: `${util.nome}, ${gb(util.vramMb ?? 0)} GB: o YOLO roda na placa (CUDA).`,
+    }
+  }
+
+  // Sem NVIDIA que sirva, a Intel integrada é quem ajuda — inclusive no
+  // notebook que tem as duas e a NVIDIA é antiga demais.
+  const integrada = integradaQueServe(placas)
+  if (integrada !== undefined) {
+    return {
+      placa: null,
+      integrada,
+      sobreAPlaca: `${integrada.nome}: o vídeo é decodificado e codificado na placa, e o YOLO roda nela pelo OpenVINO (precisa dele instalado; sem ele, vai para o processador). Os números desta placa são estimados — ainda não foram medidos numa Intel.`,
     }
   }
 
@@ -143,6 +185,7 @@ export function escolherPlaca(placas: readonly PlacaDeVideo[]): {
   if (antiga !== undefined) {
     return {
       placa: null,
+      integrada: null,
       sobreAPlaca:
         `${antiga.nome} é anterior à série 16/20` +
         (antiga.computeCapability === null
@@ -158,12 +201,17 @@ export function escolherPlaca(placas: readonly PlacaDeVideo[]): {
   if (outra !== undefined) {
     return {
       placa: null,
-      sobreAPlaca: `${outra.nome}: placas AMD e Intel ainda não rodam a IA do Zelo (só NVIDIA). A IA vai para o processador.`,
+      integrada: null,
+      sobreAPlaca:
+        outra.fabricante === 'amd'
+          ? `${outra.nome}: o vídeo usa a placa (pelo Windows), mas o YOLO do Zelo ainda não roda em AMD. A IA vai para o processador.`
+          : `${outra.nome} é uma Intel antiga demais para o vídeo HEVC e o YOLO. A IA e o vídeo vão para o processador.`,
     }
   }
 
   return {
     placa: null,
+    integrada: null,
     sobreAPlaca:
       'Sem placa de vídeo dedicada: a IA e o vídeo rodam no processador.',
   }
@@ -249,25 +297,40 @@ function comPlaca(
   }
 }
 
+/**
+ * Sem NVIDIA. Com a Intel `integrada`, o vídeo sai do processador e o YOLO
+ * vai para ela pelo OpenVINO — o notebook i5 com Iris do pedido de 2026-10-06.
+ * O resto (Whisper e LLM no processador) é igual nos dois casos.
+ */
 function semPlaca(
   perfil: PerfilDeMaquina,
   hardware: Hardware,
+  integrada: PlacaDeVideo | null = null,
 ): LimitesDoPerfil {
   const motivos: string[] = []
   const modelo = MODELO_DO_PERFIL[perfil]
   const escuta = perfil !== 'baixo'
   const { threads } = hardware
 
-  const cameras = Math.max(
-    1,
-    Math.min(
-      CAMERAS_MEDIDAS,
-      Math.floor(
-        (threads * FRACAO_DE_VIDEO_SEM_PLACA) / THREADS_DE_VIDEO_SEM_PLACA,
-      ),
-    ),
-  )
-  const deteccoes = deteccoesNaCpu(threads)
+  // Com o decode e o encode na placa, o vídeo deixa de ser conta de
+  // processador: vale o teto da bancada.
+  const cameras =
+    integrada !== null
+      ? CAMERAS_MEDIDAS
+      : Math.max(
+          1,
+          Math.min(
+            CAMERAS_MEDIDAS,
+            Math.floor(
+              (threads * FRACAO_DE_VIDEO_SEM_PLACA) /
+                THREADS_DE_VIDEO_SEM_PLACA,
+            ),
+          ),
+        )
+  const deteccoes =
+    integrada !== null
+      ? Math.max(deteccoesNaIntegrada(integrada), deteccoesNaCpu(threads))
+      : deteccoesNaCpu(threads)
   const camerasComDeteccao = Math.max(
     1,
     Math.min(cameras, Math.floor(deteccoes / DETECCOES_MINIMAS)),
@@ -277,7 +340,9 @@ function semPlaca(
     10
 
   motivos.push(
-    `Vídeo fluido em até ${String(cameras)} câmera(s); detecção em ${String(camerasComDeteccao)}, a ~${String(deteccoesPorCamera)} por segundo.`,
+    integrada !== null
+      ? `Vídeo pela placa em até ${String(cameras)} câmera(s); YOLO na placa (OpenVINO) em ${String(camerasComDeteccao)}, a ~${String(deteccoesPorCamera)} por segundo — estimado, ainda não medido numa placa Intel.`
+      : `Vídeo fluido em até ${String(cameras)} câmera(s); detecção em ${String(camerasComDeteccao)}, a ~${String(deteccoesPorCamera)} por segundo.`,
   )
   if (deteccoesPorCamera < DETECCOES_MINIMAS) {
     motivos.push(
@@ -310,13 +375,15 @@ function semPlaca(
     componentes: { yolo: true, escuta, conversa: modelo !== null },
     modeloDeConversa: modelo,
     ondeOuve: escuta ? 'cpu' : null,
-    ondeDetecta: 'cpu',
+    ondeDetecta: integrada !== null ? 'gpu' : 'cpu',
     cameras,
     camerasComDeteccao,
     deteccoesPorCamera,
     deteccoesTotais: deteccoes,
     // O torch toma todos os núcleos sozinho: medido a 96% da CPU, com a API e
     // a voz disputando o resto. Metade menos um deixa a máquina respirando.
+    // Vale também com a placa Intel: se o OpenVINO não subir nela, o YOLO cai
+    // no torch, e é este teto que impede o processador de saturar.
     threadsDoYolo: Math.max(1, Math.floor(threads / 2) - 1),
     rastreador: RASTREADOR_DO_PERFIL[perfil],
   }
@@ -404,12 +471,12 @@ export function avaliarMaquina(
   emulada: MaquinaEmulada | null = null,
 ): AvaliacaoDaMaquina {
   const hardware = emulada === null ? real : hardwareEmulado(real, emulada)
-  const { placa, sobreAPlaca } = escolherPlaca(hardware.placas)
+  const { placa, integrada, sobreAPlaca } = escolherPlaca(hardware.placas)
 
   const perfis = PERFIS_DE_MAQUINA.map((perfil) => {
     const limites =
       placa === null
-        ? semPlaca(perfil, hardware)
+        ? semPlaca(perfil, hardware, integrada)
         : comPlaca(perfil, hardware, placa)
     const faltas: string[] = []
     if (hardware.ramGb < RAM_MINIMA_GB[perfil]) {

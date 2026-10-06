@@ -382,6 +382,67 @@ menos o nome. A troca está escrita no cartão de cada perfil.
 
 ---
 
+## 11. Notebook i5 com Intel Iris — o perfil só de YOLO (2026-10-06)
+
+Pedido do Jose: o Zelo num notebook i5 com placa Intel Iris, no perfil
+`baixo` (YOLO e avisos; sem wake word, Whisper e Ollama), com o vídeo e a IA
+usando a placa. **A máquina de teste não tem vídeo integrado** (i5-13400F),
+então esta seção separa o que foi medido aqui do que só o notebook prova.
+
+**O que mudou** (`integrations/camera/aceleracao.py`):
+
+| Peça          | Antes                                 | Agora, numa máquina só com Intel                       |
+| ------------- | ------------------------------------- | ------------------------------------------------------ |
+| Decode HEVC   | tentava o da NVIDIA, depois software  | `hevc_d3d11va` → `hevc_qsv` → software                 |
+| Encode H.264  | `h264_qsv` ou `libx264`               | `h264_qsv` → `h264_mf` → `libx264`                     |
+| YOLO          | torch no processador                  | OpenVINO na placa Intel; sem ele, torch no processador |
+| Avaliação (m) | "placas Intel não rodam a IA do Zelo" | vídeo e YOLO na placa, com teto estimado de detecções  |
+
+**Medido aqui, na RTX 5070, pelos caminhos que servem a qualquer placa:**
+
+| O que                                                          | Resultado                                                        |
+| -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Decode 1080p por D3D11VA                                       | 1,7 ms por quadro (software: 5,3 ms)                             |
+| Encode por Media Foundation (`h264_mf`)                        | 1º pacote no 1º quadro; o quadro-chave pedido sai                |
+| Caixas do OpenVINO × torch, 70 fotos de passagens reais        | 120 de 120 iguais (IoU ≥ 0,8), mesma confiança                   |
+| Modelo do OpenVINO de forma fixa × dinâmica, na placa          | 43 ms × 77 ms por detecção — por isso um modelo por forma        |
+| Bancada com a fila da Intel dita à mão (`CAMERA_PLACAS=intel`) | `hevc_d3d11va → h264_mf`, 15 fps, 15 detecções/s pelo OpenVINO   |
+| Bancada como sempre (NVIDIA)                                   | `hevc_cuvid → h264_nvenc`, torch, 15 detecções/s a 31 ms — igual |
+| OpenVINO × torch **no processador**, 1 câmera sem placa        | 8,1/s com 12,2 núcleos × 7,2/s com 8,2 — sem ganho por núcleo    |
+
+Pela última linha, **no processador o YOLO continua no torch**: o OpenVINO só
+entra sozinho quando há placa Intel.
+
+**Não provado — só no notebook:** o Quick Sync (`hevc_qsv`, `h264_qsv`), o
+D3D11VA e o Media Foundation **numa placa Intel**, e a velocidade do YOLO na
+Iris. O teto que a avaliação da máquina usa — 12 detecções/s somando as
+câmeras na Iris Xe, 6 nas UHD/HD — é **estimativa**.
+
+**No notebook, nesta ordem:**
+
+```powershell
+# 1. No Python da ponte: o OpenVINO, e sem estatística de uso
+py -V:3.12 -m pip install openvino
+opt_in_out --opt_out
+
+# 2. Medir (a bancada usa as mesmas peças da ponte). Os clipes não estão no
+#    Git: copie a pasta apps\api\dados\bancada desta máquina (3 clipes, 85 MB).
+py -V:3.12 -m integrations.camera.bancada_cameras medir --cameras 1
+py -V:3.12 -m integrations.camera.bancada_cameras medir --cameras 4
+```
+
+O resultado diz, por câmera, o `decode`, o `encode` e o `yolo` que subiram
+("openvino em GPU" é a placa Intel) e as detecções por segundo. Com esse
+número, troca-se a estimativa em `avaliar-maquina.ts` (`deteccoesNaIntegrada`).
+Depois: `pnpm dev`, verificação da máquina (`m`), perfil **baixo**.
+
+**Se algo não subir**, a fila anda sozinha e o painel mostra o que ficou (na
+câmera: `decode → encode` e "YOLO na placa/no processador"). Para forçar pelo
+`.env`: `CAMERA_YOLO_MOTOR=torch` tira o OpenVINO; `CAMERA_VIDEO=cpu` tira a
+placa do vídeo.
+
+---
+
 ## Como reproduzir
 
 ```powershell
