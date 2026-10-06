@@ -176,6 +176,61 @@ test('atrás de um proxy, nem o loopback passa sem token', async () => {
   await servidor.close()
 })
 
+test('atrás de um proxy com a API em 127.0.0.1, o token também vale', async () => {
+  // A receita do Tailscale do `.env.example`: bind local e `tailscale serve`
+  // na frente. `exposto` é falso, e o token não era cobrado de ninguém — o
+  // tailnet inteiro alcançava a API (achado no notebook, 2026-10-06).
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(
+    carregarAmbiente({
+      NODE_ENV: 'test',
+      API_HOST: '127.0.0.1',
+      API_TOKEN: TOKEN,
+      API_CONFIAR_LOOPBACK: 'false',
+    }),
+  )
+
+  const sem = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(sem.statusCode, 401)
+
+  const com = await servidor.inject({
+    method: 'GET',
+    url: `/diagnostico?token=${TOKEN}`,
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(com.statusCode, 200)
+
+  // O `dev.mjs` continua sabendo que a API subiu.
+  const saude = await servidor.inject({
+    method: 'GET',
+    url: '/saude',
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(saude.statusCode, 200)
+
+  await servidor.close()
+})
+
+test('token definido com a API fechada não muda nada: a confiança é o padrão', async () => {
+  const { servidorDeTeste } = await import('./servidor-de-teste.js')
+  const servidor = await servidorDeTeste(
+    carregarAmbiente({ NODE_ENV: 'test', API_TOKEN: TOKEN }),
+  )
+
+  const resposta = await servidor.inject({
+    method: 'GET',
+    url: '/diagnostico',
+    remoteAddress: '127.0.0.1',
+  })
+  assert.equal(resposta.statusCode, 200)
+
+  await servidor.close()
+})
+
 test('o padrão continua confiando no loopback', async () => {
   // O uso normal não pode ficar mais chato: o pipeline de voz e o dev.mjs
   // falam por 127.0.0.1, e exigir credencial deles não protegeria ninguém.

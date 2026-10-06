@@ -81,16 +81,25 @@ function tokenDaRequisicao(requisicao: FastifyRequest): string | undefined {
  * a do celular inclusive. `API_CONFIAR_LOOPBACK=false` fecha essa porta, e aí
  * até o pipeline de voz apresenta o token.
  *
+ * **E vale com a API em `127.0.0.1`** (2026-10-06). A receita do Tailscale no
+ * `.env.example` é exatamente essa — bind local, `tailscale serve` na frente,
+ * `API_CONFIAR_LOOPBACK=false` — e, como `exposto` olha só o `API_HOST`, esta
+ * função saía antes de ler a confiança: o token não era cobrado de ninguém,
+ * e o tailnet inteiro alcançava as câmeras e a memória. Quem desligou a
+ * confiança no loopback e definiu um token disse que há um proxy na frente.
+ *
  * Não faz nada quando a API está fechada, que é o padrão.
  */
 export function exigirToken(
   servidor: FastifyInstance,
   ambiente: Ambiente,
 ): void {
-  if (!ambiente.exposto) return
-
   const esperado = ambiente.API_TOKEN
-  if (esperado === undefined) return // `carregarAmbiente` já teria abortado.
+  // Sem token não há o que cobrar: exposta, `carregarAmbiente` já abortou.
+  if (esperado === undefined) return
+
+  const atrasDeProxy = !ambiente.API_CONFIAR_LOOPBACK
+  if (!ambiente.exposto && !atrasDeProxy) return
 
   servidor.addHook('onRequest', (requisicao, resposta, seguir) => {
     // O preflight não carrega cabeçalho de autorização por definição: ele
