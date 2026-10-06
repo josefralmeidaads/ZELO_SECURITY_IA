@@ -76,6 +76,11 @@ Com `ZELO_INICIO=escolher` o `dev.mjs` **espera a escolha do perfil**:
 - **Perfil com conversa e o Ollama fora do ar (ou sem o modelo)**: a tela
   avisa antes, e o `dev.mjs` sobe **sem conversa** dizendo o motivo, em vez de
   não subir nada.
+- **Três atalhos** (2026-10-06, para o notebook de 8 GB): "Zelo" é o de
+  sempre; "Zelo (sem painel)" roda `Zelo.bat direto` — `ZELO_INICIO=direto`
+  com o perfil já gravado, janela minimizada e **nenhum navegador** (sem
+  perfil gravado, cai na verificação); "Painel do Zelo" abre só o painel pelo
+  Edge em modo de aplicativo, sem as abas e extensões do navegador de todo dia.
 - **Dois cliques no atalho**: o segundo acha a API no ar, abre o painel e sai.
 - A janela do `Zelo.bat` **é** o Zelo: fechá-la encerra tudo. Com erro, ela
   fica aberta para o motivo ser lido.
