@@ -18,7 +18,13 @@
  *    órfão segurando a porta 3333 já custou uma sessão de depuração aqui.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, watchFile } from 'node:fs'
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  watchFile,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
@@ -242,11 +248,43 @@ const PYTHON_XTTS = pythonDe('.venv-xtts')
 const filhos = []
 let encerrando = false
 
+/**
+ * A saída deste `pnpm dev` também em arquivo, com a hora de cada linha —
+ * reescrito a cada subida, para não crescer sem fim.
+ *
+ * Existe para o relato "detectou e não falou" (2026-10-06): a janela do
+ * atalho não guarda nada, e a ordem detecção → foto → fala só se lê com o
+ * relógio ao lado. Fica ao lado do banco, fora do Git.
+ */
+const ARQUIVO_DO_REGISTRO = join(
+  dirname(ARQUIVO_DO_PERFIL),
+  'ultimo-pnpm-dev.log',
+)
+let registro
+try {
+  mkdirSync(dirname(ARQUIVO_DO_REGISTRO), { recursive: true })
+  registro = createWriteStream(ARQUIVO_DO_REGISTRO, { flags: 'w' })
+  registro.on('error', () => {
+    registro = undefined
+  })
+} catch {
+  registro = undefined
+}
+
+function registrar(texto) {
+  if (registro === undefined) return
+  const hora = new Date().toLocaleTimeString('pt-BR', { hour12: false })
+  for (const linha of texto.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
+    if (linha.trim() !== '') registro.write(`${hora} ${linha}\n`)
+  }
+}
+
 function log(servico, texto) {
   const cor = CORES[servico] ?? CORES.fraco
   for (const linha of texto.split('\n')) {
     if (linha.trim() !== '') {
       process.stdout.write(`${cor}[${servico}]${CORES.fim} ${linha}\n`)
+      registrar(`[${servico}] ${linha}`)
     }
   }
 }
@@ -263,6 +301,7 @@ class Encerrado extends Error {}
 
 function morrer(mensagem, comoResolver) {
   if (!encerrando) {
+    registrar(`✗ ${mensagem}${comoResolver ? ` — ${comoResolver}` : ''}`)
     process.stdout.write(`\n${CORES.erro}✗ ${mensagem}${CORES.fim}\n`)
     if (comoResolver) {
       process.stdout.write(`${CORES.fraco}  ${comoResolver}${CORES.fim}\n`)

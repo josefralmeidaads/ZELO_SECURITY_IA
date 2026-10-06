@@ -272,6 +272,12 @@ def semelhanca(a: list[float], b: list[float]) -> float:
 
 MELHORADOR = os.environ.get("CAMERA_ROSTO_MELHORADOR", str(PASTA / "gfpgan_1.4.onnx"))
 
+# `desligada` na máquina fraca (2026-10-06, notebook i5 de 8 GB): o GFPGAN
+# carrega 340 MB e gasta segundos de processador por foto — os mesmos de que
+# o YOLO e a voz precisam naquela hora. A foto e o reconhecimento não mudam;
+# some só a versão redesenhada, que já era só para ver.
+MELHORADOR_LIGADO = os.environ.get("CAMERA_ROSTO_IA", "ligada").strip().lower() != "desligada"
+
 # Os cinco pontos do rosto no molde FFHQ de 512 (olho direito, olho esquerdo,
 # nariz, canto direito e esquerdo da boca) — o enquadramento em que o
 # GFPGAN foi treinado.

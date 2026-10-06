@@ -67,6 +67,7 @@ from .protocolo import (
 from .aceleracao import (
     fabricantes_de_placa,
     forma_de_entrada,
+    ligar_cache_do_openvino,
     modelo_openvino,
     motor_do_yolo,
     ordem_dos_codificadores,
@@ -224,6 +225,7 @@ class _YoloEmprestado:
         # O que o `track` leva a mais. No torch, nada: tudo como sempre.
         self.argumentos: dict[str, object] = {}
         if motor == "openvino" and forma is not None:
+            ligar_cache_do_openvino(Path(MODELO).with_name("cache_openvino"))
             self.modelo = YOLO(str(modelo_openvino(Path(MODELO), forma)), task="detect")
             self.argumentos = {
                 "imgsz": list(forma),
@@ -241,13 +243,19 @@ class _YoloEmprestado:
             # inferência (~4 s na placa). Feita aqui, com uma imagem preta: se
             # o aparelho não serve, a falha aparece agora — e não como "a
             # detecção falhou" em cada quadro, para sempre.
+            #
+            # **Uma câmera por vez.** Duas compilando juntas na Iris, gravando
+            # o mesmo cache, derrubaram a ponte com access violation dentro do
+            # `compile_model` (2026-10-06). Em fila, a segunda lê o cache que a
+            # primeira acabou de gravar e sobe em segundos.
             import numpy as np
 
-            self.modelo.predict(
-                np.zeros((forma[0], forma[1], 3), dtype=np.uint8),
-                verbose=False,
-                **self.argumentos,
-            )
+            with _TRAVA_DA_COMPILACAO:
+                self.modelo.predict(
+                    np.zeros((forma[0], forma[1], 3), dtype=np.uint8),
+                    verbose=False,
+                    **self.argumentos,
+                )
 
     def _antes_do_rastreador(self, preditor) -> None:  # noqa: ANN001
         dono = self.dono
@@ -275,6 +283,8 @@ class _YoloEmprestado:
 
 _RESERVA_DE_YOLOS: list[_YoloEmprestado] = []
 _TRAVA_DA_RESERVA = threading.Lock()
+# A compilação do OpenVINO na placa, uma de cada vez (ver `_YoloEmprestado`).
+_TRAVA_DA_COMPILACAO = threading.Lock()
 
 
 # Os aparelhos em que o OpenVINO não subiu nesta execução: não se tenta de
@@ -2195,10 +2205,11 @@ class Transmissao:
                 }
             )
         )
-        from .rosto import FIRMEZA_PARA_MELHORAR, QUALIDADE_PARA_MELHORAR
+        from .rosto import FIRMEZA_PARA_MELHORAR, MELHORADOR_LIGADO, QUALIDADE_PARA_MELHORAR
 
         if (
-            analise is not None
+            MELHORADOR_LIGADO
+            and analise is not None
             and analise.marcos is not None
             and (analise.qualidade or 0) >= QUALIDADE_PARA_MELHORAR
             and firmeza >= FIRMEZA_PARA_MELHORAR

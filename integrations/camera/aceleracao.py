@@ -202,6 +202,39 @@ def motor_do_yolo() -> tuple[str, str | None]:
     return "openvino", aparelho
 
 
+def ligar_cache_do_openvino(pasta: Path) -> None:
+    """Guarda em disco o modelo já compilado para a placa — uma vez por processo.
+
+    O OpenVINO compila o modelo para a placa Intel na primeira inferência, e
+    no notebook i5 com Iris isso levou **40 s** com o Zelo no ar (2026-10-06):
+    o painel mostrava o vídeo e a detecção só aparecia quase um minuto depois,
+    a cada vez que a ponte subia. Lido do cache, 3 s.
+
+    O ultralytics cria o próprio `openvino.Core` sem dar como passar o
+    `CACHE_DIR`; a classe trocada no módulo é o jeito de ele levar a
+    propriedade sem editar a biblioteca. O cache é por modelo, aparelho e
+    driver: driver novo compila de novo, sozinho.
+    """
+    import openvino
+
+    if getattr(openvino.Core, "_zelo_cache", None) is not None:
+        return
+    pasta.mkdir(parents=True, exist_ok=True)
+    original = openvino.Core
+
+    class CoreComCache(original):  # type: ignore[misc, valid-type]
+        _zelo_cache = str(pasta)
+
+        def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
+            super().__init__(*args, **kwargs)
+            try:
+                self.set_property({"CACHE_DIR": self._zelo_cache})
+            except Exception as erro:  # noqa: BLE001 — sem cache, compila como antes
+                print(f"[camera] cache do OpenVINO indisponível: {erro}")
+
+    openvino.Core = CoreComCache
+
+
 def forma_de_entrada(altura: int, largura: int, tamanho: int, passo: int = 32) -> tuple[int, int]:
     """A forma (altura, largura) em que o YOLO vê esta imagem.
 

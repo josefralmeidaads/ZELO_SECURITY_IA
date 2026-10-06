@@ -441,6 +441,35 @@ câmera: `decode → encode` e "YOLO na placa/no processador"). Para forçar pel
 `.env`: `CAMERA_YOLO_MOTOR=torch` tira o OpenVINO; `CAMERA_VIDEO=cpu` tira a
 placa do vídeo.
 
+### Medido no notebook de verdade (2026-10-06)
+
+i5-1235U, Iris Xe (driver de 2022), **8 GB**, Windows 11. Canais do DVR
+Intelbras, HEVC 1280x720 a 20 fps, ByteTrack, com o VS Code e o Chrome
+abertos (o processador ficou entre 84% e 100% em todas as medidas).
+
+| O que                                           | Resultado                                     |
+| ----------------------------------------------- | --------------------------------------------- |
+| Vídeo                                           | `hevc_d3d11va → h264_qsv`, 20 fps por câmera  |
+| Só o modelo na Iris (544x960)                   | 30 ms; 60 ms com pré e pós do ultralytics     |
+| Mesmo modelo no processador (torch, 5 threads)  | 278 ms                                        |
+| 1ª compilação na placa, sem cache               | **40 s**; com `CACHE_DIR`, **3 s**            |
+| 2 câmeras, YOLO a 960                           | 4,4 a 10 detecções/s somadas, 87% de CPU      |
+| **2 câmeras, YOLO a 640** (`CAMERA_YOLO_IMGSZ`) | **23 detecções/s somadas**, 84–86% de CPU     |
+| 4 câmeras, YOLO a 960                           | 1,5 a 3,2 detecções/s somadas, 99–100% de CPU |
+
+O que mudou por causa disto:
+
+- **Cache da compilação** (`aceleracao.ligar_cache_do_openvino`, em
+  `modelos/cache_openvino`): a detecção aparecia quase um minuto depois do
+  vídeo a cada subida da ponte.
+- **Compilação uma câmera por vez**: duas compilando juntas, gravando o mesmo
+  cache, derrubaram a ponte com access violation no `compile_model`.
+- **`CAMERA_ROSTO_IA=desligada`**: o GFPGAN (340 MB, segundos de CPU por foto)
+  fica de fora; foto e reconhecimento iguais.
+- **`CAMERA_YOLO_IMGSZ=640`** neste notebook: 2,3 a 5 vezes mais detecções.
+  O preço é gente **pequena e longe** no quadro — a 640 o YOLO enxerga uma
+  pessoa com 2/3 dos pixels. Não foi medido o quanto de acerto se perde.
+
 ---
 
 ## Como reproduzir
