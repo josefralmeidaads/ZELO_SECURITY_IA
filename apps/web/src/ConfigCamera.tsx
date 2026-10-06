@@ -69,8 +69,12 @@ function semSenha(caminho: string): string {
  * vídeo.
  */
 export function ConfigCamera(): React.JSX.Element {
-  const { estado, resultado, pedir, limparResultado } = useCameras()
+  const { estado, resultado, pedir, limparResultado, conectado, aguardando } =
+    useCameras()
   const [formulario, setFormulario] = useState<Formulario | undefined>()
+  // A câmera cujo "procurar de novo" foi clicado: o carregamento aparece no
+  // cartão dela, e não lá embaixo, na busca.
+  const [procurada, setProcurada] = useState<string | undefined>()
   // Usuário e senha da busca: para as câmeras que pedem (o DVR). Ficam só
   // aqui, enquanto a tela está aberta — a API não os guarda.
   const [credencial, setCredencial] = useState({ usuario: 'admin', senha: '' })
@@ -83,9 +87,19 @@ export function ConfigCamera(): React.JSX.Element {
     limparResultado()
     setFormulario(novo)
   }
+  // A busca ou a procura está em curso — ou acabou de ser pedida, e a API
+  // ainda não disse. O carregamento não espera a resposta para aparecer.
+  const ocupado = estado.buscando || aguardando
+  const procurando = ocupado && procurada !== undefined
 
   return (
     <div className="flex flex-col gap-6">
+      {!conectado && (
+        <p role="status" className="text-xs text-state-warn">
+          sem conexão com o Zelo — reconectando… o que você pedir agora sai
+          assim que ele voltar.
+        </p>
+      )}
       <section className="flex flex-col gap-2">
         <h3 className="rotulo-hud text-accent">câmeras salvas</h3>
         <ul className="flex flex-col gap-1">
@@ -93,6 +107,7 @@ export function ConfigCamera(): React.JSX.Element {
             <LinhaDaCamera
               key={camera.id}
               camera={camera}
+              ocupado={ocupado}
               aoAtivar={() => {
                 pedir({ tipo: 'ativar', id: camera.id })
               }}
@@ -102,9 +117,18 @@ export function ConfigCamera(): React.JSX.Element {
               aoRemover={() => {
                 pedir({ tipo: 'remover', id: camera.id })
               }}
+              aoProcurar={() => {
+                limparResultado()
+                setProcurada(camera.id)
+                pedir({ tipo: 'reencontrar', id: camera.id })
+              }}
             />
           ))}
         </ul>
+        {procurando && <Buscando etapa={estado.etapa} />}
+        {estado.aviso !== undefined && (
+          <p className="text-xs text-state-ok">{estado.aviso}</p>
+        )}
         <div className="flex flex-wrap gap-2">
           <Botao
             aoClicar={() => {
@@ -200,8 +224,10 @@ export function ConfigCamera(): React.JSX.Element {
         <p className="text-xs text-muted-foreground">
           Varre a rede deste PC e a do roteador de cima, descobre a marca de
           cada câmera (Intelbras, XM, Hikvision, Yoosee) e abre o vídeo para
-          conferir. Usuário e senha são só para as que pedem, como o DVR — a
-          senha não fica guardada.
+          conferir. Vai em ritmo, para não derrubar o vídeo das câmeras abertas:
+          leva perto de um minuto. Depois mede a melhor conexão de cada vídeo.
+          Usuário e senha são só para as que pedem, como o DVR — a senha não
+          fica guardada.
         </p>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex w-32 flex-col gap-1">
@@ -229,6 +255,8 @@ export function ConfigCamera(): React.JSX.Element {
           </label>
           <Botao
             aoClicar={() => {
+              limparResultado()
+              setProcurada(undefined)
               pedir({
                 tipo: 'buscar',
                 ...(credencial.senha === ''
@@ -239,16 +267,28 @@ export function ConfigCamera(): React.JSX.Element {
                     }),
               })
             }}
-            desligado={estado.buscando}
+            desligado={ocupado}
           >
-            {estado.buscando ? 'buscando…' : 'buscar câmeras'}
+            {ocupado ? 'buscando…' : 'buscar câmeras'}
           </Botao>
-          {!estado.buscando && estado.redes.length > 0 && (
+          {!ocupado && estado.redes.length > 0 && (
             <span className="rotulo-hud pb-2">{estado.redes.join(' · ')}</span>
           )}
         </div>
-        {estado.buscando && <Buscando etapa={estado.etapa} />}
-        {!estado.buscando &&
+        {ocupado && !procurando && <Buscando etapa={estado.etapa} />}
+        {!ocupado && estado.medindo !== undefined && (
+          <p
+            role="status"
+            className="flex items-center gap-2 text-xs text-muted-foreground"
+          >
+            <span
+              aria-hidden
+              className="animate-spin h-3 w-3 shrink-0 rounded-full border-2 border-accent-dim border-t-accent"
+            />
+            {estado.medindo} As câmeras já podem ser adicionadas.
+          </p>
+        )}
+        {!ocupado &&
           estado.encontradas.length === 0 &&
           estado.redes.length > 0 && (
             <p className="text-xs text-muted-foreground">
@@ -256,7 +296,7 @@ export function ConfigCamera(): React.JSX.Element {
             </p>
           )}
         <ul
-          className={`flex flex-col gap-1 transition-opacity duration-150 ${estado.buscando ? 'opacity-40' : ''}`}
+          className={`flex flex-col gap-1 transition-opacity duration-150 ${ocupado && !procurando ? 'opacity-40' : ''}`}
         >
           {estado.encontradas.map((achada) => (
             <LinhaEncontrada
@@ -264,6 +304,10 @@ export function ConfigCamera(): React.JSX.Element {
               achada={achada}
               cameras={estado.cameras}
               perfil={estado.limites?.perfil ?? null}
+              aoUsarTransporte={(id, transporte) => {
+                limparResultado()
+                pedir({ tipo: 'transporte', id, transporte })
+              }}
               aoAdicionar={(fluxo) => {
                 abrir({
                   ...VAZIO,
@@ -340,14 +384,19 @@ function daCamera(camera: CameraConfigurada): Formulario {
 
 function LinhaDaCamera({
   camera,
+  ocupado,
   aoAtivar,
   aoEditar,
   aoRemover,
+  aoProcurar,
 }: {
   camera: CameraConfigurada
+  /** Uma busca ou procura já está em curso: o "procurar de novo" espera. */
+  ocupado: boolean
   aoAtivar: () => void
   aoEditar: () => void
   aoRemover: () => void
+  aoProcurar: () => void
 }): React.JSX.Element {
   const onde =
     camera.tipo === 'yoosee'
@@ -371,6 +420,20 @@ function LinhaDaCamera({
             onClick={aoAtivar}
           >
             tornar principal
+          </button>
+        )}
+        {/* A câmera mudou de IP (o roteador deu outro endereço): o Zelo a
+            procura na rede dela e troca o endereço salvo. Ele faz isso
+            sozinho quando ela fica fora do ar; o botão é para agora. */}
+        {camera.tipo === 'rtsp' && (
+          <button
+            type="button"
+            disabled={ocupado}
+            title="A câmera não abre? Se ela mudou de IP, o Zelo a acha na rede e atualiza o endereço — de todos os canais do mesmo aparelho."
+            className="cursor-pointer text-muted-foreground hover:text-accent disabled:cursor-default disabled:opacity-40"
+            onClick={aoProcurar}
+          >
+            procurar de novo
           </button>
         )}
         <button
@@ -432,11 +495,58 @@ function Buscando({ etapa }: { etapa: string | undefined }): React.JSX.Element {
   )
 }
 
+const numero = (valor: number, casas = 0): string =>
+  valor.toLocaleString('pt-BR', { maximumFractionDigits: casas })
+
+/**
+ * O que a medição disse de um vídeo, em uma linha: a conexão que ganhou com
+ * os números dela, e por que a outra perdeu.
+ */
+function resumoDasMedidas(fluxo: FluxoEncontrado): string | undefined {
+  const { medidas } = fluxo
+  if (medidas === undefined) return undefined
+  const melhor = medidas.find(
+    (medida) => medida.abriu && medida.transporte === fluxo.transporte,
+  )
+  if (melhor === undefined) return 'a medição não abriu este vídeo'
+  const partes = [
+    melhor.quadrosPorSegundo === undefined
+      ? undefined
+      : `${numero(melhor.quadrosPorSegundo, 1)} quadros/s`,
+    melhor.kbps === undefined ? undefined : `${numero(melhor.kbps)} kbit/s`,
+    melhor.abreEmMs === undefined
+      ? undefined
+      : `abre em ${numero(melhor.abreEmMs / 1000, 1)} s`,
+    (melhor.perdas ?? 0) > 0
+      ? `${numero(melhor.perdas ?? 0)} pacotes perdidos`
+      : undefined,
+  ].filter((parte) => parte !== undefined)
+  const outra = medidas.find((medida) => medida.transporte !== fluxo.transporte)
+  const nome = outra?.transporte.toUpperCase() ?? ''
+  const daOutra =
+    outra === undefined
+      ? undefined
+      : !outra.abriu
+        ? `${nome} não abre`
+        : (outra.perdas ?? 0) > 0
+          ? `${nome} perdeu ${numero(outra.perdas ?? 0)} pacotes`
+          : outra.quadrosPorSegundo === undefined
+            ? undefined
+            : `${nome}: ${numero(outra.quadrosPorSegundo, 1)} quadros/s`
+  return [
+    `melhor por ${fluxo.transporte.toUpperCase()}: ${partes.join(' · ')}`,
+    daOutra,
+  ]
+    .filter((parte) => parte !== undefined)
+    .join(' — ')
+}
+
 function LinhaEncontrada({
   achada,
   cameras,
   perfil,
   aoAdicionar,
+  aoUsarTransporte,
 }: {
   achada: CameraEncontrada
   cameras: readonly CameraConfigurada[]
@@ -444,6 +554,8 @@ function LinhaEncontrada({
   perfil: string | null
   /** Sem fluxo: a busca não abriu o vídeo, e o formulário vem em branco. */
   aoAdicionar: (fluxo?: FluxoEncontrado) => void
+  /** A câmera salva passa a abrir pelo transporte que mediu melhor. */
+  aoUsarTransporte: (id: string, transporte: 'udp' | 'tcp') => void
 }): React.JSX.Element {
   const nomeDe = (id: string | undefined): string | undefined =>
     cameras.find((camera) => camera.id === id)?.nome
@@ -494,6 +606,15 @@ function LinhaEncontrada({
           </span>
         )}
         <span className="text-muted-foreground">{marcas.join(' · ')}</span>
+        {achada.latenciaMs !== undefined && (
+          <span
+            className="text-muted-foreground"
+            data-numerico
+            title="Quanto a câmera leva para responder a este PC, ida e volta."
+          >
+            responde em {numero(achada.latenciaMs, 1)} ms
+          </span>
+        )}
         {achada.fluxos === undefined && (
           <span className="ml-auto">
             {salva !== undefined ? (
@@ -539,6 +660,45 @@ function LinhaEncontrada({
               botao(fluxo)
             )}
           </span>
+          {resumoDasMedidas(fluxo) !== undefined && (
+            <span className="w-full text-muted-foreground" data-numerico>
+              {resumoDasMedidas(fluxo)}
+            </span>
+          )}
+          {/* A salva abre por um transporte e o outro mediu melhor: um clique
+              troca, sem abrir o formulário. */}
+          {(() => {
+            const salva = cameras.find(
+              (camera) => camera.id === fluxo.configurada,
+            )
+            const medido = fluxo.medidas?.some(
+              (medida) =>
+                medida.abriu && medida.transporte === fluxo.transporte,
+            )
+            if (
+              salva === undefined ||
+              medido !== true ||
+              (salva.transporte ?? 'udp') === fluxo.transporte
+            ) {
+              return null
+            }
+            return (
+              <span className="flex w-full flex-wrap items-center gap-x-3 text-state-warn">
+                {salva.nome} abre por{' '}
+                {(salva.transporte ?? 'udp').toUpperCase()}, e{' '}
+                {fluxo.transporte.toUpperCase()} mediu melhor.
+                <button
+                  type="button"
+                  className="rotulo-hud cursor-pointer text-accent hover:underline"
+                  onClick={() => {
+                    aoUsarTransporte(salva.id, fluxo.transporte)
+                  }}
+                >
+                  usar {fluxo.transporte}
+                </button>
+              </span>
+            )
+          })()}
         </div>
       ))}
       {outros.length > 0 && (

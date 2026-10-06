@@ -216,6 +216,78 @@ do roteador principal.
 
 ---
 
+## Pedidos de 2026-10-06 — câmeras caindo (MR Despachante)
+
+**O que foi medido em 2026-10-06**, com o PC no Wi-Fi (2,4 GHz, 802.11n) do
+Tenda `192.168.1.1` e o DVR Intelbras na rede de cima:
+
+- **O DVR mudou de endereço**: saiu de `10.0.0.30` e apareceu em `10.0.0.31`
+  (o roteador de cima deu outro IP). Atrás do Tenda o MAC dele não aparece, e
+  o reconhecimento automático só segue câmera pelo MAC — os canais ficaram em
+  "conectando" no endereço morto até serem salvos de novo.
+- **A varredura da busca derruba a rede do PC.** Repetida com as mesmas
+  portas, prazo e 200 conexões juntas do `buscador-de-cameras.ts`, com o vídeo
+  dos canais 1 e 4 sendo lido: a da rede local (2,5 s) fez o Tenda parar de
+  responder ao ping por ~4 s e abriu buracos de 1,5 a 8 s no vídeo; a da rede
+  de cima (9 s) deixou o PC sem o Tenda por ~10 s e depois por mais ~30 s, com
+  um buraco de 25 s nos dois canais. Sem varredura, 45 s limpos: 30 quadros/s,
+  ~530 kbit/s por canal, nenhum buraco. A ponte desiste da leitura em 3 s
+  (`PRAZO_DE_LEITURA_S`), então cada varredura derruba toda câmera aberta — e
+  a de rotina roda no boot e **a cada 10 minutos**. A internet some junto.
+
+**Feito em 2026-10-06**, no branch `cliente_mr_despachante` (sem commit):
+
+1. **Busca que não pesa na rede — feito e medido.** A varredura abre 16
+   conexões de cada vez (eram 200), uma rede por vez, e na primeira passada
+   bate só na 554 de cada endereço; as portas do ONVIF, só em quem respondeu
+   (`buscador-de-cameras.ts`). A rotina de 10 minutos deixou de varrer:
+   confere **uma conexão por aparelho salvo**. Medido com a busca pedida pela
+   API: 54 s de busca, as 3 câmeras e os 12 vídeos achados, **0 de 150 pings
+   perdidos** no Tenda, no DVR e na internet, e o vídeo do canal 1 sem buraco.
+2. **Busca que não achava e não mostrava que estava buscando — feito.** Não
+   achava porque derrubava a própria rede (item 1); o `tracert` que descobre a
+   rede de cima agora roda antes da varredura, e as redes da última busca
+   valem de novo. O "buscando…" não aparecia porque o socket `/cameras` do
+   painel não voltava depois de a API reiniciar, e o clique sumia sem erro:
+   `use-cameras.ts` agora reconecta, guarda o pedido, acende o carregamento no
+   clique e avisa em 8 s se o Zelo não respondeu. A etapa conta os endereços
+   ("96 de 254"). **Falta o Jose ver na tela.**
+3. **Câmera que mudou de IP — feito e provado na rede.** `reencontrar-camera.ts`:
+   confere o endereço salvo; com MAC, olha a tabela ARP; sem MAC, procura na
+   rede do aparelho os da mesma família e exige que o endereço salvo (caminho,
+   usuário e senha) **abra o vídeo** ali. Todos os canais do aparelho mudam
+   juntos. Automático: no boot, a cada 10 minutos e quando a câmera que alguém
+   vê passa de 1 minuto fora do ar; sem achar, espera 5 minutos e dobra até 1
+   hora. Botão "procurar de novo" em cada câmera RTSP do Config. Câmera.
+   Aparelho que recusa a senha não é tentado de novo. Provado com uma câmera
+   de mentira em `10.0.0.30`: achou `10.0.0.31` em 31 s, nenhuma senha
+   recusada. **Falta** ver o automático acontecer com uma troca de IP de
+   verdade, e o botão na tela.
+4. **A melhor conexão de cada câmera — feito e medido.** Depois da busca, em
+   segundo plano e um vídeo por vez (2,5 s, só contando pacotes, sem
+   decodificar): quanto a câmera demora a responder e, por TCP e por UDP,
+   quadros por segundo, taxa, tempo para abrir, pacotes perdidos e o maior
+   tranco (`medidor-de-conexao.ts`, `melhor-conexao.ts`). O vídeo passa a
+   indicar o transporte que mediu melhor, e a câmera salva no outro ganha o
+   atalho "usar tcp/udp". Medido aqui: DVR 30 quadros/s e XM 12, sem perda nos
+   dois transportes — empate, e o empate é do TCP. **Não feito:** escolher
+   entre os dois IPs do mesmo aparelho, e entre principal e secundário (isso
+   segue pelo perfil da máquina).
+5. **Aviso "sem conexão com a internet" — feito.** A API confere a cada 30 s
+   (`vigia-da-internet.ts`: um aperto de mão TCP em 1.1.1.1 e 8.8.8.8, duas
+   falhas seguidas = caiu) e o cabeçalho do painel mostra "sem conexão com a
+   internet" em qualquer tela. Provado: o estado chega ao abrir o painel. **A
+   queda em si só foi provada por teste** — falta ver o aviso com a internet
+   fora de verdade.
+
+Ainda aberto: as falhas de sessão da ponte (`a leitura da câmera parou`,
+`não consegui abrir`) só vão para o terminal do `pnpm dev`. Um
+`dados/camera/sessoes.log`, como o da campainha, mostraria a hora de cada
+queda sem precisar reproduzir. E o painel do celular (compilado) só pega
+estas mudanças com o `pnpm dev` reiniciado.
+
+---
+
 ## Nome do projeto para distribuir
 
 "Zelo" é personagem da Marvel (Disney) — marca registrada. Para distribuir,

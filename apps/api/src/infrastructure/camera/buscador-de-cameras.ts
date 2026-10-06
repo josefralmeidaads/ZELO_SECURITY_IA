@@ -27,6 +27,8 @@ export interface Encontrada {
   /** Os vídeos que abriram — só na busca profunda. */
   readonly fluxos?: FluxoEncontrado[]
   readonly motivo?: string
+  /** Quanto a câmera leva para responder, medido depois da busca. */
+  readonly latenciaMs?: number
 }
 
 export interface Busca {
@@ -64,7 +66,17 @@ const PRAZO_DA_PORTA_MS = 400
 const PRAZO_DA_PORTA_VIZINHA_MS = 1_500
 const PRAZO_DO_MULTICAST_MS = 3_000
 const PRAZO_DO_ONVIF_MS = 3_000
-const CONEXOES_SIMULTANEAS = 200
+/**
+ * Conexões abertas ao mesmo tempo na varredura. Eram 200, com quatro portas
+ * por endereço — mil conexões em 2 s —, e isso **derrubava a rede do PC**
+ * (medido em 2026-10-06, no Wi-Fi de um Tenda): o roteador parava de responder
+ * por ~4 s na rede local e por ~40 s na de cima, com buraco de 25 s no vídeo
+ * das câmeras e a internet junto. Poucas de cada vez, e uma porta só por
+ * endereço na primeira passada (`varrerPortas`).
+ */
+const CONEXOES_SIMULTANEAS = 16
+/** De quantos em quantos endereços a varredura diz onde está. */
+const PASSO_DO_AVANCO = 32
 /** Aparelhos sondados ao mesmo tempo — cada um abre os vídeos dele em fila. */
 const SONDAS_SIMULTANEAS = 6
 const SALTOS_DA_ROTA = 3
@@ -211,25 +223,39 @@ export async function buscarCameras(
     prefixos.map((prefixo) => `${prefixo}.0/24`).join(' e ')
 
   avancar(`varrendo ${nomeDasRedes(prefixosLocais)}…`)
+  // A descoberta ONVIF é um pacote por rede: pode ir junto com a varredura.
+  const anunciando = descobrirPorOnvif(locais.map((rede) => rede.endereco))
+  // A rota **antes** da varredura, e não junto: com a rede ocupada o `tracert`
+  // não recebia resposta, e a rede de cima (a do DVR) ficava de fora da busca.
   let prefixosVizinhos: string[] = []
-  const vizinhas = async (): Promise<Map<string, Set<number>>> => {
-    if (opcoes.profunda !== true) return new Map()
+  if (opcoes.profunda === true) {
     const saltos = lerSaltos(await tracarRota())
     prefixosVizinhos = [
       ...new Set([...(opcoes.redesExtras ?? []), ...saltos.map(prefixoDe)]),
     ].filter((prefixo) => !prefixosLocais.includes(prefixo))
-    if (prefixosVizinhos.length === 0) return new Map()
-    avancar(
-      `varrendo também ${nomeDasRedes(prefixosVizinhos)}, do outro lado do roteador…`,
-    )
-    return varrerPortas(prefixosVizinhos, PRAZO_DA_PORTA_VIZINHA_MS)
   }
-  const [anunciadas, portasLocais, portasVizinhas] = await Promise.all([
-    descobrirPorOnvif(locais.map((rede) => rede.endereco)),
-    varrerPortas(prefixosLocais),
-    vizinhas(),
-  ])
-  const portas = new Map([...portasLocais, ...portasVizinhas])
+  const relatar =
+    (prefixos: readonly string[], onde: string) =>
+    (feitos: number, total: number): void => {
+      avancar(
+        `varrendo ${nomeDasRedes(prefixos)}${onde} — ${String(feitos)} de ${String(total)} endereços…`,
+      )
+    }
+  // Uma rede de cada vez: as duas juntas dobravam as conexões abertas.
+  const portas = await varrerPortas(
+    prefixosLocais,
+    PRAZO_DA_PORTA_MS,
+    relatar(prefixosLocais, ''),
+  )
+  if (prefixosVizinhos.length > 0) {
+    const vizinhas = await varrerPortas(
+      prefixosVizinhos,
+      PRAZO_DA_PORTA_VIZINHA_MS,
+      relatar(prefixosVizinhos, ', do outro lado do roteador'),
+    )
+    for (const [ip, abertas] of vizinhas) portas.set(ip, abertas)
+  }
+  const anunciadas = await anunciando
   await Promise.all(
     (opcoes.conhecidos ?? [])
       .filter((ip) => !portas.has(ip))
@@ -428,63 +454,130 @@ function sondaWsDiscovery(): string {
   return `<?xml version="1.0" encoding="UTF-8"?><e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl"><e:Header><w:MessageID>uuid:${randomUUID()}</w:MessageID><w:To e:mustUnderstand="true">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action e:mustUnderstand="true">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header><e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body></e:Envelope>`
 }
 
-/** IP → portas abertas, nas /24 dadas. */
+const enderecosDe = (prefixos: readonly string[]): string[] =>
+  prefixos.flatMap((prefixo) =>
+    Array.from({ length: 254 }, (_, host) => `${prefixo}.${String(host + 1)}`),
+  )
+
+/**
+ * IP → portas abertas, nas /24 dadas — **em duas passadas**, para não pesar.
+ *
+ * 1. Só a 554 em cada endereço, poucas de cada vez. Quem respondeu (aberta ou
+ *    recusando a conexão) está vivo; o resto da /24 é endereço vazio.
+ * 2. As portas do ONVIF, só nos vivos.
+ *
+ * São ~250 conexões em vez de mil, e 16 juntas em vez de 200. O que se perde:
+ * um aparelho que descarta a 554 calado e só tem ONVIF — na rede do PC a
+ * descoberta ONVIF (multicast) ainda o acha.
+ */
 async function varrerPortas(
   prefixos: readonly string[],
   prazoMs = PRAZO_DA_PORTA_MS,
+  aoAvancar?: (feitos: number, total: number) => void,
 ): Promise<Map<string, Set<number>>> {
-  const alvos: [string, number][] = []
-  for (const prefixo of prefixos) {
-    for (let host = 1; host <= 254; host += 1) {
-      for (const porta of [PORTA_RTSP, ...PORTAS_ONVIF]) {
-        alvos.push([`${prefixo}.${String(host)}`, porta])
-      }
-    }
-  }
   const abertas = new Map<string, Set<number>>()
-  let proximo = 0
-  const trabalhador = async (): Promise<void> => {
-    while (proximo < alvos.length) {
-      const alvo = alvos[proximo]
-      proximo += 1
-      if (alvo === undefined) break
-      const [ip, porta] = alvo
-      if (await portaAberta(ip, porta, prazoMs)) {
-        const conjunto = abertas.get(ip) ?? new Set<number>()
-        conjunto.add(porta)
-        abertas.set(ip, conjunto)
-      }
-    }
-  }
-  await Promise.all(
-    Array.from({ length: CONEXOES_SIMULTANEAS }, () => trabalhador()),
+  const enderecos = enderecosDe(prefixos)
+  const vivos: string[] = []
+  let feitos = 0
+  await emFila(enderecos, CONEXOES_SIMULTANEAS, async (ip) => {
+    const resposta = await baterNaPorta(ip, PORTA_RTSP, prazoMs)
+    feitos += 1
+    if (feitos % PASSO_DO_AVANCO === 0) aoAvancar?.(feitos, enderecos.length)
+    if (resposta === 'muda') return
+    vivos.push(ip)
+    if (resposta === 'aberta') abertas.set(ip, new Set([PORTA_RTSP]))
+  })
+  const alvos = vivos.flatMap((ip) =>
+    PORTAS_ONVIF.map((porta) => [ip, porta] as const),
   )
+  await emFila(alvos, CONEXOES_SIMULTANEAS, async ([ip, porta]) => {
+    if (await portaAberta(ip, porta, prazoMs)) {
+      const conjunto = abertas.get(ip) ?? new Set<number>()
+      conjunto.add(porta)
+      abertas.set(ip, conjunto)
+    }
+  })
   return abertas
 }
 
-function portaAberta(
+/**
+ * Os endereços de **uma** rede com a porta aberta — a procura de uma câmera
+ * que mudou de IP (`reencontrar-camera.ts`). Uma conexão por endereço, no
+ * mesmo ritmo da busca.
+ */
+export async function enderecosComAPorta(
+  prefixo: string,
+  porta: number,
+  aoAvancar?: (feitos: number, total: number) => void,
+): Promise<string[]> {
+  const local = redesLocais(networkInterfaces()).some(
+    (rede) => rede.prefixo === prefixo,
+  )
+  const prazoMs = local ? PRAZO_DA_PORTA_MS : PRAZO_DA_PORTA_VIZINHA_MS
+  const enderecos = enderecosDe([prefixo])
+  const abertos: string[] = []
+  let feitos = 0
+  await emFila(enderecos, CONEXOES_SIMULTANEAS, async (ip) => {
+    if (await portaAberta(ip, porta, prazoMs)) abertos.push(ip)
+    feitos += 1
+    if (feitos % PASSO_DO_AVANCO === 0) aoAvancar?.(feitos, enderecos.length)
+  })
+  return abertos.sort((a, b) => ordemDoIp(a) - ordemDoIp(b))
+}
+
+/**
+ * Este endereço ainda responde nesta porta? Duas tentativas, com folga: do
+ * outro lado do roteador a primeira se perde. É a conferência de rotina das
+ * câmeras salvas — uma conexão por câmera, no lugar da varredura da /24 que
+ * rodava a cada 10 minutos.
+ */
+export async function enderecoResponde(
+  ip: string,
+  porta: number,
+): Promise<boolean> {
+  for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+    if (await portaAberta(ip, porta, PRAZO_DA_PORTA_VIZINHA_MS)) return true
+  }
+  return false
+}
+
+/** IP → MAC, do que o PC já sabe (a tabela ARP) — não manda nada à rede. */
+export async function tabelaArp(): Promise<Map<string, string>> {
+  return lerArp(await lerTabelaArp())
+}
+
+/** `aberta`, `recusada` (há um aparelho ali, sem a porta) ou `muda`. */
+function baterNaPorta(
+  ip: string,
+  porta: number,
+  prazoMs = PRAZO_DA_PORTA_MS,
+): Promise<'aberta' | 'recusada' | 'muda'> {
+  return new Promise((responder) => {
+    const socket = new Socket()
+    const fim = (resposta: 'aberta' | 'recusada' | 'muda'): void => {
+      socket.destroy()
+      responder(resposta)
+    }
+    socket.setTimeout(prazoMs)
+    socket.once('connect', () => {
+      fim('aberta')
+    })
+    socket.once('timeout', () => {
+      fim('muda')
+    })
+    socket.once('error', (erro: NodeJS.ErrnoException) => {
+      fim(erro.code === 'ECONNREFUSED' ? 'recusada' : 'muda')
+    })
+    socket.connect(porta, ip)
+  })
+}
+
+async function portaAberta(
   ip: string,
   porta: number,
   prazoMs = PRAZO_DA_PORTA_MS,
 ): Promise<boolean> {
-  return new Promise((responder) => {
-    const socket = new Socket()
-    const fim = (aberta: boolean): void => {
-      socket.destroy()
-      responder(aberta)
-    }
-    socket.setTimeout(prazoMs)
-    socket.once('connect', () => {
-      fim(true)
-    })
-    socket.once('timeout', () => {
-      fim(false)
-    })
-    socket.once('error', () => {
-      fim(false)
-    })
-    socket.connect(porta, ip)
-  })
+  return (await baterNaPorta(ip, porta, prazoMs)) === 'aberta'
 }
 
 /** Fabricante e modelo pelo ONVIF, sem senha — muitas respondem assim. */

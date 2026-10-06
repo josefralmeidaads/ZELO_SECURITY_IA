@@ -661,6 +661,21 @@ function Cabecalho({
       </span>
 
       <div className="ml-auto flex items-center gap-4">
+        {/* A internet da máquina do Zelo caiu (2026-10-06). No cabeçalho
+            porque vale em qualquer camada: é o que explica o push que não
+            chega e a Yoosee que não abre. */}
+        {painel.internet === false && (
+          <span
+            role="status"
+            aria-live="polite"
+            title="A máquina do Zelo está sem internet. Ficam fora: push, WhatsApp, Alexa, consulta de placa e as câmeras Yoosee (que entram pela nuvem). As câmeras por RTSP, na rede local, continuam."
+            className="rotulo-hud flex items-center gap-2 border border-state-warn px-2.5 py-1.5 text-state-warn"
+          >
+            <span className="animate-pulse h-1.5 w-1.5 rounded-full bg-state-warn" />
+            sem conexão com a internet
+          </span>
+        )}
+
         {/* Deixar só o Core. A moldura é informação útil, mas há momentos em
             que se quer olhar o objeto e mais nada. */}
         <button

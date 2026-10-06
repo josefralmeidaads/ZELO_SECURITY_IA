@@ -529,6 +529,20 @@ export async function sondarEndereco(
   )
 }
 
+/**
+ * De que família é o aparelho neste endereço, **sem senha**: as portas de
+ * serviço de cada marca e o que o RTSP responde a um `OPTIONS`. É o que a
+ * procura de uma câmera que mudou de IP confere antes de gastar uma tentativa
+ * de login num aparelho que nem é da mesma marca.
+ */
+export async function identificarFamilia(ip: string): Promise<FamiliaDeCamera> {
+  const [portas, cabecalho] = await Promise.all([
+    portasAbertas(ip, [PORTA_DA_INTELBRAS, PORTA_DA_XM, PORTA_DA_HIKVISION]),
+    perguntarAoRtsp(ip),
+  ])
+  return familiaDe({ yoosee: false, portas, ...cabecalho })
+}
+
 function portasAbertas(
   ip: string,
   portas: readonly number[],

@@ -535,6 +535,11 @@ export const EventoDoPainelSchema = z.discriminatedUnion('tipo', [
   /** "Esconda a interface" — a moldura de instrumentos sai ou volta. */
   z.object({ tipo: z.literal('interface'), mostrar: z.boolean() }),
   /**
+   * A máquina do Zelo tem internet? (2026-10-06.) Quem mede é a API, e não o
+   * navegador: o painel aberto no celular tem a internet do celular.
+   */
+  z.object({ tipo: z.literal('internet'), ligada: z.boolean() }),
+  /**
    * Tudo o que o painel precisa para desenhar a primeira tela.
    *
    * Empurrado quando o socket abre, em vez de o painel buscar quatro rotas.
@@ -1263,6 +1268,24 @@ export const FamiliaDeCameraSchema = z.enum([
   'outra',
 ])
 
+/**
+ * Um jeito de abrir o vídeo, medido por alguns segundos (2026-10-06): é o que
+ * diz se a câmera vai melhor por TCP ou por UDP **nesta rede**.
+ */
+export const MedidaDeConexaoSchema = z.object({
+  transporte: z.enum(['udp', 'tcp']),
+  /** O vídeo veio. Sem isto, os outros campos não existem. */
+  abriu: z.boolean(),
+  /** Do pedido ao primeiro quadro. */
+  abreEmMs: z.number().int().optional(),
+  quadrosPorSegundo: z.number().optional(),
+  kbps: z.number().int().optional(),
+  /** Pacotes que a rede perdeu no caminho — o que pixela a imagem. */
+  perdas: z.number().int().optional(),
+  /** O maior intervalo entre dois quadros seguidos: o "tranco". */
+  maiorBuracoMs: z.number().int().optional(),
+})
+
 /** Um vídeo que a busca **abriu** numa câmera — pronto para virar câmera salva. */
 export const FluxoEncontradoSchema = z.object({
   /** "principal", "secundário", "canal 2 · principal". */
@@ -1283,7 +1306,10 @@ export const FluxoEncontradoSchema = z.object({
   caminho: z.string(),
   /** Vazio quando a câmera põe a credencial no próprio caminho (as XM). */
   usuario: z.string(),
+  /** O transporte que abriu — e, depois de medido, o que mediu melhor. */
   transporte: z.enum(['udp', 'tcp']),
+  /** Cada transporte medido. Ausente: ainda não mediu (ou o vídeo não serve). */
+  medidas: z.array(MedidaDeConexaoSchema).optional(),
   codec: z.string(),
   largura: z.number().int().optional(),
   altura: z.number().int().optional(),
@@ -1318,6 +1344,8 @@ export const CameraEncontradaSchema = z.object({
   fluxos: z.array(FluxoEncontradoSchema).optional(),
   /** Por que nenhum vídeo abriu, dito para o dono. */
   motivo: z.string().optional(),
+  /** Quanto a câmera leva para responder (ida e volta), medido na busca. */
+  latenciaMs: z.number().optional(),
 })
 
 export const EventoDeCamerasSchema = z.discriminatedUnion('tipo', [
@@ -1325,9 +1353,17 @@ export const EventoDeCamerasSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('estado'),
     cameras: z.array(CameraConfiguradaSchema),
     encontradas: z.array(CameraEncontradaSchema),
+    /** Uma busca ou a procura de uma câmera que mudou de IP está em curso. */
     buscando: z.boolean(),
     /** O passo da busca em andamento, para o painel mostrar. */
     etapa: z.string().optional(),
+    /**
+     * A medição da melhor conexão, que roda **depois** da busca, uma câmera
+     * por vez: a lista já está na tela, e os números vão chegando.
+     */
+    medindo: z.string().optional(),
+    /** A última câmera que mudou de IP e foi achada de novo, dito para o dono. */
+    aviso: z.string().optional(),
     limites: LimitesDeCamerasSchema.optional(),
     /** As redes varridas na última busca, ex.: 192.168.2.0/24. */
     redes: z.array(z.string()),
@@ -1399,6 +1435,17 @@ export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
   /** O botão "reiniciar": a ponte fecha e reabre a câmera (todas, sem id). */
   z.object({ tipo: z.literal('reiniciar'), id: z.string().optional() }),
   /**
+   * O botão "procurar de novo": a câmera mudou de IP. Procura o aparelho na
+   * rede dele e, achando, troca o endereço de todas as salvas dele.
+   */
+  z.object({ tipo: z.literal('reencontrar'), id: z.string() }),
+  /** Usar o transporte que a busca mediu melhor para esta câmera. */
+  z.object({
+    tipo: z.literal('transporte'),
+    id: z.string(),
+    transporte: z.enum(['udp', 'tcp']),
+  }),
+  /**
    * A zona desenhada no vídeo. `qual`: a da campainha (`porta`, o padrão), a
    * de invasão, ou `todas` (só para apagar). Vazia: a zona some.
    */
@@ -1431,6 +1478,7 @@ export type CameraConfigurada = z.infer<typeof CameraConfiguradaSchema>
 export type CameraEncontrada = z.infer<typeof CameraEncontradaSchema>
 export type FamiliaDeCamera = z.infer<typeof FamiliaDeCameraSchema>
 export type FluxoEncontrado = z.infer<typeof FluxoEncontradoSchema>
+export type MedidaDeConexao = z.infer<typeof MedidaDeConexaoSchema>
 export type LimitesDeCameras = z.infer<typeof LimitesDeCamerasSchema>
 export type EventoDeCameras = z.infer<typeof EventoDeCamerasSchema>
 export type PedidoDeCameras = z.infer<typeof PedidoDeCamerasSchema>

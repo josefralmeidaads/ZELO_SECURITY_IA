@@ -126,6 +126,11 @@ export interface EstadoDoPainel {
    * fica verde mesmo com o processo de voz desligado.
    */
   readonly pipelineVivo: boolean
+  /**
+   * A máquina do Zelo tem internet? `undefined` até a API dizer. É a internet
+   * **dela**, medida por ela — não a deste navegador.
+   */
+  readonly internet: boolean | undefined
   readonly erro: string | undefined
   readonly autorizacao: PedidoDeAutorizacao | undefined
   readonly audio: AudioDoPipeline | undefined
@@ -215,6 +220,7 @@ export function usePainel(): EstadoDoPainel {
     { mostrar: boolean; em: number } | undefined
   >()
   const [pipelineVivo, setPipelineVivo] = useState(false)
+  const [internet, setInternet] = useState<boolean | undefined>()
   const [confianca, setConfianca] = useState<number | undefined>()
   const [erro, setErro] = useState<string | undefined>()
   const [autorizacao, setAutorizacao] = useState<
@@ -396,6 +402,10 @@ export function usePainel(): EstadoDoPainel {
 
           case 'identidade':
             identidade.current = evento.id
+            return
+
+          case 'internet':
+            setInternet(evento.ligada)
             return
 
           case 'pipeline':
@@ -817,6 +827,7 @@ export function usePainel(): EstadoDoPainel {
     painelPedido,
     interfacePedida,
     pipelineVivo,
+    internet,
     erro,
     autorizacao,
     audio,

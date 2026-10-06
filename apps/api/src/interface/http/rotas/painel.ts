@@ -48,6 +48,7 @@ import type { RepositorioDeRotinas } from '../../../domain/ports/repositorio-de-
 import type { AutorizacaoPeloPainel } from '../../../infrastructure/autorizacao/pelo-painel.js'
 import type { HubDeEventos } from '../../../infrastructure/painel/hub-de-eventos.js'
 import type { AvisoDeEscuta } from '../../../infrastructure/painel/aviso-de-escuta.js'
+import { VigiaDaInternet } from '../../../infrastructure/rede/vigia-da-internet.js'
 
 /**
  * O pedaço do armazenamento de preferências que esta rota usa.
@@ -205,6 +206,20 @@ export function registrarRotasDoPainel(
     valorLido: ambiente.VOICE_PROFILE,
   }
   hub.transmitir({ tipo: 'voz', voz })
+
+  // A internet desta máquina, à vista em todo painel aberto (2026-10-06).
+  // Em teste, não: o servidor de teste não tem por que bater lá fora.
+  const internet = new VigiaDaInternet((ligada) => {
+    servidor.log[ligada ? 'info' : 'warn'](
+      ligada ? 'internet: de volta' : 'internet: sem conexão',
+    )
+    hub.transmitir({ tipo: 'internet', ligada })
+  })
+  if (ambiente.NODE_ENV !== 'test') internet.comecar()
+  servidor.addHook('onClose', (_instancia, pronto) => {
+    internet.parar()
+    pronto()
+  })
 
   servidor.get('/interacoes', (): readonly InteracaoDTO[] => {
     return historico.listar(PAGINA)
@@ -491,6 +506,11 @@ export function registrarRotasDoPainel(
     // mas o navegador precisa reconhecer o próprio nome para descartar fala
     // endereçada a outro cômodo.
     responder(socket, { tipo: 'identidade', id })
+    // Quem abre o painel com a internet já caída precisa ver o aviso agora, e
+    // não na próxima mudança.
+    if (internet.ligada !== undefined) {
+      responder(socket, { tipo: 'internet', ligada: internet.ligada })
+    }
 
     // A primeira tela inteira numa mensagem, assim que o socket abre. Quatro
     // buscas viravam quatro viagens e quatro oportunidades de erro de CORS.

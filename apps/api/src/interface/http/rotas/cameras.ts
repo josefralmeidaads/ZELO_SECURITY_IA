@@ -1,9 +1,12 @@
+import { networkInterfaces } from 'node:os'
+
 import type { FastifyInstance } from 'fastify'
 
 import {
   PedidoDeCamerasSchema,
   type CameraEncontrada,
   type EventoDeCameras,
+  type FluxoEncontrado,
   type PedidoDeCameras,
 } from '@zelo/contracts'
 
@@ -12,18 +15,30 @@ import {
   limitesDeCameras,
 } from '../../../domain/services/limites-de-cameras.js'
 import { casaNome } from '../../../domain/services/lugar-da-camera.js'
+import { escolherConexao } from '../../../domain/services/melhor-conexao.js'
 import {
   cameraSalvaDe,
+  mudarDeEndereco,
   reenderecar,
   urlRtsp,
 } from '../../../domain/services/reconhecer-camera.js'
 import {
   buscarCameras,
+  enderecoResponde,
+  redesLocais,
   type Busca,
   type Encontrada,
 } from '../../../infrastructure/camera/buscador-de-cameras.js'
 import type { CamerasAoVivo } from '../../../infrastructure/camera/cameras-ao-vivo.js'
 import type { CamerasSalvas } from '../../../infrastructure/camera/cameras-salvas.js'
+import {
+  medirConexao,
+  medirLatencia,
+} from '../../../infrastructure/camera/medidor-de-conexao.js'
+import {
+  reencontrarCamera,
+  type Reencontro,
+} from '../../../infrastructure/camera/reencontrar-camera.js'
 import {
   nomeDaFamilia,
   sondarEndereco,
@@ -38,8 +53,24 @@ interface SocketDeCameras {
   on(evento: 'close' | 'error', ouvinte: () => void): void
 }
 
-/** Com uma câmera RTSP ativa, a busca roda de tempos em tempos sozinha. */
-const BUSCA_PERIODICA_MS = 10 * 60_000
+/**
+ * De quanto em quanto tempo o Zelo confere se as câmeras salvas ainda
+ * respondem no endereço delas — **uma conexão por aparelho**. Era uma
+ * varredura da rede inteira a cada 10 minutos, e ela derrubava o vídeo de
+ * toda câmera aberta (2026-10-06).
+ */
+const CONFERENCIA_MS = 10 * 60_000
+/** De quanto em quanto tempo se olha quem está fora do ar com alguém vendo. */
+const OLHADA_MS = 30_000
+/** Fora do ar por isto, com alguém contando com ela: confere o endereço. */
+const FORA_ANTES_DE_PROCURAR_MS = 60_000
+/**
+ * Entre duas procuras do mesmo aparelho que não foi achado: 5 minutos, e
+ * dobrando até uma hora. Câmera desligada da tomada não vira varredura atrás
+ * de varredura.
+ */
+const ESPERA_DA_PROCURA_MS = 5 * 60_000
+const ESPERA_MAXIMA_DA_PROCURA_MS = 60 * 60_000
 
 /** Onde a última busca do dono fica guardada, ao lado das câmeras salvas. */
 const ULTIMA_BUSCA = 'camera.busca'
@@ -66,13 +97,19 @@ function lerBusca(guardada: string | null): Busca {
  * `/cameras` — o "Config. Câmera": buscar câmeras na rede, testar a senha,
  * salvar, escolher qual o Zelo assiste.
  *
- * Por socket, como o resto do painel. A busca que o dono pede leva de 10 a
- * 30s (varre, pergunta e **abre o vídeo** de cada câmera); o painel vê cada
- * passo dela (`etapa`) e o resultado sem perguntar de novo.
+ * Por socket, como o resto do painel. A busca que o dono pede leva perto de
+ * um minuto (varre em ritmo, pergunta e **abre o vídeo** de cada câmera); o
+ * painel vê cada passo dela (`etapa`) e o resultado sem perguntar de novo.
+ * Depois dela, em segundo plano, a medição da melhor conexão de cada vídeo.
  *
- * **Reconhecimento automático:** toda busca confere as câmeras salvas pelo
- * MAC; a que mudou de IP é atualizada, e se for a ativa a ponte reabre no
- * endereço novo. Roda no boot e a cada 10 minutos enquanto a ativa for RTSP.
+ * **Câmera que mudou de IP:** no boot, a cada 10 minutos e quando uma câmera
+ * que alguém está vendo passa de um minuto fora do ar, o Zelo confere se o
+ * endereço salvo ainda responde — uma conexão por aparelho. Não respondendo,
+ * procura o aparelho na rede dele (`reencontrar-camera.ts`) e troca o
+ * endereço das salvas; a ponte reabre no novo. O botão "procurar de novo" faz
+ * o mesmo na hora.
+ *
+ * **Uma coisa de cada vez na rede:** busca e procura passam pela mesma fila.
  */
 export function registrarRotasDeCameras(
   servidor: FastifyInstance,
@@ -94,9 +131,22 @@ export function registrarRotasDeCameras(
   // lugar dela a cada reinício, e o DVR Intelbras — que só a profunda acha,
   // na rede de cima — sumia da lista (2026-10-05).
   let busca: Busca = lerBusca(preferencias?.ler(ULTIMA_BUSCA) ?? null)
-  let buscando: Promise<void> | undefined
+  /** Buscas e procuras, uma atrás da outra — nunca duas na rede. */
+  let fila: Promise<unknown> = Promise.resolve()
+  let emCurso = 0
+  let buscaPedida = false
   let etapa: string | undefined
-  let profundaEmCurso = false
+  /** A medição em curso; outra busca a aposenta. */
+  let medicao = 0
+  let medindo: string | undefined
+  let aviso: string | undefined
+  /** Endereço salvo → os aparelhos que já recusaram a senha dele. */
+  const recusados = new Map<string, Set<string>>()
+  /** Endereço salvo → quando procurar de novo, e de quanto é a espera. */
+  const procuras = new Map<string, { proxima: number; espera: number }>()
+  /** Câmera → desde quando está fora do ar com alguém contando com ela. */
+  const foraDesde = new Map<string, number>()
+  let conferindo = false
 
   /** As conexões com a ponte seguem a lista salva — todas, ao mesmo tempo. */
   const sincronizar = (): void => {
@@ -160,8 +210,10 @@ export function registrarRotasDeCameras(
           ...(salva === undefined ? {} : { configurada: salva.id }),
         }
       }),
-      buscando: buscando !== undefined,
-      ...(buscando === undefined || etapa === undefined ? {} : { etapa }),
+      buscando: emCurso > 0,
+      ...(emCurso === 0 || etapa === undefined ? {} : { etapa }),
+      ...(medindo === undefined ? {} : { medindo }),
+      ...(aviso === undefined ? {} : { aviso }),
       redes: busca.redes,
     }
   }
@@ -177,111 +229,90 @@ export function registrarRotasDeCameras(
     }
   }
 
-  /** O que a última busca profunda soube de cada aparelho, pelo MAC ou IP. */
-  const chaveDe = (vista: Encontrada): string => vista.mac ?? vista.ip
+  /** O passo em que a busca (ou a procura) está, à vista do painel. */
+  const avancar = (passo: string): void => {
+    etapa = passo
+    transmitir()
+  }
 
   /**
-   * `profunda`: a que o dono pediu — redes vizinhas e o vídeo de cada câmera.
-   * A de rotina só confere os IPs, e guarda o que a profunda já descobriu.
+   * Põe na fila o que mexe com a rede. Enquanto houver algo nela o painel
+   * mostra o "buscando…" com a etapa — inclusive na procura automática.
    */
-  function buscar(
-    opcoes: { profunda?: boolean; credencial?: Credencial } = {},
-  ): Promise<void> {
-    // O dono pediu no meio da busca de rotina: a dele vem logo depois, e não
-    // é engolida por ela (que não abre vídeo nenhum).
-    if (
-      buscando !== undefined &&
-      opcoes.profunda === true &&
-      !profundaEmCurso
-    ) {
-      return buscando.then(() => buscar(opcoes))
-    }
-    buscando ??= (async () => {
-      profundaEmCurso = opcoes.profunda === true
-      etapa = 'começando…'
-      transmitir()
+  function emSerie<T>(tarefa: () => Promise<T>): Promise<T | undefined> {
+    emCurso += 1
+    transmitir()
+    const feita = fila
+      .then(tarefa)
+      .catch((erro: unknown) => {
+        servidor.log.warn({ erro }, 'câmera: a busca falhou')
+        return undefined
+      })
+      .finally(() => {
+        emCurso -= 1
+        if (emCurso === 0) etapa = undefined
+        transmitir()
+      })
+    fila = feita
+    return feita
+  }
+
+  const prefixoDe = (ip: string): string => ip.split('.').slice(0, 3).join('.')
+
+  /**
+   * A busca que o dono pediu: a rede do PC, as vizinhas e o vídeo de cada
+   * câmera. Pedida duas vezes seguidas, é uma só.
+   */
+  function buscar(credencial?: Credencial): Promise<unknown> {
+    if (buscaPedida) return fila
+    buscaPedida = true
+    return emSerie(async () => {
       try {
+        // A medição da busca anterior não disputa a rede com esta.
+        medicao += 1
+        medindo = undefined
+        avancar('começando…')
         const salvas = cameras.listar().filter((salva) => salva.tipo === 'rtsp')
-        const nova = await buscarCameras(
-          opcoes.profunda === true
-            ? {
-                profunda: true,
-                ...(opcoes.credencial === undefined
-                  ? {}
-                  : { credencial: opcoes.credencial }),
-                // A senha salva de um aparelho só é tentada nele mesmo.
-                credenciaisSalvas: new Map(
-                  salvas.flatMap((salva) =>
-                    salva.ip !== undefined &&
-                    salva.usuario !== undefined &&
-                    salva.usuario !== '' &&
-                    salva.senha !== undefined
-                      ? [
-                          [
-                            salva.ip,
-                            { usuario: salva.usuario, senha: salva.senha },
-                          ] as const,
-                        ]
-                      : [],
-                  ),
-                ),
-                redesExtras: salvas.flatMap((salva) =>
-                  salva.ip === undefined
-                    ? []
-                    : [salva.ip.split('.').slice(0, 3).join('.')],
-                ),
-                conhecidos: salvas.flatMap((salva) =>
-                  salva.ip === undefined ? [] : [salva.ip],
-                ),
-                aoAvancar: (passo) => {
-                  etapa = passo
-                  transmitir()
-                },
-              }
-            : {},
+        // As redes da última busca valem de novo se o PC ainda está no mesmo
+        // lugar: o `tracert` que descobre a rede de cima falha com a internet
+        // ruim, e o DVR sumia da busca junto.
+        const aqui = redesLocais(networkInterfaces()).map(
+          (rede) => `${rede.prefixo}.0/24`,
         )
-        if (opcoes.profunda === true) {
-          busca = nova
-          preferencias?.gravar(ULTIMA_BUSCA, JSON.stringify(busca))
-        } else {
-          const sabidas = new Map(
-            busca.encontradas.map((vista) => [chaveDe(vista), vista]),
-          )
-          busca = {
-            // A de rotina não vê a rede de cima: o que a profunda achou lá fica.
-            redes: [...new Set([...nova.redes, ...busca.redes])],
-            encontradas: [
-              ...nova.encontradas.map((vista) => {
-                const antes = sabidas.get(chaveDe(vista))
-                sabidas.delete(chaveDe(vista))
-                if (antes?.fluxos === undefined) return vista
-                // O endereço principal é o que a câmera declarou — se ela
-                // ainda responde nele.
-                const enderecos = [vista.ip, ...(vista.ips ?? [])]
-                const principal = enderecos.includes(antes.ip)
-                  ? antes.ip
-                  : vista.ip
-                const outros = enderecos.filter((ip) => ip !== principal)
-                const { ips: _ips, ...resto } = vista
-                return {
-                  ...resto,
-                  ip: principal,
-                  ...(outros.length === 0 ? {} : { ips: outros }),
-                  ...(antes.familia === undefined
-                    ? {}
-                    : { familia: antes.familia }),
-                  fluxos: antes.fluxos,
-                }
-              }),
-              ...[...sabidas.values()].filter(
-                (vista) =>
-                  !nova.redes.includes(
-                    `${vista.ip.split('.').slice(0, 3).join('.')}.0/24`,
-                  ),
-              ),
-            ],
-          }
-        }
+        const deAntes = busca.redes.some((rede) => aqui.includes(rede))
+          ? busca.redes.map((rede) => rede.replace(/\.0\/24$/, ''))
+          : []
+        busca = await buscarCameras({
+          profunda: true,
+          ...(credencial === undefined ? {} : { credencial }),
+          // A senha salva de um aparelho só é tentada nele mesmo.
+          credenciaisSalvas: new Map(
+            salvas.flatMap((salva) =>
+              salva.ip !== undefined &&
+              salva.usuario !== undefined &&
+              salva.usuario !== '' &&
+              salva.senha !== undefined
+                ? [
+                    [
+                      salva.ip,
+                      { usuario: salva.usuario, senha: salva.senha },
+                    ] as const,
+                  ]
+                : [],
+            ),
+          ),
+          redesExtras: [
+            ...salvas.flatMap((salva) =>
+              salva.ip === undefined ? [] : [prefixoDe(salva.ip)],
+            ),
+            ...deAntes,
+          ],
+          conhecidos: salvas.flatMap((salva) =>
+            salva.ip === undefined ? [] : [salva.ip],
+          ),
+          aoAvancar: avancar,
+        })
+        preferencias?.gravar(ULTIMA_BUSCA, JSON.stringify(busca))
         let mudou = false
         for (const mudada of reenderecar(busca.encontradas, cameras.listar())) {
           cameras.salvar(mudada)
@@ -292,16 +323,253 @@ export function registrarRotasDeCameras(
           mudou = true
         }
         if (mudou) sincronizar()
-      } catch (erro) {
-        servidor.log.warn({ erro }, 'câmera: a busca falhou')
+        // Em segundo plano: a lista já está na tela, os números vão chegando.
+        void medirConexoes(credencial)
+      } finally {
+        buscaPedida = false
       }
-    })().finally(() => {
-      buscando = undefined
-      etapa = undefined
-      profundaEmCurso = false
-      transmitir()
     })
-    return buscando
+  }
+
+  /** Troca uma câmera achada por outra versão dela, e conta ao painel. */
+  const trocarVista = (
+    ip: string,
+    mudar: (vista: Encontrada) => Encontrada,
+  ): void => {
+    busca = {
+      ...busca,
+      encontradas: busca.encontradas.map((vista) =>
+        vista.ip === ip ? mudar(vista) : vista,
+      ),
+    }
+    transmitir()
+  }
+
+  /** A senha de um vídeo achado: a da busca, ou a já salva daquele aparelho. */
+  const senhaDoFluxo = (
+    vista: Encontrada,
+    fluxo: FluxoEncontrado,
+    credencial: Credencial | undefined,
+  ): string | undefined => {
+    if (fluxo.usuario === '') return ''
+    if (credencial?.usuario === fluxo.usuario) return credencial.senha
+    const enderecos = [vista.ip, ...(vista.ips ?? [])]
+    return cameras
+      .listar()
+      .find(
+        (salva) =>
+          salva.tipo === 'rtsp' &&
+          salva.ip !== undefined &&
+          enderecos.includes(salva.ip) &&
+          salva.usuario === fluxo.usuario &&
+          salva.senha !== undefined &&
+          salva.senha !== '',
+      )?.senha
+  }
+
+  /**
+   * A melhor conexão de cada vídeo achado (pedido do Jose em 2026-10-06):
+   * quanto a câmera demora a responder e, por TCP e por UDP, quantos quadros
+   * chegam, com que taxa, quanto demora a abrir e quantos pacotes se perdem.
+   *
+   * **Sem pesar:** um vídeo de cada vez, 2,5 s cada, só contando pacotes — o
+   * ffprobe não decodifica nada. Vídeo que pede senha sem haver uma à mão não
+   * é medido: seria uma tentativa de login errada.
+   */
+  async function medirConexoes(
+    credencial: Credencial | undefined,
+  ): Promise<void> {
+    medicao += 1
+    const minha = medicao
+    const vigente = (): boolean => minha === medicao
+    const alvos = busca.encontradas.flatMap((vista) =>
+      (vista.fluxos ?? [])
+        .filter((fluxo) => fluxo.serve)
+        .map((fluxo) => ({ vista, fluxo })),
+    )
+    const medidos = new Set<string>()
+    let feitos = 0
+    try {
+      for (const { vista, fluxo } of alvos) {
+        if (!vigente()) return
+        feitos += 1
+        medindo = `medindo a conexão de ${vista.ip} — vídeo ${String(feitos)} de ${String(alvos.length)}…`
+        transmitir()
+        if (!medidos.has(vista.ip)) {
+          medidos.add(vista.ip)
+          const latenciaMs = await medirLatencia(vista.ip, fluxo.porta)
+          if (!vigente()) return
+          if (latenciaMs !== undefined) {
+            trocarVista(vista.ip, (atual) => ({ ...atual, latenciaMs }))
+          }
+        }
+        const senha = senhaDoFluxo(vista, fluxo, credencial)
+        const url =
+          senha === undefined
+            ? undefined
+            : urlRtsp({
+                id: '',
+                nome: '',
+                tipo: 'rtsp',
+                ip: vista.ip,
+                porta: fluxo.porta,
+                caminho: fluxo.caminho,
+                usuario: fluxo.usuario,
+                senha,
+              })
+        if (url === undefined) continue
+        const medidas = [await medirConexao(url, 'tcp')]
+        if (!vigente()) return
+        medidas.push(await medirConexao(url, 'udp'))
+        if (!vigente()) return
+        const melhor = escolherConexao(medidas)
+        trocarVista(vista.ip, (atual) => ({
+          ...atual,
+          ...(atual.fluxos === undefined
+            ? {}
+            : {
+                fluxos: atual.fluxos.map((outro) =>
+                  outro.porta === fluxo.porta && outro.caminho === fluxo.caminho
+                    ? {
+                        ...outro,
+                        medidas,
+                        transporte: melhor?.transporte ?? outro.transporte,
+                      }
+                    : outro,
+                ),
+              }),
+        }))
+      }
+      preferencias?.gravar(ULTIMA_BUSCA, JSON.stringify(busca))
+    } catch (erro) {
+      servidor.log.warn({ erro }, 'câmera: a medição da conexão falhou')
+    } finally {
+      if (vigente()) {
+        medindo = undefined
+        transmitir()
+      }
+    }
+  }
+
+  /** "Canal 1, Canal 2 e Canal 3". */
+  const juntar = (nomes: readonly string[]): string =>
+    nomes.length <= 1
+      ? nomes.join('')
+      : `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1) ?? ''}`
+
+  /**
+   * Procura o aparelho que estava em `ip` e, achando, troca o endereço de
+   * **todas** as salvas dele — os canais do DVR mudam juntos.
+   */
+  async function reencontrar(ip: string): Promise<Reencontro | undefined> {
+    const salvas = cameras.listar()
+    const primeira = salvas.find(
+      (salva) => salva.tipo === 'rtsp' && salva.ip === ip,
+    )
+    if (primeira === undefined) return undefined
+    const jaRecusaram = recusados.get(ip) ?? new Set<string>()
+    recusados.set(ip, jaRecusaram)
+    const achado = await reencontrarCamera(
+      primeira,
+      salvas,
+      jaRecusaram,
+      avancar,
+    )
+    if (achado.situacao !== 'mudou' || achado.ip === undefined) return achado
+    const mudadas = mudarDeEndereco(salvas, ip, achado.ip)
+    for (const mudada of mudadas) cameras.salvar(mudada)
+    sincronizar()
+    recusados.delete(ip)
+    procuras.delete(ip)
+    const nomes = juntar(mudadas.map((mudada) => mudada.nome))
+    const hora = new Date().toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    aviso = `${nomes} ${mudadas.length === 1 ? 'mudou' : 'mudaram'} de ${ip} para ${achado.ip} às ${hora} — endereço atualizado.`
+    servidor.log.info(
+      {
+        cameras: mudadas.map((mudada) => mudada.nome),
+        de: ip,
+        para: achado.ip,
+      },
+      'câmera achada num IP novo',
+    )
+    return {
+      ...achado,
+      mensagem:
+        mudadas.length === 1
+          ? `${achado.mensagem} Endereço atualizado.`
+          : `O aparelho mudou de ${ip} para ${achado.ip}: ${nomes} atualizadas.`,
+    }
+  }
+
+  /** Os aparelhos das câmeras RTSP salvas: endereço → porta do RTSP. */
+  const aparelhos = (): Map<string, number> => {
+    const lista = new Map<string, number>()
+    for (const salva of cameras.listar()) {
+      if (salva.tipo !== 'rtsp' || salva.ip === undefined) continue
+      if (!lista.has(salva.ip)) lista.set(salva.ip, salva.porta ?? 554)
+    }
+    return lista
+  }
+
+  /**
+   * Confere se cada aparelho salvo (ou só os de `quais`) responde no endereço
+   * dele; o que não responde é procurado na rede. É o que roda sozinho.
+   */
+  async function conferir(quais?: ReadonlySet<string>): Promise<void> {
+    if (conferindo) return
+    conferindo = true
+    try {
+      for (const [ip, porta] of aparelhos()) {
+        if (quais !== undefined && !quais.has(ip)) continue
+        const marca = procuras.get(ip)
+        if (marca !== undefined && Date.now() < marca.proxima) continue
+        if (await enderecoResponde(ip, porta)) {
+          procuras.delete(ip)
+          continue
+        }
+        const espera = Math.min(
+          marca === undefined ? ESPERA_DA_PROCURA_MS : marca.espera * 2,
+          ESPERA_MAXIMA_DA_PROCURA_MS,
+        )
+        procuras.set(ip, { proxima: Date.now() + espera, espera })
+        servidor.log.warn(
+          { ip },
+          'câmera: o endereço salvo não responde — procurando o aparelho na rede',
+        )
+        await emSerie(() => reencontrar(ip))
+      }
+    } catch (erro) {
+      servidor.log.warn({ erro }, 'câmera: a conferência dos endereços falhou')
+    } finally {
+      conferindo = false
+    }
+  }
+
+  /**
+   * Câmera que alguém está vendo (o painel, a vigilância) e que passou de um
+   * minuto fora do ar: confere o endereço dela agora, sem esperar os 10
+   * minutos da rotina.
+   */
+  function olhar(): void {
+    const agora = Date.now()
+    const urgentes = new Set<string>()
+    const presentes = new Set<string>()
+    for (const salva of cameras.listar()) {
+      if (salva.tipo !== 'rtsp' || salva.ip === undefined) continue
+      const ponte = aoVivo.ponte(salva.id)
+      if (ponte === undefined || !ponte.esperada || ponte.noAr) continue
+      presentes.add(salva.id)
+      const desde = foraDesde.get(salva.id) ?? agora
+      foraDesde.set(salva.id, desde)
+      if (agora - desde >= FORA_ANTES_DE_PROCURAR_MS) urgentes.add(salva.ip)
+    }
+    for (const id of [...foraDesde.keys()]) {
+      if (!presentes.has(id)) foraDesde.delete(id)
+    }
+    if (urgentes.size > 0) void conferir(urgentes)
   }
 
   async function atender(
@@ -321,18 +589,48 @@ export function registrarRotasDeCameras(
     switch (pedido.tipo) {
       case 'buscar': {
         const senha = pedido.senha ?? ''
-        await buscar({
-          profunda: true,
-          ...(senha === ''
-            ? {}
-            : {
-                credencial: {
-                  usuario: (pedido.usuario ?? '').trim() || 'admin',
-                  senha,
-                },
-              }),
-        })
+        await buscar(
+          senha === ''
+            ? undefined
+            : { usuario: (pedido.usuario ?? '').trim() || 'admin', senha },
+        )
         return
+      }
+      case 'reencontrar': {
+        const salva = cameras.listar().find((item) => item.id === pedido.id)
+        if (salva === undefined) {
+          responder(false, 'Essa câmera não existe mais.')
+          return
+        }
+        if (salva.tipo !== 'rtsp' || salva.ip === undefined) {
+          responder(
+            false,
+            `${salva.nome} entra pela conta Yoosee: quem a acha na rede é a nuvem dela.`,
+          )
+          return
+        }
+        const { ip } = salva
+        // O dono pediu: a espera da procura automática e as recusas de antes
+        // não valem para o clique dele.
+        procuras.delete(ip)
+        recusados.delete(ip)
+        const achado = await emSerie(() => reencontrar(ip))
+        responder(
+          achado?.situacao === 'mudou' || achado?.situacao === 'no_lugar',
+          achado?.mensagem ?? 'A procura falhou — tente de novo.',
+        )
+        return
+      }
+      case 'transporte': {
+        const salva = cameras.listar().find((item) => item.id === pedido.id)
+        if (salva === undefined || salva.tipo !== 'rtsp') return
+        cameras.salvar({ ...salva, transporte: pedido.transporte })
+        sincronizar()
+        responder(
+          true,
+          `${salva.nome} agora abre por ${pedido.transporte.toUpperCase()}.`,
+        )
+        break
       }
       case 'testar': {
         const { senha, ...dados } = pedido.rtsp
@@ -601,16 +899,25 @@ export function registrarRotasDeCameras(
     socket.on('error', sair)
   })
 
-  // Reconhecimento automático: no boot e de tempos em tempos, só quando a
-  // ativa é RTSP — a Yoosee acha a câmera sozinha, pela nuvem dela.
-  const vigiar = (): void => {
-    if (cameras.ativa().tipo === 'rtsp') void buscar()
+  // A conferência dos endereços: no boot e de tempos em tempos, uma conexão
+  // por aparelho — e a olhada curta, para a câmera que alguém está vendo. As
+  // Yoosee ficam de fora: quem as acha é a nuvem delas.
+  const rotina = (): void => {
+    void conferir()
   }
-  const inicial = setTimeout(vigiar, 5_000)
-  const periodica = setInterval(vigiar, BUSCA_PERIODICA_MS)
+  const inicial = setTimeout(rotina, 5_000)
+  const periodica = setInterval(rotina, CONFERENCIA_MS)
+  const olhada = setInterval(olhar, OLHADA_MS)
+  // Não seguram o processo vivo: os testes de rota encerram sem esperar.
+  inicial.unref()
+  periodica.unref()
+  olhada.unref()
   servidor.addHook('onClose', (_instancia, pronto) => {
     clearTimeout(inicial)
     clearInterval(periodica)
+    clearInterval(olhada)
+    // Aposenta a medição em curso: ela não grava depois de o servidor fechar.
+    medicao += 1
     pronto()
   })
 }

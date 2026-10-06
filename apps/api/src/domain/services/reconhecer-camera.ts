@@ -105,6 +105,65 @@ export function cameraSalvaDe(
 }
 
 /**
+ * De que família é a câmera salva, pelo jeito do endereço dela — o que deixa
+ * a procura só bater a senha salva em aparelho da mesma família.
+ */
+export function familiaDoCaminho(
+  caminho: string | undefined,
+): 'intelbras' | 'xm' | 'hikvision' | undefined {
+  if (caminho === undefined) return undefined
+  if (/^\/?cam\/realmonitor/i.test(caminho)) return 'intelbras'
+  if (/^\/?user=.*password=/i.test(caminho)) return 'xm'
+  if (/^\/?Streaming\/Channels/i.test(caminho)) return 'hikvision'
+  return undefined
+}
+
+/**
+ * Onde vale procurar a câmera que sumiu do endereço dela, **sem depender do
+ * MAC** — o DVR atrás de outro roteador não mostra o dele (2026-10-06: saiu de
+ * `10.0.0.30` para `10.0.0.31` e os canais ficaram em "conectando").
+ *
+ * Dos endereços com o RTSP aberto, ficam de fora:
+ *
+ * - o endereço de **outra** câmera salva: é outro aparelho, e a senha desta
+ *   nele seria uma tentativa de login errada;
+ * - os que já recusaram a senha desta câmera — um DVR bloqueia a conta depois
+ *   de poucas senhas erradas, e a procura automática se repete;
+ * - os de MAC conhecido e diferente do dela.
+ */
+export function candidatosAoReencontro(
+  salva: CameraSalva,
+  abertos: readonly string[],
+  salvas: readonly CameraSalva[],
+  recusados: ReadonlySet<string>,
+  macs: ReadonlyMap<string, string> = new Map(),
+): string[] {
+  const mac = salva.mac === undefined ? undefined : normalizarMac(salva.mac)
+  return abertos.filter((ip) => {
+    if (ip === salva.ip || recusados.has(ip)) return false
+    if (salvas.some((outra) => outra.tipo === 'rtsp' && outra.ip === ip)) {
+      return false
+    }
+    const visto = macs.get(ip)
+    return mac === undefined || visto === undefined || visto === mac
+  })
+}
+
+/**
+ * As salvas que mudam junto: todas as do mesmo endereço — os quatro canais do
+ * DVR são quatro câmeras salvas num aparelho só.
+ */
+export function mudarDeEndereco(
+  salvas: readonly CameraSalva[],
+  de: string,
+  para: string,
+): CameraSalva[] {
+  return salvas
+    .filter((salva) => salva.tipo === 'rtsp' && salva.ip === de)
+    .map((salva) => ({ ...salva, ip: para }))
+}
+
+/**
  * As câmeras salvas que mudaram de IP: a busca as achou pelo MAC noutro
  * endereço. Devolve só as que mudaram, já com o IP novo.
  *
