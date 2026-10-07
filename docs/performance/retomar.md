@@ -15,6 +15,11 @@ a lista inteira estão em [auditoria-notebook.md](auditoria-notebook.md).
 - **Detecção simultânea em 2 câmeras**: é o teto desta máquina, medido.
 - **Sem vídeo na vigilância**: a ponte só codifica H.264 quando alguém está
   com a câmera aberta.
+- **A vigilância contínua fica como o cliente marcar**: ligada ou desligada,
+  e em quais câmeras, gravado no banco do Zelo nesta máquina
+  (`apps/api/dados/iron.db`) a cada marcação e lido de volta quando o Zelo
+  abre — vale igual no PC e no celular. Em 2026-10-07 estava **desligada**
+  (a última escolha feita no painel).
 
 ## O que falta conferir
 

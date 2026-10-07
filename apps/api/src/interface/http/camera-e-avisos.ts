@@ -44,10 +44,8 @@ import {
   CANAIS_DA_INVASAO,
   CANAIS_DO_VEICULO,
   registrarRotasDeNotificacoes,
-  VIGILANCIA,
-  CAMERAS_VIGIADAS,
   REGRAS_DE_AVISO,
-  lerCamerasVigiadas,
+  lerVigilancia,
 } from './rotas/notificacoes.js'
 import { limitesDeCameras } from '../../domain/services/limites-de-cameras.js'
 import type { PerfilGravado } from '../../domain/value-objects/perfil-de-maquina.js'
@@ -927,10 +925,8 @@ export function montarCameraEAvisos(
   // Pelas câmeras salvas: abrir o Zelo conta como entrar na vigilância, e a
   // câmera vigiada que ficou sem nada para detectar volta a detectar — o
   // Canal 3 de 2026-10-07 seguiu mudo depois de reabrir, marcado e parado.
-  rotasDeCameras.vigiar(
-    preferencias.ler(VIGILANCIA) === 'true',
-    lerCamerasVigiadas(preferencias.ler(CAMERAS_VIGIADAS)),
-  )
+  const guardada = lerVigilancia(preferencias)
+  rotasDeCameras.vigiar(guardada.ligada, guardada.cameras)
   // Em teste, nunca: o servidor de teste usa a mesma `dados/` e retomaria a
   // sessão **de verdade** do WhatsApp do dono — um segundo Chrome no perfil
   // em uso pelo Zelo, que ninguém fechava, e o processo de teste não terminava

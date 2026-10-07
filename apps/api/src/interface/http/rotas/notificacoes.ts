@@ -69,6 +69,43 @@ export function lerCamerasVigiadas(valor: string | null): string[] | null {
     return null
   }
 }
+
+/** A vigilância contínua como o dono a deixou. */
+export interface VigilanciaGuardada {
+  readonly ligada: boolean
+  /** As câmeras escolhidas, por id; `null` = todas. */
+  readonly cameras: string[] | null
+}
+
+/**
+ * Guarda a vigilância contínua **como o dono a marcou** — ligada ou
+ * desligada, e em quais câmeras — no banco que fica ao lado do Zelo
+ * (`dados/iron.db`, nesta máquina). É o que faz a escolha valer depois de
+ * fechar e abrir o Zelo, e ser a mesma no PC e no celular: ela é do Zelo, e
+ * não do navegador de quem marcou.
+ */
+export function guardarVigilancia(
+  preferencias: Pick<Preferencias, 'gravar'>,
+  ligada: boolean,
+  cameras: readonly string[] | null,
+): void {
+  preferencias.gravar(VIGILANCIA, String(ligada))
+  preferencias.gravar(
+    CAMERAS_VIGIADAS,
+    cameras === null ? 'todas' : JSON.stringify(cameras),
+  )
+}
+
+/** A escolha guardada. Sem nada guardado: desligada, que é o padrão. */
+export function lerVigilancia(
+  preferencias: Pick<Preferencias, 'ler'>,
+): VigilanciaGuardada {
+  return {
+    ligada: preferencias.ler(VIGILANCIA) === 'true',
+    cameras: lerCamerasVigiadas(preferencias.ler(CAMERAS_VIGIADAS)),
+  }
+}
+
 export const CANAIS_DA_CAMPAINHA = 'campainha.canais'
 export const CANAIS_DA_INVASAO = 'invasao.canais'
 export const CANAIS_DO_VEICULO = 'veiculo.canais'
@@ -639,11 +676,7 @@ export function registrarRotasDeNotificacoes(
         // Sem `cameras`, o liga/desliga de sempre: a escolha fica como está.
         const cameras =
           pedido.cameras === undefined ? camera.vigiadas : pedido.cameras
-        preferencias.gravar(VIGILANCIA, String(pedido.ligada))
-        preferencias.gravar(
-          CAMERAS_VIGIADAS,
-          cameras === null ? 'todas' : JSON.stringify(cameras),
-        )
+        guardarVigilancia(preferencias, pedido.ligada, cameras)
         camera.vigiar(pedido.ligada, cameras)
         break
       }
