@@ -488,6 +488,10 @@ class Espectador:
     da passagem ou a saída eram descartadas junto com o vídeo — um aviso
     perdido em silêncio. Quadro velho pode cair; evento, não. O teto dos
     eventos só existe para um espectador morto não crescer sem fim.
+
+    **`quer_video`**: quem só vigia (a vigilância contínua da API, com o painel
+    fechado) não assiste, e diz isso — vídeo e áudio não entram na fila dele,
+    e a transmissão nem codifica enquanto ninguém quiser (2026-10-07).
     """
 
     MIDIA_NA_FILA = 30
@@ -499,6 +503,7 @@ class Espectador:
         self._trava = threading.Lock()
         self._midia = 0
         self._eventos = 0
+        self.quer_video = True
 
     def entregar(
         self, mensagem: bytes | str, *, video: bool = False, chave: bool = False
@@ -721,6 +726,11 @@ class Transmissao:
         self._trava = threading.Lock()
 
         self._espectadores: set[Espectador] = set()
+        # Alguém assiste? Sem ninguém, o decode alimenta só a detecção: o
+        # encode H.264 por câmera era a placa e o processador trabalhando para
+        # a vigilância jogar fora (medido em 2026-10-07: duas câmeras vigiadas
+        # e o painel fechado enchiam o processador, 5 detecções/s cada).
+        self._alguem_assiste = False
         self._fila_de_decode: queue.Queue[bytes] = queue.Queue(maxsize=FILA_DE_DECODE)
         self._fila_de_deteccao: queue.Queue[av.VideoFrame] = queue.Queue(maxsize=1)
 
@@ -981,6 +991,7 @@ class Transmissao:
         espectador = Espectador()
         with self._trava:
             self._espectadores.add(espectador)
+            self._alguem_assiste = True
         espectador.entregar(protocolo.evento(self.estado()))
         # Quem chega no meio só consegue decodificar a partir de um IDR.
         self._forcar_chave.set()
@@ -989,7 +1000,23 @@ class Transmissao:
     def desassinar(self, espectador: Espectador) -> int:
         with self._trava:
             self._espectadores.discard(espectador)
+            self._alguem_assiste = any(e.quer_video for e in self._espectadores)
             return len(self._espectadores)
+
+    def querer_video(self, espectador: Espectador, quer: bool) -> None:
+        """Este espectador assiste, ou só vigia? Sem ninguém assistindo, o
+        encode para; o primeiro que volta a assistir começa num quadro-chave."""
+        with self._trava:
+            espectador.quer_video = quer
+            antes = self._alguem_assiste
+            self._alguem_assiste = any(e.quer_video for e in self._espectadores)
+            agora = self._alguem_assiste
+        if agora and not antes:
+            print(f"[camera] {self._nome}: alguém assiste — vídeo de volta")
+        elif antes and not agora:
+            print(f"[camera] {self._nome}: ninguém assiste — só a detecção, sem codificar vídeo")
+        if quer:
+            self._forcar_chave.set()
 
     def pedir_quadro_chave(self) -> None:
         self._forcar_chave.set()
@@ -1393,7 +1420,11 @@ class Transmissao:
     ) -> None:
         with self._trava:
             espectadores = list(self._espectadores)
+        midia = isinstance(mensagem, bytes)
         for espectador in espectadores:
+            # Vídeo e áudio só para quem assiste; evento, para todos.
+            if midia and not espectador.quer_video:
+                continue
             if espectador.entregar(mensagem, video=video, chave=chave):
                 self._forcar_chave.set()
 
@@ -1451,6 +1482,7 @@ class Transmissao:
 
         codificador: av.CodecContext | None = None
         formato = "nv12"
+        ao_vivo = False
         sincronizado = False
         ultimo_estado = 0.0
         ultimo_quadro = time.monotonic()
@@ -1526,25 +1558,33 @@ class Transmissao:
                         continue
                     ultimo_quadro = time.monotonic()
 
-                    if codificador is None:
-                        try:
-                            codificador, nome_enc, formato = _criar_codificador(
-                                quadro.width, quadro.height
-                            )
-                        except Exception as erro:  # noqa: BLE001
-                            self._falhar(str(erro))
-                            return
-                        self.codificador = nome_enc
+                    if not ao_vivo:
+                        ao_vivo = True
                         self.resolucao = f"{quadro.width}x{quadro.height}"
                         self.fase = "ao_vivo"
                         self.mensagem = "ao vivo"
-                        print(
-                            f"[camera] encode H.264: {nome_enc}"
-                            f"{'' if nome_enc != 'libx264' else ' (SOFTWARE)'} · {self.resolucao}"
-                        )
                         self._publicar_estado()
 
-                    self._codificar(codificador, quadro, formato)
+                    # O vídeo é só para quem assiste. Na vigilância, com o
+                    # painel fechado, o quadro decodificado vai direto à
+                    # detecção — sem conversão de formato e sem H.264. O
+                    # codificador nasce com o primeiro espectador de verdade.
+                    if self._alguem_assiste:
+                        if codificador is None:
+                            try:
+                                codificador, nome_enc, formato = _criar_codificador(
+                                    quadro.width, quadro.height
+                                )
+                            except Exception as erro:  # noqa: BLE001
+                                self._falhar(str(erro))
+                                return
+                            self.codificador = nome_enc
+                            print(
+                                f"[camera] encode H.264: {nome_enc}"
+                                f"{'' if nome_enc != 'libx264' else ' (SOFTWARE)'} · {self.resolucao}"
+                            )
+                            self._publicar_estado()
+                        self._codificar(codificador, quadro, formato)
                     self._quadros.append(ultimo_quadro)
 
                     # Fila de 1: a detecção sempre pega o quadro mais novo.
@@ -1734,7 +1774,8 @@ class Transmissao:
                 self._metricas.anotar("pós", marca)
                 linha = self._metricas.linha(self._nome)
                 if linha is not None:
-                    print(linha)
+                    # À vista na medição: este período foi sem codificar vídeo?
+                    print(linha if self._alguem_assiste else f"{linha} · sem vídeo")
         finally:
             with _TRAVA_DO_TETO:
                 _DETECTANDO.discard(self)

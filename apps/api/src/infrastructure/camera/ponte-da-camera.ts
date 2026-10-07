@@ -184,6 +184,9 @@ const PEDIDO_POR_VOZ: Espectador = {
   evento: () => undefined,
 }
 
+/** Os que seguram a câmera aberta sem olhar para ela. */
+const NAO_ASSISTEM: ReadonlySet<Espectador> = new Set([VIGIA, PEDIDO_POR_VOZ])
+
 /**
  * O giro por voz: cinco passos no ritmo do botão segurado (200ms), um
  * segundo de motor.
@@ -229,6 +232,15 @@ export class PonteDaCamera implements ControleDaCamera {
    * continua salvo como estava.
    */
   #soVideo = false
+  /**
+   * Ninguém está **assistindo**: só a vigilância contínua ou um pedido por
+   * voz seguram a câmera. A ponte é avisada e deixa de codificar o vídeo —
+   * o H.264 de cada câmera vigiada era trabalho da placa e do processador
+   * para esta classe jogar fora (2026-10-07, notebook i5/Iris: duas câmeras
+   * vigiadas enchiam o processador). A detecção, as fotos e os avisos não
+   * mudam: saem do quadro decodificado.
+   */
+  #semVideo = false
   #socket: WebSocket | undefined
   #reconectar: ReturnType<typeof setTimeout> | undefined
   #ultimoEstado: string | undefined
@@ -299,6 +311,23 @@ export class PonteDaCamera implements ControleDaCamera {
   /** Só o vídeo é o que **todos** pediram agora. */
   get soVideo(): boolean {
     return this.#soVideo
+  }
+
+  /** Alguém entrou ou saiu: confere se ainda há quem assista ao vídeo. */
+  #acertarVideo(): void {
+    const semVideo =
+      this.#espectadores.size > 0 &&
+      [...this.#espectadores.keys()].every((espectador) =>
+        NAO_ASSISTEM.has(espectador),
+      )
+    if (semVideo === this.#semVideo) return
+    this.#semVideo = semVideo
+    this.#mandar({ tipo: 'video', ligar: !semVideo })
+  }
+
+  /** A ponte não está codificando vídeo: só a vigilância segura a câmera. */
+  get semVideo(): boolean {
+    return this.#semVideo
   }
 
   /**
@@ -426,6 +455,9 @@ export class PonteDaCamera implements ControleDaCamera {
     // Quem chega no meio da transmissão só decodifica a partir de um IDR.
     this.#espectadores.set(espectador, { precisaDeChave: true, soVideo })
     this.#acertarDeteccao()
+    // Antes do pedido de quadro-chave, logo abaixo: a ponte volta a
+    // codificar e o primeiro quadro já sai inteiro.
+    this.#acertarVideo()
     if (this.#ultimoEstado !== undefined) espectador.evento(this.#ultimoEstado)
 
     if (this.#socket === undefined) {
@@ -436,8 +468,12 @@ export class PonteDaCamera implements ControleDaCamera {
 
     return () => {
       this.#espectadores.delete(espectador)
-      if (this.#espectadores.size === 0) this.#desligar()
-      else this.#acertarDeteccao()
+      if (this.#espectadores.size === 0) {
+        this.#desligar()
+      } else {
+        this.#acertarDeteccao()
+        this.#acertarVideo()
+      }
     }
   }
 
@@ -589,6 +625,10 @@ export class PonteDaCamera implements ControleDaCamera {
         )
         this.#reiniciarNaProxima = false
       }
+      // Conexão nova nasce com vídeo: se só a vigilância está aqui, avisa.
+      if (this.#semVideo) {
+        socket.send(JSON.stringify({ tipo: 'video', ligar: false }))
+      }
       // A ponte pode ter reiniciado: o modo de seguir é reafirmado.
       if (this.#seguindo) {
         socket.send(JSON.stringify({ tipo: 'seguir', ligar: true }))
@@ -646,6 +686,8 @@ export class PonteDaCamera implements ControleDaCamera {
     this.#pendentes = []
     // Sessão fechada é YOLO parado: não há mais o que seguir.
     this.#seguindo = false
+    // A próxima conexão nasce com vídeo, e quem entrar primeiro decide.
+    this.#semVideo = false
     socket?.close()
   }
 

@@ -397,10 +397,19 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       modo de desempenho em "Alto desempenho" (Fn+F11), carregador original,
       ventilação; medir de novo. Ler a temperatura pede PowerShell como
       administrador.
-- [ ] **Sem vídeo quando ninguém assiste**: a API avisa a ponte quando só há
-      espectador que não assiste (`VIGIA`, `PEDIDO_POR_VOZ`); a ponte pula o
-      `_codificar` e não transmite mídia. Foto, campainha e invasão usam o
-      quadro decodificado, não mudam (§35, §31).
+- [x] **Sem vídeo quando ninguém assiste** (2026-10-07, §35, §31, §68): a
+      API avisa a ponte quando só há quem não assiste (`VIGIA`,
+      `PEDIDO_POR_VOZ`) com `{tipo: 'video', ligar: false}`; a ponte não
+      converte o formato, não codifica H.264 e não manda mídia — o
+      codificador só nasce com o primeiro espectador de verdade, e quem abre
+      a câmera recebe um quadro-chave. Foto, campainha, invasão e avisos saem
+      do quadro decodificado, como antes. A linha de métricas ganha
+      `· sem vídeo` no período em que não codificou.
+      **Falta medir** (o Zelo tem de ser fechado e aberto para a ponte
+      carregar o código): as mesmas condições da linha de base,
+      `inframedir-notebook.ps1 vigiar -Minutos 5 -Rotulo leve-canal1e3-vigilancia-sem-video`,
+      contra `leve-canal1e3-vigilancia` (5,0 det/s por câmera, processador
+      a 89%, `bgr` p90 ~120 ms). Sem ganho medido, sai.
 - [ ] **Vídeo mais leve para o painel no `essencial`**: menos quadros/s e/ou
       960x540 para quem assiste; a detecção continua em 1280x720 (§41).
 - [ ] **Voz de 754 MB num perfil que só fala**: ver o que o `voice.principal`
@@ -447,20 +456,26 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       `application/use-cases/comandar-alarme.ts`,
       `infrastructure/alarme/`, `interface/http/rotas/alarme.ts`,
       `apps/web/src/Alarme.tsx`.
-- [ ] **Conferir com a central de verdade o que ainda não foi visto.**
-      Visto em 10-07: a leitura do estado (desarmada, batendo com o app), e
-      o armar **recusado** com `0xE4` em todas as tentativas, com gente na
-      sala. Lida por 12 s seguidos, a central mostra o **setor 1 aberto em
-      pulsos de ~2 s** (5 de 24 leituras) e recusa o armar também entre um
-      pulso e outro — sensor de presença. Por isso o armar forçado **vigia**
-      a central (uma leitura a cada 300 ms, até ~12 s) até o setor aparecer,
-      anula e arma. **Falta ver**: esse armar aceito; a leitura de "armada"
-      (o bit da central e o das partições vêm dos projetos abertos, não
-      desta central); o comando de anular com o mapa de 3 bytes da ANM 24; se
-      o estado traz os setores anulados. Cada estado novo e cada comando
-      ficam no `ultimo-pnpm-dev.log` (`alarme: …`, sem a senha) — é por ali
-      que se confere. **Atenção ao testar com gente dentro**: armado à força,
-      o primeiro movimento num setor que não foi anulado dispara a sirene.
+- [x] **Conferido com a central de verdade (2026-10-07, 15:19–15:29).**
+      Armar e desarmar pelo painel funcionaram duas vezes (15:26 e 15:28): o
+      `0x41` aceito, a central lida em seguida como armada, o `0x44`, e
+      desarmada. O que a central mostrou: - **armada** aparece nos bits das **partições** (o byte 21 depois do
+      `0xE9` vira `0x03`); o bit "central ativada" do byte 22, que os
+      projetos abertos usam, fica em zero nesta ANM 24 — o leitor olha os
+      dois, e é o das partições que vale aqui; - o **anular** com o mapa de 3 bytes foi aceito (`42 01 00 00`), e o
+      estado traz o setor anulado no byte 12; a central desfaz sozinha a
+      anulação que não virou armar; - o **setor 1** (sensor de presença) abre em pulsos de ~2 s, e a
+      central recusa o armar com `0xE4` por alguns segundos **depois** de o
+      setor já aparecer fechado — foi o que recusou as primeiras tentativas,
+      e também o armar colado na anulação (15:25:54). Com a sala quieta,
+      armou de primeira.
+- [ ] **Ver o armar forçado completar com gente na sala**: a versão testada
+      desistia quando não via setor novo; a de agora repete o armar depois
+      de anular (até 4 vezes, vigiando a central entre uma e outra) e, se não
+      armar, **desfaz a anulação**. Conferir no `ultimo-pnpm-dev.log`
+      (`alarme: …`). **Atenção ao testar com gente dentro**: armado à
+      força, o primeiro movimento num setor que não foi anulado dispara a
+      sirene.
 - [ ] **Se a central trocar de IP, procurá-la na rede como as câmeras**
       (pedido do Jose, 2026-10-07). **Hoje não faz falta**: pelo Cloud a
       central é achada pelo MAC, e o IP dela (`192.168.1.100` em 10-07) não

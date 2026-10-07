@@ -340,6 +340,10 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
             for pedido in mensagens():
                 if pedido.get("tipo") == "quadro-chave":
                     transmissao.pedir_quadro_chave()
+                elif pedido.get("tipo") == "video":
+                    # A API diz se há alguém assistindo por esta conexão ou só
+                    # a vigilância. Sem a mensagem, vale o de sempre: vídeo.
+                    transmissao.querer_video(espectador, pedido.get("ligar") is not False)
                 elif pedido.get("tipo") == "ptz" and pedido.get("direcao") in PTZ:
                     passos = pedido.get("passos")
                     if isinstance(passos, int) and passos > 1:

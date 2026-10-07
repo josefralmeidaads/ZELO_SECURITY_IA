@@ -318,4 +318,15 @@ clique e fechado em seguida, dentro da própria API.
   frente da resposta: o leitor pula o que não é `0xE9`.
 - **Armar é forçado**: setor aberto é anulado (comando `0x42`, o mapa inteiro
   dos setores) e o armar repetido. A anulação cai no desarme.
+- **Nesta ANM 24, "armada" está nos bits das partições** (byte 21 depois do
+  `0xE9`), não no bit da central; e depois de um setor abrir ela recusa o
+  armar (`0xE4`) por alguns segundos mesmo com o setor já fechado na leitura.
 - A senha nunca vai ao registro; os bytes do estado e dos comandos, sim.
+
+### Vídeo só para quem assiste (2026-10-07)
+
+Na vigilância contínua ninguém assiste: a API manda `{tipo: 'video', ligar: false}`
+pela conexão da câmera e a ponte deixa de codificar (`Transmissao.querer_video`,
+`_alguem_assiste`). O decode continua, porque é dele que a detecção vive.
+Conexão que não diz nada recebe vídeo, como sempre — a bancada e a depuração
+não mudam. Medição pendente: `docs/performance/auditoria-notebook.md`.
