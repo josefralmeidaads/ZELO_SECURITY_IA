@@ -390,9 +390,17 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       13:45–14:31, 5 min cada, sem Claude nem VS Code; pastas
       `medicoes/20261007-13*` e `-14*`). É contra ela que cada melhoria
       abaixo é medida — a tabela está em "Linha de base do Zelo leve".
-- [ ] **Medir 6 câmeras na vigilância contínua** (Canal 1, 2, 3, 4, Garagem e
-      Recanto das Flores), painel minimizado — **depois** do Canal 1 e 3:
-      `-Rotulo leve-6-cameras-vigilancia` (§68).
+- [x] **Detecção simultânea em 2 câmeras nesta máquina** (decisão do Jose,
+      2026-10-07, com a linha de base na mão). A avaliação da máquina dava 4
+      câmeras com detecção numa Iris Xe — estimado; o medido é 2 (5,0/s
+      cada). `CAMERAS_COM_DETECCAO_NA_INTEGRADA` em `avaliar-maquina.ts`, e
+      o perfil gravado passa a guardar `camerasComDeteccao`, que é o teto que
+      o mosaico respeita (`limitesDeCameras`). No ar desde 15:45: a API
+      responde `deteccao: 2`. A vigilância contínua continua sendo a escolha
+      do dono câmera a câmera — o teto não desliga o que ele marcou.
+- [ ] **Pendente, por decisão do Jose (2026-10-07)**: medir as 6 câmeras na
+      vigilância contínua (`-Rotulo leve-6-cameras-vigilancia`, §68) — com
+      a detecção em 2 câmeras, deixa de ser o próximo passo.
 - [ ] **Processador preso** (fora do código, com o Jose): Samsung Settings →
       modo de desempenho em "Alto desempenho" (Fn+F11), carregador original,
       ventilação; medir de novo. Ler a temperatura pede PowerShell como
@@ -405,27 +413,25 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       a câmera recebe um quadro-chave. Foto, campainha, invasão e avisos saem
       do quadro decodificado, como antes. A linha de métricas ganha
       `· sem vídeo` no período em que não codificou.
-      **Falta medir** (o Zelo tem de ser fechado e aberto para a ponte
-      carregar o código): as mesmas condições da linha de base,
+      **Visto no ar** (15:47, depois de o Zelo ser derrubado e reaberto):
+      abrir o Canal 1 pelo painel continua entregando vídeo — `hevc_d3d11va`
+      → `h264_qsv`, 183 quadros em ~7 s, quadro-chave no começo. O lado da
+      vigilância **não foi visto**: ela estava desligada naquela hora. Com
+      ela ligada, a ponte tem de dizer "ninguém assiste — só a detecção" e as
+      métricas terminar em `· sem vídeo`.
+      **Falta medir**: as mesmas condições da linha de base,
       `inframedir-notebook.ps1 vigiar -Minutos 5 -Rotulo leve-canal1e3-vigilancia-sem-video`,
       contra `leve-canal1e3-vigilancia` (5,0 det/s por câmera, processador
       a 89%, `bgr` p90 ~120 ms). Sem ganho medido, sai.
-- [ ] **Vídeo mais leve para o painel no `essencial`**: menos quadros/s e/ou
-      960x540 para quem assiste; a detecção continua em 1280x720 (§41).
-- [ ] **Voz de 754 MB num perfil que só fala**: ver o que o `voice.principal`
-      carrega sem escuta e carregar o Piper só na primeira fala (§31, §84).
-- [ ] **Chrome do WhatsApp (0,9 GB)**: medir o que dá para cortar com opções
-      do navegador; trocar a biblioteca por uma sem navegador é troca de stack
-      — só com pedido explícito (§48, §84).
-- [ ] **Medir o HUD leve em repouso** (sem câmera aberta), contra o HUD normal.
-- [ ] **Teto por câmera com prioridade** a quem tem trilha ativa, e limite de
-      câmeras do `essencial` pela RAM — depois da medição das 6 (§69, §70, §65).
-- [ ] **Um YOLO compilado para todas as câmeras** (um pedido de inferência por
-      câmera): só se a medição das 6 mostrar a memória como o limite (§31).
+- [ ] **Pendentes, por decisão do Jose (2026-10-07)** — "a detecção
+      simultânea será de apenas 2 câmeras nessa máquina": - vídeo mais leve para o painel no `essencial` (menos quadros/s e/ou
+      960x540 para quem assiste; a detecção continua em 1280x720) (§41); - voz de 754 MB num perfil que só fala: carregar o Piper só na
+      primeira fala (§31, §84); - Chrome do WhatsApp (0,9 GB): medir o que dá para cortar com opções
+      do navegador; trocar a biblioteca é troca de stack (§48, §84); - medir o HUD leve em repouso, contra o HUD normal; - teto por câmera com prioridade a quem tem trilha ativa (§69, §70); - um YOLO compilado para todas as câmeras (§31).
 - [ ] Fora do código, decisão do Jose: tirar o McAfee (o Defender já está
       ativo); o Windows reporta 2 pentes de 4 GB e máximo de 32 GB — conferir
       se um deles é de encaixe.
-- [ ] Commit da branch, quando o Jose aprovar.
+- [x] Commit da branch: feito e enviado a pedido do Jose (2026-10-07).
 - [ ] Antigas: "push não ofereceu nomear duas pessoas" (não reproduzido); o
       expositor do Canal 3 vira "Pessoa 67%"; `voice/requirements.txt` não
       fixa `av` nem `piper`; 6 arquivos do HUD fora do Prettier.

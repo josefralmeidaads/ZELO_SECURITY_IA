@@ -27,6 +27,9 @@ export interface LimitesDeCameras {
  * - **YOLO no processador**: o vídeo vai até onde a bancada mediu fluido, e a
  *   detecção só nas que ficam com 3 por segundo ou mais — abaixo disso a
  *   campainha perde quem passa rápido.
+ * - **Teto medido** (`camerasComDeteccao`, 2026-10-07): quando a avaliação
+ *   gravou em quantas câmeras o YOLO roda junto, é ele que vale, e não a
+ *   conta — o notebook i5 com Iris Xe faz 2, onde a conta dava 4.
  */
 export function limitesDeCameras(
   gravado: PerfilGravado | null,
@@ -38,13 +41,15 @@ export function limitesDeCameras(
   return {
     perfil: gravado.perfil,
     video: gravado.cameras,
-    deteccao: Math.max(
-      1,
-      Math.min(
-        gravado.cameras,
-        Math.floor(gravado.deteccoesTotais / DETECCOES_MINIMAS),
+    deteccao:
+      gravado.camerasComDeteccao ??
+      Math.max(
+        1,
+        Math.min(
+          gravado.cameras,
+          Math.floor(gravado.deteccoesTotais / DETECCOES_MINIMAS),
+        ),
       ),
-    ),
   }
 }
 

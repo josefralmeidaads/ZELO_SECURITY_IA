@@ -86,6 +86,7 @@ export class PerfilDaMaquina {
       modeloDeConversa: limites.modeloDeConversa,
       ondeOuve: limites.ondeOuve,
       cameras: limites.cameras,
+      camerasComDeteccao: limites.camerasComDeteccao,
       deteccoesTotais: limites.deteccoesTotais,
       threadsDoYolo: limites.threadsDoYolo,
       rastreador: limites.rastreador,

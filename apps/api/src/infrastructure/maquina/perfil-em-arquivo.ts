@@ -25,6 +25,8 @@ const PerfilGravadoSchema = z.object({
   modeloDeConversa: z.enum(['llama3.2:3b', 'llama3.1:8b']).nullable(),
   ondeOuve: z.enum(['gpu', 'cpu']).nullable(),
   cameras: z.number().int(),
+  // Gravado antes de 2026-10-07: sem o teto medido, vale a conta de sempre.
+  camerasComDeteccao: z.number().int().optional(),
   deteccoesTotais: z.number().nullable(),
   threadsDoYolo: z.number().int().nullable(),
   rastreador: z.enum(['botsort', 'bytetrack']).default('botsort'),

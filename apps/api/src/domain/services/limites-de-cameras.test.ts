@@ -61,6 +61,23 @@ test('sem placa: vídeo até onde foi medido, detecção só com 3/s ou mais', (
     video: 4,
     deteccao: 1,
   })
+  // Com o teto medido gravado, vale ele e não a conta: o notebook com Iris
+  // tem 12/s de teto (quatro câmeras pela conta) e detecta em duas.
+  assert.equal(
+    limitesDeCameras({
+      ...baixo,
+      perfil: 'essencial',
+      cameras: 5,
+      deteccoesTotais: 12,
+      camerasComDeteccao: 2,
+    }).deteccao,
+    2,
+  )
+  // Perfil gravado antes do teto medido: a conta de sempre.
+  assert.equal(
+    limitesDeCameras({ ...baixo, cameras: 5, deteccoesTotais: 12 }).deteccao,
+    4,
+  )
   // Processador maior: 7/s dá para duas câmeras.
   assert.equal(
     limitesDeCameras({ ...baixo, cameras: 5, deteccoesTotais: 7 }).deteccao,

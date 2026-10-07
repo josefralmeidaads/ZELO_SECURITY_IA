@@ -227,7 +227,7 @@ test('notebook i5 com Iris Xe: no baixo, o vídeo e o YOLO vão para a placa Int
   // A placa da IA "de sempre" é a NVIDIA: aqui não há.
   assert.equal(avaliacao.placa, null)
   assert.match(avaliacao.sobreAPlaca, /Iris.*OpenVINO/)
-  assert.match(avaliacao.sobreAPlaca, /estimados/)
+  assert.match(avaliacao.sobreAPlaca, /até 2 câmeras/)
 
   const baixo = perfil(notebook, 'baixo')
   assert.equal(baixo.cabe, true)
@@ -239,10 +239,11 @@ test('notebook i5 com Iris Xe: no baixo, o vídeo e o YOLO vão para a placa Int
     conversa: false,
   })
   assert.equal(baixo.cameras, 5)
-  // 12 detecções/s estimadas na Iris Xe: quatro câmeras a 3 por segundo.
+  // O teto da ponte segue em 12/s, mas a detecção é em duas câmeras: foi o
+  // que o notebook i5-1235U com Iris Xe aguentou (5,0/s cada, 2026-10-07).
   assert.equal(baixo.deteccoesTotais, 12)
-  assert.equal(baixo.camerasComDeteccao, 4)
-  assert.equal(baixo.deteccoesPorCamera, 3)
+  assert.equal(baixo.camerasComDeteccao, 2)
+  assert.equal(baixo.deteccoesPorCamera, 6)
   // O teto de threads fica: é o que segura o processador se o OpenVINO faltar.
   assert.equal(baixo.threadsDoYolo, 3)
   assert.equal(baixo.rastreador, 'bytetrack')

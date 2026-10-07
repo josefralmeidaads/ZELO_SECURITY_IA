@@ -147,14 +147,26 @@ function gb(mb: number): string {
  * Detecções por segundo do YOLO **na placa Intel**, pelo OpenVINO, somando as
  * câmeras.
  *
- * **Estimado, não medido**: a máquina de teste (i5-13400F) não tem vídeo
- * integrado. A Iris Xe é a de notebook i5 de 11ª geração em diante; a UHD e a
- * HD são as anteriores, com um terço dos núcleos gráficos. Quando o notebook
- * for medido (`bancada_cameras.py`), é aqui que o número troca.
+ * É o **teto** que a ponte divide entre as câmeras, não o que a máquina
+ * entrega: no i5-1235U com Iris Xe (2026-10-07) uma câmera fez 8,7/s e duas,
+ * 5,0/s cada. A UHD e a HD, com um terço dos núcleos gráficos, seguem
+ * estimadas.
  */
 function deteccoesNaIntegrada(placa: PlacaDeVideo): number {
   return /iris.*xe|\barc\b/i.test(placa.nome) ? 12 : 6
 }
+
+/**
+ * Em quantas câmeras o YOLO roda ao mesmo tempo numa placa Intel integrada.
+ *
+ * **Medido**, no notebook i5-1235U + Iris Xe + 8 GB do MR Despachante
+ * (2026-10-07, `docs/performance/auditoria-notebook.md`): duas câmeras
+ * vigiadas ficam em 5,0 detecções/s cada com o processador a 89% — quem
+ * limita é ele, preso pelo firmware abaixo de 1 GHz, e não a placa. A terceira
+ * levaria todas para perto das 3/s da campainha. Decisão do Jose: nesta
+ * máquina, detecção simultânea em 2 câmeras.
+ */
+const CAMERAS_COM_DETECCAO_NA_INTEGRADA = 2
 
 /**
  * A placa Intel em que o vídeo e o YOLO do Zelo rodam (2026-10-06): as
@@ -198,7 +210,7 @@ export function escolherPlaca(placas: readonly PlacaDeVideo[]): {
     return {
       placa: null,
       integrada,
-      sobreAPlaca: `${integrada.nome}: o vídeo é decodificado e codificado na placa, e o YOLO roda nela pelo OpenVINO (precisa dele instalado; sem ele, vai para o processador). Os números desta placa são estimados — ainda não foram medidos numa Intel.`,
+      sobreAPlaca: `${integrada.nome}: o vídeo é decodificado e codificado na placa, e o YOLO roda nela pelo OpenVINO (precisa dele instalado; sem ele, vai para o processador). Medido num notebook i5 com Iris Xe: detecção em até ${String(CAMERAS_COM_DETECCAO_NA_INTEGRADA)} câmeras ao mesmo tempo.`,
     }
   }
 
@@ -359,7 +371,11 @@ function semPlaca(
       : deteccoesNaCpu(threads)
   const camerasComDeteccao = Math.max(
     1,
-    Math.min(cameras, Math.floor(deteccoes / DETECCOES_MINIMAS)),
+    Math.min(
+      cameras,
+      Math.floor(deteccoes / DETECCOES_MINIMAS),
+      integrada !== null ? CAMERAS_COM_DETECCAO_NA_INTEGRADA : cameras,
+    ),
   )
   const deteccoesPorCamera =
     Math.round(Math.min(FPS_DA_CAMERA, deteccoes / camerasComDeteccao) * 10) /
@@ -367,7 +383,7 @@ function semPlaca(
 
   motivos.push(
     integrada !== null
-      ? `Vídeo pela placa em até ${String(cameras)} câmera(s); YOLO na placa (OpenVINO) em ${String(camerasComDeteccao)}, a ~${String(deteccoesPorCamera)} por segundo — estimado, ainda não medido numa placa Intel.`
+      ? `Vídeo pela placa em até ${String(cameras)} câmera(s); YOLO na placa (OpenVINO) em ${String(camerasComDeteccao)}, a ~${String(deteccoesPorCamera)} por segundo — o teto de câmeras com detecção foi medido num notebook i5 com Iris Xe.`
       : `Vídeo fluido em até ${String(cameras)} câmera(s); detecção em ${String(camerasComDeteccao)}, a ~${String(deteccoesPorCamera)} por segundo.`,
   )
   if (deteccoesPorCamera < DETECCOES_MINIMAS) {

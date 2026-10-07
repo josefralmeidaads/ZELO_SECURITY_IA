@@ -159,6 +159,12 @@ export interface PerfilGravado {
   readonly modeloDeConversa: ModeloDeConversa | null
   readonly ondeOuve: OndeRoda | null
   readonly cameras: number
+  /**
+   * Em quantas câmeras o YOLO roda ao mesmo tempo, quando a avaliação tem um
+   * teto próprio para isso (a placa Intel medida: 2). Ausente nos perfis
+   * gravados antes de 2026-10-07 — aí vale a conta de `limitesDeCameras`.
+   */
+  readonly camerasComDeteccao?: number | undefined
   readonly deteccoesTotais: number | null
   readonly threadsDoYolo: number | null
   readonly rastreador: Rastreador

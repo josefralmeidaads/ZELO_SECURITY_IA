@@ -1591,6 +1591,8 @@ export const PerfilGravadoSchema = z.object({
   modeloDeConversa: z.enum(['llama3.2:3b', 'llama3.1:8b']).nullable(),
   ondeOuve: z.enum(['gpu', 'cpu']).nullable(),
   cameras: z.number().int(),
+  /** Câmeras com o YOLO ao mesmo tempo, quando a avaliação mediu um teto. */
+  camerasComDeteccao: z.number().int().optional(),
   deteccoesTotais: z.number().nullable(),
   threadsDoYolo: z.number().int().nullable(),
   rastreador: z.enum(['botsort', 'bytetrack']),
