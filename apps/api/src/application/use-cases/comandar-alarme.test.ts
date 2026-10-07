@@ -22,6 +22,8 @@ class CentralFalsa implements CentralDeAlarme {
   /** Aberto de verdade no instante do armar, apareça ou não na leitura. */
   abertosAoArmar: number[] | undefined
   anulados: number[] = []
+  /** Quantos "armar" seguidos ela recusa com tudo anulado, como a de verdade. */
+  recusasGratuitas = 0
   /** Aceita o comando e não muda de estado. */
   surda = false
   /** A recusa a qualquer comando, quando o teste quer uma. */
@@ -74,7 +76,10 @@ class CentralFalsa implements CentralDeAlarme {
     this.pedidos.push('armar')
     if (this.recusa !== undefined) return Promise.reject(this.recusa)
     const abertos = this.abertosAoArmar ?? this.#abertos()
-    if (abertos.some((setor) => !this.anulados.includes(setor))) {
+    if (
+      abertos.some((setor) => !this.anulados.includes(setor)) ||
+      this.recusasGratuitas-- > 0
+    ) {
       return Promise.reject(new CentralRecusouOComando('setores_abertos', 0xe4))
     }
     if (!this.surda) this.armada = true
@@ -197,31 +202,76 @@ test('dois setores piscando, um depois do outro: soma os dois', async () => {
   )
 })
 
-test('a central diz setor aberto e nenhum aparece na vigia: desiste, sem anular nada', async () => {
+test('armar recusado logo depois de anular: tenta de novo sem setor novo', async () => {
   const central = new CentralFalsa()
-  central.abertosAoArmar = [3]
+  central.abertosPorLeitura = [[1], []]
+  central.abertosAoArmar = [1]
+  central.recusasGratuitas = 1
+
+  const estado = await new ComandarAlarme({
+    central,
+    leiturasDeVigia: 2,
+    esperar: () => Promise.resolve(),
+  }).executar('armar')
+
+  assert.equal(estado.armada, true)
+  assert.deepEqual(estado.setoresAnulados, [1])
+  assert.deepEqual(
+    central.pedidos.filter((pedido) => pedido !== 'ler'),
+    ['anular 1', 'armar', 'anular 1', 'armar'],
+  )
+})
+
+test('não armou depois de todas as tentativas: desiste e desfaz a anulação', async () => {
+  const central = new CentralFalsa()
+  central.anulados = [7]
+  central.abertosPorLeitura = [[1]]
+  // Um setor que a leitura nunca mostra segura o armar.
+  central.abertosAoArmar = [1, 3]
 
   await assert.rejects(
     new ComandarAlarme({
       central,
-      leiturasDeVigia: 5,
+      tentativasDeArmar: 3,
+      leiturasDeVigia: 2,
       esperar: () => Promise.resolve(),
     }).executar('armar'),
     (erro: unknown) =>
       erro instanceof CentralRecusouOComando &&
       erro.motivo === 'setores_abertos',
   )
-  // A leitura de antes, o armar recusado e as cinco da vigia.
-  assert.deepEqual(central.pedidos, [
-    'ler',
-    'armar',
-    'ler',
-    'ler',
-    'ler',
-    'ler',
-    'ler',
-  ])
+  assert.deepEqual(
+    central.pedidos.filter((pedido) => pedido !== 'ler'),
+    [
+      'anular 1,7',
+      'armar',
+      'anular 1,7',
+      'armar',
+      'anular 1,7',
+      'armar',
+      // O que já estava anulado antes continua; o setor 1 volta à guarda.
+      'anular 7',
+    ],
+  )
   assert.equal(central.armada, false)
+  assert.deepEqual(central.anulados, [7])
+})
+
+test('nada aberto na leitura e a central recusa: desiste sem anular nada', async () => {
+  const central = new CentralFalsa()
+  central.abertosAoArmar = [3]
+
+  await assert.rejects(
+    new ComandarAlarme({
+      central,
+      tentativasDeArmar: 2,
+      leiturasDeVigia: 2,
+      esperar: () => Promise.resolve(),
+    }).executar('armar'),
+    CentralRecusouOComando,
+  )
+  assert.ok(central.pedidos.every((pedido) => !pedido.startsWith('anular')))
+  assert.equal(central.pedidos.filter((pedido) => pedido === 'armar').length, 2)
 })
 
 test('senha sem permissão de anular: a recusa chega com o motivo', async () => {

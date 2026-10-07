@@ -26,13 +26,14 @@ const LEITURAS = 8
 const INTERVALO_MS = 1_000
 const TENTATIVAS_DE_ARMAR = 4
 /**
- * À procura do setor que pisca: uma leitura a cada 300 ms, por até ~12 s.
+ * À procura do setor que pisca: uma leitura a cada 300 ms, por até ~8 s a
+ * cada recusa (a leitura em si leva ~100 ms).
  * Medido na central do MR Despachante (2026-10-07): o setor 1 — sensor de
  * presença, com gente na sala — aparece aberto por ~2 s a cada ~10, e a
  * central recusa o armar o tempo todo, não só nesses 2 s.
  */
 const RESPIRO_MS = 300
-const LEITURAS_DE_VIGIA = 40
+const LEITURAS_DE_VIGIA = 20
 
 /**
  * Armar e desarmar a central de alarme pelo painel (2026-10-07).
@@ -123,8 +124,14 @@ export class ComandarAlarme {
    *
    * Sensor de presença pisca: para a central o setor está aberto, e na
    * leitura ele só aparece por um instante. Cada recusa **vigia** a central
-   * até um setor novo aparecer aberto, e soma o que viu — sem desanular o que
-   * a central já tinha anulado.
+   * à procura de um setor novo aberto, soma o que viu e tenta outra vez —
+   * mesmo sem novidade, porque a central também recusa o armar colado na
+   * anulação (visto em 2026-10-07: setor 1 anulado e aceito, armar recusado
+   * no mesmo instante).
+   *
+   * **Não armou, desfaz**: a anulação volta ao que era. Setor anulado com a
+   * central desarmada ficaria fora da proteção no próximo armar pelo
+   * teclado, sem ninguém saber.
    */
   async #armarForcado(
     central: ConversaComACentral,
@@ -132,25 +139,39 @@ export class ComandarAlarme {
   ): Promise<readonly number[]> {
     const jaAnulados = antes.setoresAnulados
     let abertos: readonly number[] = antes.setoresAbertos
+    let anulou = false
 
-    for (let tentativa = 1; ; tentativa += 1) {
-      try {
-        if (abertos.length > 0) {
-          await central.anular(juntar(jaAnulados, abertos))
+    try {
+      for (let tentativa = 1; ; tentativa += 1) {
+        try {
+          if (abertos.length > 0) {
+            await central.anular(juntar(jaAnulados, abertos))
+            anulou = true
+            await this.#esperar(RESPIRO_MS)
+          }
+          await central.armar()
+          return abertos
+        } catch (erro) {
+          if (!(erro instanceof CentralRecusouOComando)) throw erro
+          const insistir =
+            erro.motivo === 'setores_abertos' &&
+            tentativa < this.#tentativasDeArmar
+          const vistos = await this.#vigiarAbertos(central, abertos, insistir)
+          // Recusou porque já estava armada: é o que foi pedido.
+          if (vistos === 'armada') return abertos
+          if (!insistir) throw erro
+          abertos = vistos
         }
-        await central.armar()
-        return abertos
-      } catch (erro) {
-        if (!(erro instanceof CentralRecusouOComando)) throw erro
-        const insistir =
-          erro.motivo === 'setores_abertos' &&
-          tentativa < this.#tentativasDeArmar
-        const vistos = await this.#vigiarAbertos(central, abertos, insistir)
-        // Recusou porque já estava armada: é o que foi pedido.
-        if (vistos === 'armada') return abertos
-        if (!insistir || vistos.length === abertos.length) throw erro
-        abertos = vistos
       }
+    } catch (erro) {
+      if (anulou) {
+        try {
+          await central.anular(jaAnulados)
+        } catch {
+          // O erro que interessa a quem pediu é o do armar.
+        }
+      }
+      throw erro
     }
   }
 

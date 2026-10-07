@@ -237,8 +237,10 @@ export function interpretarQuadro(quadro: Buffer): RespostaDaCentral {
       setoresAnulados: setoresDoMapa(
         conteudo.subarray(POSICAO_DOS_ANULADOS, POSICAO_DOS_ANULADOS + bytes),
       ),
-      // O bit da central, ou o de qualquer partição: com a central
-      // particionada, uma só armada já é alarme ligado.
+      // O bit da central, ou o de qualquer partição. Na ANM 24 Net G2 é o
+      // das partições que acende (`0x03` armada, conferido em 2026-10-07) e
+      // o da central fica em zero; nas AMT 2018 os projetos abertos leem o
+      // da central.
       armada: (central & CENTRAL_ARMADA) !== 0 || (particoes & 0x0f) !== 0,
     },
   }
