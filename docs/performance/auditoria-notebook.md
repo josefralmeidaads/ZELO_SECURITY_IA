@@ -333,6 +333,43 @@ repouso, sem câmera aberta — ainda não medido.
    (`DETECCOES_MINIMAS`); cada câmera empresta o próprio YOLO compilado
    (memória por câmera, na RAM, porque a Iris não tem a dela).
 
+## Linha de base do Zelo leve (2026-10-07, 13:45–14:31)
+
+Perfil `essencial`, Zelo aberto pelo "Zelo (leve)", painel pelo Edge em modo
+de aplicativo, Claude e VS Code fechados. Cinco minutos cada.
+
+|                                | Canal 1 aberto | Canal 3 aberto | Canal 1 vigiado | Canal 3 vigiado | 1 e 3 vigiados |
+| ------------------------------ | -------------: | -------------: | --------------: | --------------: | -------------: |
+| Detecções/s por câmera (média) |            7,7 |            9,1 |             8,7 |             8,8 |      5,0 e 5,0 |
+| `track` p50 · p90 (ms)         |       54 · 101 |        44 · 55 |         27 · 35 |         29 · 33 |    43–46 · ~90 |
+| `bgr` p50 · p90 (ms)           |        24 · 59 |        19 · 25 |         12 · 28 |         13 · 16 |   18–19 · ~120 |
+| Processador (uso · frequência) |  73% · 547 MHz |  56% · 634 MHz |   62% · 925 MHz |   49% · 840 MHz |  89% · 575 MHz |
+| Placa: YOLO (`python/3d`)      |          25,1% |          24,4% |           19,1% |           19,3% |          35,1% |
+| Placa: painel (`msedge/3d`)    |          27,8% |          24,8% |               — |               — |              — |
+| RAM livre (média · mínima, MB) |    1.033 · 951 |  1.150 · 1.025 |   1.125 · 1.062 |     1.073 · 993 |  1.253 · 1.081 |
+| Páginas/s (mediana)            |             63 |              0 |               0 |               0 |              0 |
+
+O que ela diz:
+
+1. **O Zelo leve parou a paginação.** Canal 1 aberto às 12:50 (Zelo de
+   desenvolvimento, Claude aberto): 252 páginas/s de mediana e 299 MB de RAM
+   livre no pior momento. Agora: 63 e 951 MB; com a câmera fechada, zero.
+   Commit de 15,8 GB para ~12,5–13 GB. As duas mudanças vieram juntas (o
+   leve **e** o Claude fechado): a tabela não separa quanto é de cada uma.
+2. **Assistir à câmera custa caro à detecção.** Com o Canal 1 fechado, o
+   `track` cai de 54·101 para 27·35 ms e o processador sobe de 547 para
+   925 MHz — o vídeo no painel toma da placa e, pelos 15 W divididos, da
+   frequência do processador. As detecções/s mudam pouco (7,7 → 8,7) porque
+   uma câmera só não enche a máquina; a folga é que dobra.
+3. **Duas câmeras vigiadas já enchem o processador**: 89% de uso, 575 MHz,
+   5,0 detecções/s em cada uma (10 no total, abaixo do teto de 12 — quem
+   limita é a máquina, não o teto), `bgr` p90 de ~120 ms. Ficam acima das 3/s
+   da campainha, com pouca margem. **Seis câmeras, nesta conta, dariam ~1,7/s
+   cada — abaixo do mínimo.** É a medição que justifica o próximo item: na
+   vigilância ninguém assiste, e a ponte ainda codifica H.264 por câmera.
+4. O processador segue preso (limite de 79%, 0,55–0,93 GHz num chip de
+   1,3 GHz nominal nos P): o item fora do código continua valendo.
+
 ## A fazer
 
 Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
@@ -349,16 +386,10 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       `:4173`, API direto no Node — sem Vite dev, `vite preview`, `tsx watch`
       e os `pnpm` por cima (§41, §84). **Falta o primeiro boot de verdade e a
       medição** — as partes foram provadas em separado.
-- [ ] **Linha de base no Zelo leve, Canal 1 e Canal 3** (pedido do Jose,
-      2026-10-07 — são os de mais fluxo de pessoas e veículos), 5 min cada,
-      sem Claude nem VS Code, com pessoas, veículos e zonas ligados. Câmera
-      **aberta** no "Painel do Zelo (leve)": `-Rotulo leve-canal1-aberta` e
-      `-Rotulo leve-canal3-aberta`. Câmera **fechada**, só a vigilância
-      contínua: `-Rotulo leve-canal1-vigilancia`,
-      `-Rotulo leve-canal3-vigilancia` e as duas juntas,
-      `-Rotulo leve-canal1e3-vigilancia`.
-      Comando: `infra\medir-notebook.ps1 vigiar -Minutos 5 -Rotulo <rótulo>`
-      (§55, §78). É contra ela que cada melhoria abaixo é medida.
+- [x] **Linha de base no Zelo leve, Canal 1 e Canal 3** (2026-10-07,
+      13:45–14:31, 5 min cada, sem Claude nem VS Code; pastas
+      `medicoes/20261007-13*` e `-14*`). É contra ela que cada melhoria
+      abaixo é medida — a tabela está em "Linha de base do Zelo leve".
 - [ ] **Medir 6 câmeras na vigilância contínua** (Canal 1, 2, 3, 4, Garagem e
       Recanto das Flores), painel minimizado — **depois** do Canal 1 e 3:
       `-Rotulo leve-6-cameras-vigilancia` (§68).
@@ -390,30 +421,54 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       expositor do Canal 3 vira "Pessoa 67%"; `voice/requirements.txt` não
       fixa `av` nem `piper`; 6 arquivos do HUD fora do Prettier.
 
-### Depois das tarefas acima
+### Alarme Intelbras (2026-10-07)
 
-- [ ] **Alarme Intelbras no painel do `essencial`: ativar e desativar**
-      (pedido do Jose, 2026-10-07, com as fotos do app da Intelbras — central
-      "Despachante", ligada pelo **Cloud**, identificada pelo MAC e por uma
-      senha de acesso remoto). No painel do perfil `essencial`, um cartão com
-      o estado da central e dois botões. **Ativar**: o botão fica em
-      "aguardando a central…" até o Cloud confirmar, e só então mostra
-      "ativado"; sem resposta no prazo, volta ao estado anterior com o erro à
-      vista — nunca mostra "ativado" por conta própria. **Desativar**: o
-      mesmo caminho, confirmado pela central.
-      **Sem custar performance** (§78): nada de consulta periódica — o estado
-      é lido ao abrir o painel e depois de cada comando; a conexão com a
-      central abre no clique e fecha em seguida; nenhum processo novo sempre
-      de pé, e o cartão não entra na conta de RAM nem da Iris. Medir o Zelo
-      leve em repouso antes e depois.
-      **Primeiro passo, antes de código:** descobrir o modelo da central e o
-      caminho que ela aceita — direto na rede local ou só pelo Cloud da
-      Intelbras —, e se "Noturno", "Pânico", setores e PGM ficam de fora
-      (o pedido é só ativar e desativar).
-      **Desenho:** port `CentralDeAlarme` no domínio, adapter em
-      `integrations/alarme/`, rota e cartão só quando o perfil for o
-      `essencial` e a central estiver configurada. MAC e senha no `.env`,
-      fora do Git, e nunca no registro. Decidir com o Jose se desativar pelo
-      celular (painel atrás do `tailscale serve`) pede uma confirmação a mais.
-      **Atenção:** a senha da central apareceu na foto enviada na conversa —
-      vale trocá-la no app antes de ligar o Zelo a ela.
+- [x] **Cartão de armar e desarmar no painel** (pedido do Jose, adiantado
+      para antes do fim da lista de performance). Na tela de repouso, em
+      todo perfil, quando o `.env` tem `ALARME_MAC` e `ALARME_SENHA` — entra
+      no painel compilado do Zelo leve, com e sem navegador aberto no PC.
+      **Caminho**: o Cloud da Intelbras (`amt.intelbras.com.br:9015`,
+      ISECNet v1), o mesmo do app Guardian. A central é uma **ANM 24 Net G2**
+      (modelo `0x25`); na rede local ela aceita a conexão na porta 9009 e
+      fica muda aos dois protocolos, por isso não é direto. Uma leitura
+      inteira (conectar, aperto de mão, estado) leva 300–450 ms.
+      **Sem custo em repouso**: socket `/alarme` parado, nenhuma consulta
+      periódica, nenhuma conexão com a central de pé entre um pedido e outro
+      (ela atende um aparelho por vez — conexão presa aqui deixaria o app do
+      dono com "central ocupada"). Lida ao abrir o painel, ao voltar à aba e
+      depois de cada comando.
+      **Carregando até a central confirmar**: o "armado" só aparece quando a
+      central, lida de novo, diz que armou.
+      **Armar forçado** (pedido do Jose): com setor aberto a central recusa
+      (`0xE4`); o Zelo anula os setores abertos e arma, e o cartão diz quais
+      ficaram fora da proteção até desarmar. **Os dois botões mandam sempre**:
+      o estado lido não trava nenhum. Desarmar pede um segundo toque.
+      Código: `domain/ports/central-de-alarme.ts`,
+      `application/use-cases/comandar-alarme.ts`,
+      `infrastructure/alarme/`, `interface/http/rotas/alarme.ts`,
+      `apps/web/src/Alarme.tsx`.
+- [ ] **Conferir com a central de verdade o que ainda não foi visto.**
+      Visto em 10-07: a leitura do estado (desarmada, batendo com o app), e
+      o armar **recusado** com `0xE4` em todas as tentativas, com gente na
+      sala. Lida por 12 s seguidos, a central mostra o **setor 1 aberto em
+      pulsos de ~2 s** (5 de 24 leituras) e recusa o armar também entre um
+      pulso e outro — sensor de presença. Por isso o armar forçado **vigia**
+      a central (uma leitura a cada 300 ms, até ~12 s) até o setor aparecer,
+      anula e arma. **Falta ver**: esse armar aceito; a leitura de "armada"
+      (o bit da central e o das partições vêm dos projetos abertos, não
+      desta central); o comando de anular com o mapa de 3 bytes da ANM 24; se
+      o estado traz os setores anulados. Cada estado novo e cada comando
+      ficam no `ultimo-pnpm-dev.log` (`alarme: …`, sem a senha) — é por ali
+      que se confere. **Atenção ao testar com gente dentro**: armado à força,
+      o primeiro movimento num setor que não foi anulado dispara a sirene.
+- [ ] **Se a central trocar de IP, procurá-la na rede como as câmeras**
+      (pedido do Jose, 2026-10-07). **Hoje não faz falta**: pelo Cloud a
+      central é achada pelo MAC, e o IP dela (`192.168.1.100` em 10-07) não
+      entra em lugar nenhum. Vira necessário no dia em que houver um caminho
+      pela rede local — aí reaproveitar o reencontro das câmeras
+      (`reencontrar-camera.ts`: tabela ARP pelo MAC, depois a varredura).
+- [ ] **Trocar a senha da central**: ela apareceu legível em fotos enviadas
+      na conversa. Trocada no app, atualizar `ALARME_SENHA` no `.env`.
+- [ ] Fora do pedido, se o Jose quiser: Noturno, Pânico, setores e PGM;
+      armar e desarmar por voz; AMT 8000 e AMT 4010 (outro protocolo e outra
+      posição do estado).
