@@ -87,7 +87,18 @@ from .veiculo import (
     cor_do_veiculo,
     rotulo_do_veiculo,
 )
+from .desempenho import (
+    AgendaDeDeteccao,
+    RitmoDoVideo,
+    decodificadores_para,
+    eh_partida,
+    fps_valido,
+    ligado,
+    numero,
+    url_do_substream,
+)
 from .fonte_rtsp import CanalRtsp
+from .objetos_parados import FiltroDeVeiculoParado
 from .sessao_yoosee import CanalDeVideo, Credencial, eh_video, tipo_nal_hevc
 
 PASTA = Path(__file__).resolve().parent
@@ -220,6 +231,42 @@ THREADS_DO_YOLO = int(os.environ.get("CAMERA_YOLO_THREADS", "0") or 0)
 # foto continua saindo, só informativa; campainha e invasão iguais.
 RECONHECIMENTO = os.environ.get("CAMERA_RECONHECIMENTO", "ligado").strip().lower() != "desligado"
 
+# --- Branch aux (2026-10-07): tudo desligado por padrão ----------------------
+# `desempenho.py` tem a tabela das variáveis; `docs/performance/aux-otimizacoes.md`,
+# como ligar, medir e voltar atrás.
+
+# O teto global dividido pela atividade de cada câmera, e não por igual.
+DETECCAO_ADAPTATIVA = ligado("CAMERA_DETECCAO_ADAPTATIVA")
+# Um YOLO por forma de imagem para todas as câmeras; cada uma com o próprio
+# rastreador. Economiza a cópia do modelo compilado por câmera (8 GB, e a
+# Iris sem memória própria) e serializa a inferência numa trava.
+YOLO_COMPARTILHADO = ligado("CAMERA_YOLO_COMPARTILHADO")
+# Quadros/s do vídeo para quem assiste; 0 = todos. O painel muda por câmera.
+FPS_DO_VIDEO = fps_valido(int(numero("CAMERA_VIDEO_FPS", 0))) or 0
+# A detecção pelo vídeo secundário do DVR. Só sem reconhecimento (o
+# `essencial`): rosto e placa precisam do principal.
+DETECCAO_PELO_SUBSTREAM = ligado("CAMERA_DETECCAO_SUBSTREAM") and not RECONHECIMENTO
+# Veículo que nunca andou não vira passagem (a caixa da Garagem, 2026-10-07).
+VEICULO_EXIGE_MOVIMENTO = ligado("CAMERA_VEICULO_EXIGE_MOVIMENTO")
+# Threads do decode em software (o `hevc`/`h264` sem placa); 0 = o do FFmpeg,
+# que usa todos os núcleos.
+THREADS_DO_DECODE = int(numero("CAMERA_DECODE_THREADS", 0))
+# Threads do OpenCV na ponte; 0 = como o ultralytics deixa (ele chama
+# `cv2.setNumThreads(0)` ao ser importado: o OpenCV já roda numa thread só).
+THREADS_DO_OPENCV = int(numero("CAMERA_OPENCV_THREADS", 0))
+
+
+def aplicar_threads_do_opencv() -> None:
+    """Reaplica o `CAMERA_OPENCV_THREADS` — o import do ultralytics o desfaz."""
+    if THREADS_DO_OPENCV <= 0:
+        return
+    try:
+        import cv2
+
+        cv2.setNumThreads(THREADS_DO_OPENCV)
+    except Exception as erro:  # noqa: BLE001 — sem OpenCV, nada a limitar
+        print(f"[camera] não consegui limitar as threads do OpenCV: {erro}")
+
 # Exceções seguidas, sem nenhum quadro ainda, para desistir de um
 # decodificador. Sem NVIDIA, o `hevc_cuvid` é criado sem erro e só falha ao
 # abrir, no primeiro pacote — e falha em todos. Medido também no `hevc_qsv` e
@@ -234,20 +281,26 @@ _DETECTANDO: set[object] = set()
 _TRAVA_DO_TETO = threading.Lock()
 
 
-def _intervalo_de_deteccao() -> float:
+# A divisão do teto pela atividade (`CAMERA_DETECCAO_ADAPTATIVA`).
+_AGENDA = AgendaDeDeteccao.do_ambiente(DETECCOES_TOTAIS)
+
+
+def _intervalo_de_deteccao(camera: object | None = None) -> float:
     """Segundos entre duas detecções de uma câmera. 0 = sem teto."""
     if DETECCOES_TOTAIS <= 0:
         return 0.0
     with _TRAVA_DO_TETO:
         # Só as que detectam de fato: a câmera aberta só com o vídeo (o
         # mosaico) não tira detecção das outras.
-        ativas = sum(
-            1
-            for camera in _DETECTANDO
-            if getattr(camera, "_vigiar_pessoas", True)
-            or getattr(camera, "_vigiar_veiculos", True)
-        )
-        return max(1, ativas) / DETECCOES_TOTAIS
+        detectando = [
+            outra
+            for outra in _DETECTANDO
+            if getattr(outra, "_vigiar_pessoas", True)
+            or getattr(outra, "_vigiar_veiculos", True)
+        ]
+        if DETECCAO_ADAPTATIVA and camera is not None:
+            return _AGENDA.intervalo(camera, detectando, time.monotonic())
+        return max(1, len(detectando)) / DETECCOES_TOTAIS
 
 
 class _YoloEmprestado:
@@ -273,6 +326,12 @@ class _YoloEmprestado:
     ) -> None:
         from ultralytics import YOLO  # importa torch: segundos, só aqui
 
+        aplicar_threads_do_opencv()
+        # Compartilhado (`CAMERA_YOLO_COMPARTILHADO`): uma inferência por vez,
+        # e quantas câmeras o usam agora.
+        self.trava = threading.Lock()
+        self.dividido = False
+        self.usuarios = 0
         # `torch` é o de sempre (CUDA, ou o processador). `openvino` é o da
         # máquina sem NVIDIA (`aceleracao.py`): o modelo exportado na forma da
         # imagem desta câmera, rodando em `aparelho` — a placa Intel ou o
@@ -351,7 +410,54 @@ _TRAVA_DA_COMPILACAO = threading.Lock()
 _OPENVINO_NAO_SUBIU: set[str] = set()
 
 
+# Os YOLOs compartilhados, um por (motor, forma). Ficam residentes, como os da
+# reserva: nunca viram lixo (ver `_YoloEmprestado`).
+_DIVIDIDOS: dict[tuple[str, tuple[int, int] | None], _YoloEmprestado] = {}
+_TRAVA_DOS_DIVIDIDOS = threading.Lock()
+
+
 def _pegar_yolo(
+    motor: str = "torch",
+    aparelho: str | None = None,
+    forma: tuple[int, int] | None = None,
+) -> tuple[_YoloEmprestado, bool]:
+    """Um YOLO para esta câmera. O segundo valor: já estava carregado."""
+    if YOLO_COMPARTILHADO:
+        return _pegar_yolo_dividido(motor, aparelho, forma)
+    return _pegar_yolo_proprio(motor, aparelho, forma)
+
+
+def _pegar_yolo_dividido(
+    motor: str, aparelho: str | None, forma: tuple[int, int] | None
+) -> tuple[_YoloEmprestado, bool]:
+    """O YOLO de todas as câmeras com esta forma de imagem.
+
+    A trava fica presa durante a carga: a segunda câmera espera a primeira
+    compilar e recebe o mesmo modelo, em vez de compilar outro igual.
+    """
+    with _TRAVA_DOS_DIVIDIDOS:
+        if "torch" in _OPENVINO_NAO_SUBIU:
+            motor, aparelho, forma = "torch", None, None
+        pedido = (motor, forma)
+        emprestado = _DIVIDIDOS.get(pedido)
+        if emprestado is not None:
+            emprestado.usuarios += 1
+            return emprestado, True
+        emprestado, da_reserva = _pegar_yolo_proprio(motor, aparelho, forma)
+        emprestado.dividido = True
+        emprestado.usuarios = 1
+        # Pela forma pedida e pela que subiu: sem OpenVINO, cai no torch.
+        _DIVIDIDOS[pedido] = emprestado
+        _DIVIDIDOS[(emprestado.motor, emprestado.forma)] = emprestado
+        print(
+            f"[camera] YOLO compartilhado entre as câmeras ({emprestado.motor}"
+            + (f", {forma[0]}x{forma[1]}" if forma else "")
+            + ")"
+        )
+        return emprestado, da_reserva
+
+
+def _pegar_yolo_proprio(
     motor: str = "torch",
     aparelho: str | None = None,
     forma: tuple[int, int] | None = None,
@@ -383,6 +489,12 @@ def _pegar_yolo(
 
 
 def _devolver_yolo(emprestado: _YoloEmprestado) -> None:
+    if emprestado.dividido:
+        # As trilhas são de cada câmera (`Transmissao._trilhas`): não há o que
+        # limpar no modelo. Ele fica para a próxima.
+        with _TRAVA_DOS_DIVIDIDOS:
+            emprestado.usuarios = max(0, emprestado.usuarios - 1)
+        return
     emprestado.limpar()
     with _TRAVA_DA_RESERVA:
         _RESERVA_DE_YOLOS.append(emprestado)
@@ -467,6 +579,10 @@ SEM_VIDEO_S = 20.0
 # Depois de um passo de PTZ, quanto tempo a âncora ainda pode concluir que a
 # câmera saiu do lugar. Fora desta janela, cena diferente é gente na frente.
 JANELA_DO_GIRO_S = 15.0
+
+# Secundário que não abriu ou caiu: a detecção volta ao principal, e ele é
+# tentado de novo depois disto.
+ESPERA_DO_SECUNDARIO_S = 30.0
 
 # Entre dois avisos de invasão: a sirene é longa, e repetir a cada passo
 # da mesma pessoa vira barulho, não aviso.
@@ -565,19 +681,22 @@ def _criar_decodificador(
     """
     for nome in candidatos if candidatos is not None else _decodificadores():
         try:
-            if nome == "hevc_d3d11va":
+            if nome.endswith("_d3d11va"):
                 # O decodificador de sempre, com a placa do Windows por baixo:
                 # serve a Intel, a AMD e a NVIDIA. Sem volta calada para o
                 # software — se a placa não decodifica HEVC, a fila anda.
+                # (`h264_d3d11va`: o mesmo, para o secundário do DVR.)
                 from av.codec.hwaccel import HWAccel
 
                 contexto = av.CodecContext.create(
-                    "hevc",
+                    nome.split("_", 1)[0],
                     "r",
                     hwaccel=HWAccel(device_type="d3d11va", allow_software_fallback=False),
                 )
             else:
                 contexto = av.CodecContext.create(nome, "r")
+                if nome in ("hevc", "h264") and THREADS_DO_DECODE > 0:
+                    contexto.thread_count = THREADS_DO_DECODE
         except Exception:  # noqa: BLE001 — próximo candidato
             continue
         # Sem LOW_DELAY o cuvid segura até 4 quadros antes de entregar o
@@ -591,7 +710,7 @@ def _criar_decodificador(
             **({"async_depth": "1"} if nome == "hevc_qsv" else {}),
         }
         return contexto, nome
-    raise RuntimeError("nenhum decodificador HEVC disponível")
+    raise RuntimeError("nenhum decodificador disponível")
 
 
 _CODIFICADORES: tuple[tuple[str, str, dict[str, str]], ...] = (
@@ -785,8 +904,20 @@ class Transmissao:
             else None
         )
         self._abaixar = abaixar
-        # A zona presa ao chão: some quando a câmera gira, volta com ela.
-        self._ancora = AncoraDaZona(PASTA_DE_ZONAS / f"{_seguro(chave)}.png")
+        # A detecção pelo secundário do DVR (`CAMERA_DETECCAO_SUBSTREAM`): o
+        # endereço dele, se esta câmera tiver um; e se ele já está entregando
+        # quadros — até lá, quem alimenta a detecção é o principal.
+        self._url_do_secundario = (
+            url_do_substream(rtsp_url) if DETECCAO_PELO_SUBSTREAM and rtsp_url else None
+        )
+        self._secundario_ativo = False
+        self._canal_secundario: CanalRtsp | None = None
+        self._quadros_do_secundario: deque[float] = deque(maxlen=60)
+        self.resolucao_da_deteccao: str | None = None
+        # A zona presa ao chão: some quando a câmera gira, volta com ela. Com o
+        # secundário, a referência é tirada dele — outra imagem, outro arquivo.
+        sufixo = "-secundario" if self._url_do_secundario else ""
+        self._ancora = AncoraDaZona(PASTA_DE_ZONAS / f"{_seguro(chave)}{sufixo}.png")
         self._fixar_em: float | None = None
         self._ultima_ancora = 0.0
         if (self._porta or self._invasao) is not None and self._ancora.referencia is None:
@@ -804,6 +935,14 @@ class Transmissao:
         self._inferencia_ms = 0.0
         self._metricas = _Metricas()
         self.yolo_na: str | None = None
+        # Branch aux: o ritmo do vídeo para quem assiste, o YOLO compartilhado
+        # (com as trilhas desta câmera guardadas fora dele) e o filtro do
+        # veículo que nunca andou.
+        self._ritmo = RitmoDoVideo(FPS_DO_VIDEO)
+        self._emprestado: _YoloEmprestado | None = None
+        self._trilhas: list | None = None
+        self._parados = FiltroDeVeiculoParado() if VEICULO_EXIGE_MOVIMENTO else None
+        self._teto_atual = 0.0
 
         self.fase = "conectando"
         self.mensagem = f"conectando à câmera {nome}…"
@@ -848,6 +987,9 @@ class Transmissao:
                 canal.fechar()
             except Exception as erro:  # noqa: BLE001 — encerrar nunca trava
                 print(f"[camera] fechar o canal falhou: {erro}")
+        self._fechar_secundario()
+        if self._parados is not None:
+            self._parados.esquecer()
         with self._trava:
             espectadores = list(self._espectadores)
             self._espectadores.clear()
@@ -962,6 +1104,10 @@ class Transmissao:
         self._nova_thread(self._decodificar, "camera-decode")
         self._nova_thread(self._detectar, "camera-yolo")
         self._nova_thread(self._vigiar_fluxo, "camera-vigia")
+        if self._url_do_secundario:
+            # Fora das `principais` do vigia: se o secundário cair, a detecção
+            # volta ao principal e a câmera segue — não é motivo de reabrir.
+            self._nova_thread(self._detectar_pelo_secundario, "camera-secundario")
 
     def _vigiar_fluxo(self) -> None:
         """Ao vivo sem quadro novo há `SEM_VIDEO_S`: a sessão caiu.
@@ -980,7 +1126,14 @@ class Transmissao:
             if mortas:
                 self._falhar(f"{', '.join(mortas)} parou sem avisar")
                 return
-            ultimo = self._quadros[-1] if self._quadros else self._inicio
+            ultimo = max(
+                self._quadros[-1] if self._quadros else self._inicio,
+                # Sem ninguém assistindo e com o secundário detectando, o
+                # principal nem é decodificado: quem diz que a câmera vive é ele.
+                self._quadros_do_secundario[-1]
+                if self._secundario_ativo and self._quadros_do_secundario
+                else self._inicio,
+            )
             if time.monotonic() - ultimo > SEM_VIDEO_S:
                 self._falhar(f"a câmera parou de mandar vídeo há {SEM_VIDEO_S:.0f}s")
                 return
@@ -1020,6 +1173,15 @@ class Transmissao:
 
     def pedir_quadro_chave(self) -> None:
         self._forcar_chave.set()
+
+    def definir_fps_do_video(self, fps: int) -> None:
+        """Quadros/s do vídeo para quem assiste (0 = todos). A detecção não muda."""
+        if fps == self._ritmo.fps:
+            return
+        self._ritmo.definir(fps)
+        print(f"[camera] {self._nome}: vídeo a {fps or 'todos os'} quadros/s")
+        self._forcar_chave.set()
+        self._publicar_estado()
 
     def mover(self, direcao: str) -> None:
         """Um passo de PTZ pelo canal do vídeo, como o botão do Yoosee.exe.
@@ -1383,6 +1545,11 @@ class Transmissao:
                 len([t for t in self._deteccoes if agora - t <= 3.0]) / 3.0, 1
             ),
             "yoloNa": self.yolo_na,
+            # Branch aux: o FPS do vídeo escolhido (0 = todos) e de onde a
+            # detecção vem — o secundário, quando ligado e entregando.
+            "fpsDoVideo": self._ritmo.fps,
+            "deteccaoPeloSecundario": self._secundario_ativo,
+            "resolucaoDaDeteccao": self.resolucao_da_deteccao,
             "seguindo": self._seguidor.ligado,
             "vigiaPessoas": self._vigiar_pessoas,
             "vigiaVeiculos": self._vigiar_veiculos,
@@ -1487,6 +1654,7 @@ class Transmissao:
         ultimo_estado = 0.0
         ultimo_quadro = time.monotonic()
 
+        pulando = False
         try:
             while self._rodando:
                 try:
@@ -1496,6 +1664,24 @@ class Transmissao:
                         self._falhar("a câmera parou de mandar vídeo")
                         return
                     continue
+
+                # Secundário detectando e ninguém assistindo: o principal nem
+                # é decodificado — a leitura segue (a sessão RTSP fica de pé).
+                # Quem voltar a assistir começa de um decodificador novo, no
+                # próximo VPS: o que veio antes dele referencia o que se pulou.
+                if self._secundario_ativo and not self._alguem_assiste and algum_quadro:
+                    pulando = True
+                    ultimo_quadro = time.monotonic()
+                    continue
+                if pulando:
+                    pulando = False
+                    try:
+                        decodificador, nome = _criar_decodificador((nome,))
+                    except Exception as erro:  # noqa: BLE001
+                        self._falhar(str(erro))
+                        return
+                    sincronizado = False
+                    print(f"[camera] {self._nome}: alguém assiste — principal decodificado de novo")
 
                 # Nada entra no decodificador antes do primeiro VPS. Fatia que
                 # chega antes dele deixava o parser num estado de onde o IDR
@@ -1569,7 +1755,11 @@ class Transmissao:
                     # painel fechado, o quadro decodificado vai direto à
                     # detecção — sem conversão de formato e sem H.264. O
                     # codificador nasce com o primeiro espectador de verdade.
-                    if self._alguem_assiste:
+                    # O FPS escolhido no painel (`RitmoDoVideo`): os outros
+                    # quadros vão só para a detecção.
+                    if self._alguem_assiste and self._ritmo.deixa_passar(
+                        ultimo_quadro, forcar=self._forcar_chave.is_set()
+                    ):
                         if codificador is None:
                             try:
                                 codificador, nome_enc, formato = _criar_codificador(
@@ -1587,6 +1777,9 @@ class Transmissao:
                         self._codificar(codificador, quadro, formato)
                     self._quadros.append(ultimo_quadro)
 
+                    # Com o secundário entregando, a detecção é dele.
+                    if self._secundario_ativo:
+                        continue
                     # Fila de 1: a detecção sempre pega o quadro mais novo.
                     try:
                         self._fila_de_deteccao.put_nowait(quadro)
@@ -1682,6 +1875,8 @@ class Transmissao:
             self._publicar_estado()
             return
         emprestado.dono = self
+        self._emprestado = emprestado
+        self._trilhas = None
         modelo = emprestado.modelo
         self._argumentos_do_yolo = emprestado.argumentos
         pelo_openvino = emprestado.motor == "openvino"
@@ -1743,7 +1938,8 @@ class Transmissao:
                     continue
                 # O teto do perfil: abaixo do intervalo, o quadro passa sem
                 # detecção — o vídeo segue a 15 fps, só o YOLO espera.
-                intervalo = _intervalo_de_deteccao()
+                intervalo = _intervalo_de_deteccao(self)
+                self._teto_atual = 1.0 / intervalo if intervalo else 0.0
                 if intervalo and time.monotonic() - ultima_deteccao < intervalo:
                     quadro = None
                     continue
@@ -1761,6 +1957,14 @@ class Transmissao:
                 except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
                     print(f"[camera] detecção falhou num quadro: {erro}")
                     continue
+                if self._parados is not None and self._veiculos:
+                    self._veiculos = self._filtrar_parados(self._veiculos)
+                if DETECCAO_ADAPTATIVA:
+                    _AGENDA.observar(
+                        self,
+                        bool(self._pessoas or self._veiculos or self._fracos),
+                        time.monotonic(),
+                    )
 
                 agora = time.monotonic()
                 marca = time.perf_counter()
@@ -1775,15 +1979,57 @@ class Transmissao:
                 linha = self._metricas.linha(self._nome)
                 if linha is not None:
                     # À vista na medição: este período foi sem codificar vídeo?
-                    print(linha if self._alguem_assiste else f"{linha} · sem vídeo")
+                    # E, na branch aux, o que estava ligado — para a medição
+                    # dizer sozinha com o que foi feita.
+                    extras = [
+                        *(["sem vídeo"] if not self._alguem_assiste else []),
+                        *(
+                            [f"vídeo {self._ritmo.fps}/s"]
+                            if self._alguem_assiste and self._ritmo.fps
+                            else []
+                        ),
+                        *(
+                            [f"teto {self._teto_atual:.1f}/s adaptativo"]
+                            if DETECCAO_ADAPTATIVA
+                            else []
+                        ),
+                        *(
+                            [f"secundário {self.resolucao_da_deteccao}"]
+                            if self._secundario_ativo
+                            else []
+                        ),
+                        *(["YOLO compartilhado"] if emprestado.dividido else []),
+                        *(
+                            [f"{self._parados.retidos} parado(s) ignorado(s)"]
+                            if self._parados is not None and self._parados.retidos
+                            else []
+                        ),
+                    ]
+                    print(" · ".join([linha, *extras]))
         finally:
             with _TRAVA_DO_TETO:
                 _DETECTANDO.discard(self)
+            _AGENDA.esquecer(self)
             self._pessoas = []
             self._veiculos = []
+            self._trilhas = None
+            self._emprestado = None
             # De volta à reserva, e não solto: ver `_YoloEmprestado`.
             del modelo
             _devolver_yolo(emprestado)
+
+    def _filtrar_parados(self, veiculos: list[Pessoa]) -> list[Pessoa]:
+        """Tira o "veículo" que nunca andou (`objetos_parados.py`)."""
+        parados = self._parados
+        if parados is None:
+            return veiculos
+        soltos = parados.filtrar(veiculos, time.monotonic())
+        for caixa in parados.novos_retidos:
+            print(
+                f"[camera] {self._nome}: {rotulo_do_veiculo(caixa)} parado desde que apareceu "
+                f"(x={caixa.x:.2f}, y={caixa.y:.2f}) — ignorado até se mexer"
+            )
+        return soltos
 
     def _antes_do_rastreador(self, preditor) -> None:  # noqa: ANN001
         """Guarda os veículos abaixo do piso e devolve ao rastreador só o de sempre.
@@ -2454,6 +2700,144 @@ class Transmissao:
             )
         )
 
+    def _vestir_trilhas(self, modelo) -> None:  # noqa: ANN001
+        """Põe no preditor compartilhado o rastreador desta câmera.
+
+        Sem rastreador ainda (a primeira detecção da câmera), tira o da câmera
+        anterior: o `on_predict_start` do ultralytics só cria um novo quando o
+        preditor não tem nenhum (`hasattr(predictor, "trackers")` com
+        `persist=True`). O primeiro `track` do processo ainda não tem preditor —
+        ele nasce dentro da chamada, já com o rastreador certo.
+        """
+        preditor = getattr(modelo, "predictor", None)
+        if preditor is None:
+            return
+        if self._trilhas is None:
+            if hasattr(preditor, "trackers"):
+                del preditor.trackers
+        else:
+            preditor.trackers = self._trilhas
+
+    # --- secundário do DVR (branch aux) --------------------------------------
+
+    def _fechar_secundario(self) -> None:
+        canal = self._canal_secundario
+        self._canal_secundario = None
+        self._secundario_ativo = False
+        if canal is not None:
+            try:
+                canal.fechar()
+            except Exception as erro:  # noqa: BLE001 — encerrar nunca trava
+                print(f"[camera] fechar o secundário falhou: {erro}")
+
+    def _detectar_pelo_secundario(self) -> None:
+        """Lê e decodifica o secundário do DVR, e alimenta só a detecção.
+
+        Sobe depois do principal e fica à parte dele: qualquer falha aqui
+        devolve a detecção ao principal (`_secundario_ativo` falso) e tenta de
+        novo em `ESPERA_DO_SECUNDARIO_S`. O vídeo de quem assiste nunca passa
+        por aqui.
+        """
+        url = self._url_do_secundario
+        if not url:
+            return
+        while self._rodando:
+            try:
+                self._rodar_secundario(url)
+            except Exception as erro:  # noqa: BLE001 — volta ao principal, não derruba a câmera
+                if self._rodando:
+                    print(
+                        f"[camera] {self._nome}: secundário indisponível "
+                        f"({sem_senha(str(erro))}) — detecção pelo principal"
+                    )
+            finally:
+                self._fechar_secundario()
+                self._publicar_estado()
+            prazo = time.monotonic() + ESPERA_DO_SECUNDARIO_S
+            while self._rodando and time.monotonic() < prazo:
+                time.sleep(0.5)
+
+    def _rodar_secundario(self, url: str) -> None:
+        try:
+            self._decodificar_secundario(url)
+        finally:
+            # Antes do decodificador morrer: quadro dele parado na fila da
+            # detecção não pode sobreviver a ele (a regra do `_decodificar`).
+            if self._secundario_ativo or self._quadros_do_secundario:
+                try:
+                    self._fila_de_deteccao.get_nowait()
+                except queue.Empty:
+                    pass
+
+    def _decodificar_secundario(self, url: str) -> None:
+        canal = CanalRtsp(url, self._rtsp_transporte, codecs=("hevc", "h264"))
+        canal.abrir()
+        if not self._rodando:
+            canal.fechar()
+            return
+        self._canal_secundario = canal
+        codec = canal.codec
+        candidatos = decodificadores_para(codec, _decodificadores())
+        decodificador, nome = _criar_decodificador(candidatos)
+        restantes = candidatos[candidatos.index(nome) + 1 :]
+        sincronizado = False
+        falhas = 0
+        algum = False
+        ultimo = time.monotonic()
+        print(f"[camera] {self._nome}: secundário aberto ({codec}, decode {nome})")
+        while self._rodando and self._canal_secundario is canal:
+            lidos, registros = canal.ler()
+            if lidos == 0:
+                if time.monotonic() - ultimo > SEM_VIDEO_S:
+                    raise RuntimeError(f"sem quadro do secundário há {SEM_VIDEO_S:.0f}s")
+                time.sleep(0.01)
+                continue
+            for payload in registros:
+                if not sincronizado:
+                    if not eh_partida(payload, codec):
+                        continue
+                    sincronizado = True
+                try:
+                    quadros = [q for p in decodificador.parse(payload) for q in decodificador.decode(p)]
+                except Exception:  # noqa: BLE001 — um pacote ruim não derruba
+                    falhas += 1
+                    if not algum and falhas >= FALHAS_PARA_TROCAR_DE_DECODIFICADOR:
+                        if not restantes:
+                            raise
+                        decodificador, nome = _criar_decodificador(restantes)
+                        restantes = restantes[restantes.index(nome) + 1 :]
+                        falhas = 0
+                        sincronizado = False
+                        print(f"[camera] {self._nome}: secundário — usando {nome}")
+                    continue
+                falhas = 0
+                for quadro in quadros:
+                    if quadro.is_corrupt:
+                        continue
+                    ultimo = time.monotonic()
+                    self._quadros_do_secundario.append(ultimo)
+                    if not algum:
+                        algum = True
+                        self.resolucao_da_deteccao = f"{quadro.width}x{quadro.height}"
+                        self._secundario_ativo = True
+                        print(
+                            f"[camera] {self._nome}: detecção pelo secundário "
+                            f"({self.resolucao_da_deteccao}); o principal só para quem assiste"
+                        )
+                        self._publicar_estado()
+                    try:
+                        self._fila_de_deteccao.put_nowait(quadro)
+                    except queue.Full:
+                        try:
+                            self._fila_de_deteccao.get_nowait()
+                        except queue.Empty:
+                            pass
+                        try:
+                            self._fila_de_deteccao.put_nowait(quadro)
+                        except queue.Full:
+                            pass
+                quadros = quadro = None  # noqa: F841 — soltos antes do decodificador
+
     def _inferir(self, modelo, bgr) -> tuple[list[Pessoa], list[Pessoa]]:  # noqa: ANN001
         """As pessoas e os veículos do quadro — a mesma inferência para os dois.
 
@@ -2470,18 +2854,33 @@ class Transmissao:
         relance = self._vigiar_veiculos and getattr(self, "_capta_fracos", False)
         if relance:
             self._fracos = []
-        inicio = time.monotonic()
-        resultado = modelo.track(
-            bgr,
-            persist=True,
-            tracker=RASTREADOR,
-            classes=classes,
-            conf=self._relance.piso if relance else CONFIANCA_DO_RASTREADOR,
-            verbose=False,
+        argumentos = {
+            "persist": True,
+            "tracker": RASTREADOR,
+            "classes": classes,
+            "conf": self._relance.piso if relance else CONFIANCA_DO_RASTREADOR,
+            "verbose": False,
             # Pelo OpenVINO, a forma fixa do modelo e o aparelho (`_pegar_yolo`).
             **{"imgsz": TAMANHO_DE_ENTRADA, **getattr(self, "_argumentos_do_yolo", {})},
-        )[0]
-        self._inferencia_ms = (time.monotonic() - inicio) * 1000
+        }
+        emprestado = self._emprestado
+        if emprestado is not None and emprestado.dividido:
+            # Um modelo para todas as câmeras: a vez é de uma por vez, e o
+            # rastreador que o ultralytics usa é **o desta câmera** — trocado
+            # no preditor antes, guardado de volta depois. Sem isso, as trilhas
+            # da Garagem continuariam nas caixas do Canal 1.
+            with emprestado.trava:
+                inicio = time.monotonic()
+                emprestado.dono = self
+                self._vestir_trilhas(modelo)
+                resultado = modelo.track(bgr, **argumentos)[0]
+                preditor = getattr(modelo, "predictor", None)
+                self._trilhas = getattr(preditor, "trackers", None)
+                self._inferencia_ms = (time.monotonic() - inicio) * 1000
+        else:
+            inicio = time.monotonic()
+            resultado = modelo.track(bgr, **argumentos)[0]
+            self._inferencia_ms = (time.monotonic() - inicio) * 1000
 
         caixas = resultado.boxes
         if caixas is None or len(caixas) == 0:

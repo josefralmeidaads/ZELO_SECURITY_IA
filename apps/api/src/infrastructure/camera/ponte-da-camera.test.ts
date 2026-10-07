@@ -146,3 +146,28 @@ test('dois painéis e a vigilância: o vídeo só para quando o último painel s
     await falsa.encerrar()
   }
 })
+
+test('o FPS do vídeo escolhido no painel vai à ponte, e só uma vez por valor', async () => {
+  const falsa = await ponteFalsa()
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    const sair = ponte.assistir(painel())
+    ponte.definirFpsDoVideo(10)
+    ponte.definirFpsDoVideo(10)
+    ponte.definirFpsDoVideo(7) // fora da lista: ignorado
+    ponte.definirFpsDoVideo(0)
+    const doFps = (): (number | undefined)[] =>
+      falsa.recebidas
+        .filter((mensagem) => mensagem.tipo === 'fps_do_video')
+        .map((mensagem) => (mensagem as { fps?: number }).fps)
+    for (let volta = 0; volta < 200 && doFps().length < 2; volta += 1) {
+      await new Promise((pronto) => setTimeout(pronto, 5))
+    }
+
+    assert.equal(ponte.fpsDoVideo, 0)
+    assert.deepEqual(doFps(), [10, 0])
+    sair()
+  } finally {
+    await falsa.encerrar()
+  }
+})

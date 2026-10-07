@@ -40,6 +40,12 @@ export interface EstadoDaCamera {
   deteccoesPorSegundo?: number
   /** Onde o YOLO roda: `placa` ou `processador`. */
   yoloNa?: string | null
+  /** Quadros/s do vídeo para quem assiste; 0 = todos os da câmera. */
+  fpsDoVideo?: number
+  /** A detecção vem do vídeo secundário do DVR (perfil `essencial`). */
+  deteccaoPeloSecundario?: boolean
+  /** O tamanho da imagem que o YOLO vê, quando é a do secundário. */
+  resolucaoDaDeteccao?: string | null
   seguindo?: boolean
   /** O chão da porta, em pontos de 0 a 1 — ou nada. */
   zonaDaPorta?: number[][] | null

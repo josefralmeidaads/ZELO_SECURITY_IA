@@ -45,6 +45,11 @@ class Config:
     # Processadores lógicos a que o pipeline fica preso — a emulação de um
     # i3/i5 pelo painel. 0 = todos.
     nucleos: int = 0
+    # Branch aux (2026-10-07): o Piper só carrega na primeira fala, e volta a
+    # soltar a memória depois de tanto tempo calado (0 = nunca). O perfil
+    # `essencial` só fala avisos: eram ~750 MB residentes para quase nada.
+    voz_preguicosa: bool = False
+    voz_descarregar_apos_s: float = 0.0
 
     @property
     def voz_privada_ativa(self) -> bool:
@@ -104,6 +109,11 @@ def carregar(ambiente: dict[str, str] | None = None) -> Config:
         # Quem define é o `infra/dev.mjs`, pelo perfil escolhido no painel.
         escuta=env.get("VOICE_ESCUTA", "ligada").strip().lower() != "desligada",
         nucleos=int(env.get("VOICE_NUCLEOS", "0").strip() or 0),
+        voz_preguicosa=env.get("VOICE_CARGA_PREGUICOSA", "").strip().lower()
+        in ("1", "ligada", "ligado", "sim"),
+        voz_descarregar_apos_s=float(
+            env.get("VOICE_DESCARREGAR_APOS_S", "0").strip() or 0
+        ),
     )
 
 

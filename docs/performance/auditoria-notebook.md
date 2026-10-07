@@ -420,7 +420,7 @@ Na ordem. Cada item: medir antes, mudar, medir depois (§78 do prompt).
       ela ligada, a ponte tem de dizer "ninguém assiste — só a detecção" e as
       métricas terminar em `· sem vídeo`.
       **Falta medir**: as mesmas condições da linha de base,
-      `inframedir-notebook.ps1 vigiar -Minutos 5 -Rotulo leve-canal1e3-vigilancia-sem-video`,
+      `infra\medir-notebook.ps1 vigiar -Minutos 5 -Rotulo leve-canal1e3-vigilancia-sem-video`,
       contra `leve-canal1e3-vigilancia` (5,0 det/s por câmera, processador
       a 89%, `bgr` p90 ~120 ms). Sem ganho medido, sai.
 - [ ] **Pendentes, por decisão do Jose (2026-10-07)** — "a detecção

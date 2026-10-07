@@ -344,6 +344,13 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                     # A API diz se há alguém assistindo por esta conexão ou só
                     # a vigilância. Sem a mensagem, vale o de sempre: vídeo.
                     transmissao.querer_video(espectador, pedido.get("ligar") is not False)
+                elif pedido.get("tipo") == "fps_do_video":
+                    # Branch aux: o FPS do vídeo escolhido no painel (0 = todos).
+                    from .desempenho import fps_valido
+
+                    fps = fps_valido(pedido.get("fps"))
+                    if fps is not None:
+                        transmissao.definir_fps_do_video(fps)
                 elif pedido.get("tipo") == "ptz" and pedido.get("direcao") in PTZ:
                     passos = pedido.get("passos")
                     if isinstance(passos, int) and passos > 1:
@@ -501,9 +508,31 @@ def _aplicar_emulacao() -> None:
             print(f"[camera] não consegui limitar os núcleos: {erro}")
 
 
+def _aplicar_threads() -> None:
+    """Branch aux (§36): `CAMERA_OPENCV_THREADS` desde o início da ponte.
+
+    O import do ultralytics chama `cv2.setNumThreads(0)` — a `transmissao`
+    reaplica depois dele (`aplicar_threads_do_opencv`).
+    """
+    try:
+        threads = int(os.environ.get("CAMERA_OPENCV_THREADS", "0") or 0)
+    except ValueError:
+        return
+    if threads <= 0:
+        return
+    try:
+        import cv2
+
+        cv2.setNumThreads(threads)
+        print(f"[camera] OpenCV com {threads} thread(s)")
+    except Exception as erro:  # noqa: BLE001 — sem OpenCV, nada a limitar
+        print(f"[camera] não consegui limitar as threads do OpenCV: {erro}")
+
+
 def main() -> None:
     _registrar_crash_nativo()
     _aplicar_emulacao()
+    _aplicar_threads()
     gerente = Gerente()
     # Sem compressão: H.264 já é comprimido, e o deflate por mensagem só
     # gastaria CPU a cada quadro para não ganhar nada.

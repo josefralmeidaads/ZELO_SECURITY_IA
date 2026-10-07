@@ -27,7 +27,7 @@ a lista inteira estão em [auditoria-notebook.md](auditoria-notebook.md).
    vigilância ligada no Canal 1 e no Canal 3, o painel fechado (a janela do
    Edge fechada, não minimizada) e o Claude e o VS Code fechados:
 
-       powershell -ExecutionPolicy Bypass -File inframedir-notebook.ps1 vigiar -Minutos 5 -Rotulo leve-canal1e3-vigilancia-sem-video
+       powershell -ExecutionPolicy Bypass -File infra\medir-notebook.ps1 vigiar -Minutos 5 -Rotulo leve-canal1e3-vigilancia-sem-video
 
    Comparar com `medicoes/20261007-1425-vigiar-leve-canal1e3-vigilancia`:
    5,0 detecções/s por câmera, processador a 89%, `bgr` p90 ~120 ms. No

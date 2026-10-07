@@ -99,6 +99,14 @@ export function registrarRotaDaCamera(
             tipo?: unknown
             direcao?: unknown
             ligar?: unknown
+            fps?: unknown
+          }
+          // O seletor de FPS do vídeo (branch aux): só o encode e o desenho.
+          if (
+            pedido.tipo === 'fps_do_video' &&
+            typeof pedido.fps === 'number'
+          ) {
+            camera.definirFpsDoVideo(pedido.fps)
           }
           // O botão "YOLO" do azulejo, sem reabrir o vídeo.
           if (pedido.tipo === 'deteccao' && typeof pedido.ligar === 'boolean') {

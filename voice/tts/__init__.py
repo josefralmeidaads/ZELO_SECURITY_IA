@@ -39,5 +39,7 @@ def criar_sintetizador(config: Config) -> Sintetizador:
         return SintetizadorXtts(config.ponte_voz_url)
 
     return SintetizadorPiper(
-        DIRETORIO_DE_VOZES / f"{config.voz_modelo_publico}.onnx"
+        DIRETORIO_DE_VOZES / f"{config.voz_modelo_publico}.onnx",
+        preguicoso=config.voz_preguicosa,
+        descarregar_apos_s=config.voz_descarregar_apos_s,
     )

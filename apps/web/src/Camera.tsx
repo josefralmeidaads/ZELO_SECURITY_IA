@@ -148,6 +148,17 @@ export function Camera(): React.JSX.Element {
   }, [])
   const segurada = usePtz(mover)
 
+  // O FPS do vídeo (2026-10-07): menos quadros desenhados é menos placa e
+  // menos processador tirados da detecção. Um por câmera — vale para todos
+  // os que a assistem —, e a resposta é o próprio estado da ponte.
+  const fpsDoVideo = estado.fpsDoVideo ?? 0
+  const escolherFps = useCallback((fps: number) => {
+    const socket = socketRef.current
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ tipo: 'fps_do_video', fps }))
+    }
+  }, [])
+
   const seguindo = estado.seguindo === true
   const alternarSeguir = useCallback(() => {
     const socket = socketRef.current
@@ -749,6 +760,24 @@ export function Camera(): React.JSX.Element {
             titulo="Fechar e reabrir esta câmera na ponte — para imagem travada ou que não abre"
             aoClicar={reiniciar}
           />
+          <select
+            value={fpsDoVideo}
+            onChange={(evento) => {
+              escolherFps(Number(evento.target.value))
+            }}
+            title="Quadros por segundo do vídeo no painel. Menos quadros deixa mais máquina para a detecção, que continua igual."
+            aria-label="Quadros por segundo do vídeo"
+            className="rotulo-hud cursor-pointer border border-accent-dim bg-background/80 px-1 py-1"
+          >
+            {(FPS_DO_PAINEL.some((fps) => fps === fpsDoVideo)
+              ? FPS_DO_PAINEL
+              : [...FPS_DO_PAINEL, fpsDoVideo]
+            ).map((fps) => (
+              <option key={fps} value={fps}>
+                {fps === 0 ? 'fps: todos' : `${String(fps)} fps`}
+              </option>
+            ))}
+          </select>
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo="pessoas"
@@ -885,7 +914,18 @@ export function Camera(): React.JSX.Element {
         <span>{aoVivo ? 'ao vivo' : estado.fase}</span>
         {estado.resolucao != null && <span>{estado.resolucao}</span>}
         {aoVivo && estado.fps !== undefined && (
-          <span data-numerico>{estado.fps.toFixed(1)} fps</span>
+          <span data-numerico>
+            {estado.fps.toFixed(1)} fps
+            {fpsDoVideo > 0 ? ` (vídeo a ${String(fpsDoVideo)})` : ''}
+          </span>
+        )}
+        {estado.deteccaoPeloSecundario === true && (
+          <span>
+            detecção pelo secundário
+            {estado.resolucaoDaDeteccao != null
+              ? ` ${estado.resolucaoDaDeteccao}`
+              : ''}
+          </span>
         )}
         {estado.decodificador != null && estado.codificador != null && (
           <span>
@@ -919,6 +959,9 @@ export function Camera(): React.JSX.Element {
     </div>
   )
 }
+
+/** As escolhas do seletor de FPS do vídeo — 0 é "todos os da câmera". */
+const FPS_DO_PAINEL = [0, 15, 10] as const
 
 // --- PTZ ------------------------------------------------------------------
 

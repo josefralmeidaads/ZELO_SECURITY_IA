@@ -40,9 +40,15 @@ PRAZO_DE_LEITURA_S = 3.0
 class CanalRtsp:
     """Um fluxo RTSP aberto pelo FFmpeg do PyAV, lido pacote a pacote."""
 
-    def __init__(self, url: str, transporte: str = "") -> None:
+    def __init__(
+        self, url: str, transporte: str = "", codecs: tuple[str, ...] = ("hevc",)
+    ) -> None:
         self._url = url
         self._transporte = transporte if transporte in ("udp", "tcp") else TRANSPORTE
+        # O principal da ponte é só HEVC. O secundário do DVR (branch aux,
+        # `CAMERA_DETECCAO_SUBSTREAM`) é H.264 e só alimenta a detecção.
+        self._codecs = codecs
+        self.codec = ""
         self._conteiner: av.container.InputContainer | None = None
         self._pacotes = None
         self._cabecalho = b""
@@ -65,11 +71,14 @@ class CanalRtsp:
             raise RuntimeError("o fluxo RTSP não tem vídeo")
         video = conteiner.streams.video[0]
         codec = video.codec_context.name
-        if codec != "hevc":
+        if codec not in self._codecs:
             conteiner.close()
             raise RuntimeError(
                 f"a câmera manda {codec}; a ponte ainda só decodifica HEVC"
+                if self._codecs == ("hevc",)
+                else f"a câmera manda {codec}; aqui só {', '.join(self._codecs)}"
             )
+        self.codec = codec
         extradata = video.codec_context.extradata or b""
         # Só serve se já vier em Annex-B (com start code), que é o formato que
         # o decode da ponte recebe.
@@ -79,7 +88,11 @@ class CanalRtsp:
         self._pacotes = conteiner.demux(video)
 
     def ler(self) -> tuple[int, list[bytes]]:
-        """Um pacote de vídeo HEVC em Annex-B — o mesmo formato da DLL."""
+        """Um pacote de vídeo em Annex-B — o mesmo formato da DLL.
+
+        H.264 e HEVC por RTSP já chegam em Annex-B pelo FFmpeg (o `rtsp` não
+        usa o formato do MP4), e o SPS/VPS que só vem no SDP vai na frente.
+        """
         pacotes = self._pacotes
         if pacotes is None:
             return 0, []

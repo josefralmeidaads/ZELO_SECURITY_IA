@@ -215,6 +215,11 @@ const MAXIMO_DE_PENDENTES = 20
  * O último a sair fecha o socket; é a ponte que decide, depois de um tempo
  * ociosa, soltar a câmera e a GPU.
  */
+/** Os FPS que o painel oferece para o vídeo (0 = todos os da câmera). */
+export const FPS_DO_VIDEO_ACEITOS: ReadonlySet<number> = new Set([
+  0, 5, 10, 15, 20, 25, 30,
+])
+
 export class PonteDaCamera implements ControleDaCamera {
   readonly #url: string
   #ouvintes: OuvintesDaCamera | undefined
@@ -251,6 +256,12 @@ export class PonteDaCamera implements ControleDaCamera {
   #prazoDoPedido: ReturnType<typeof setTimeout> | undefined
   #fonte: FonteDaCamera | undefined
   #reiniciarNaProxima = false
+  /**
+   * Quadros/s do vídeo para quem assiste, escolhido no painel (branch aux,
+   * 2026-10-07). `undefined`: ninguém escolheu — vale o `CAMERA_VIDEO_FPS` da
+   * ponte. A detecção não muda: só o encode e o desenho no navegador.
+   */
+  #fpsDoVideo: number | undefined
 
   /**
    * Nasce sem ouvintes: o `ProcessarEnunciado` precisa dela (o PTZ por voz)
@@ -497,6 +508,20 @@ export class PonteDaCamera implements ControleDaCamera {
     return this.#sairDaVigilancia !== undefined
   }
 
+  /**
+   * O FPS do vídeo desta câmera para quem assiste (0 = todos os da câmera).
+   * Vale para todos os que assistem a ela: o encode é um só por câmera.
+   */
+  definirFpsDoVideo(fps: number): void {
+    if (!FPS_DO_VIDEO_ACEITOS.has(fps) || fps === this.#fpsDoVideo) return
+    this.#fpsDoVideo = fps
+    this.#mandar({ tipo: 'fps_do_video', fps })
+  }
+
+  get fpsDoVideo(): number | undefined {
+    return this.#fpsDoVideo
+  }
+
   /** O decodificador do navegador perdeu o fio e precisa recomeçar. */
   pedirQuadroChave(espectador?: Espectador): void {
     if (espectador !== undefined) {
@@ -628,6 +653,12 @@ export class PonteDaCamera implements ControleDaCamera {
       // Conexão nova nasce com vídeo: se só a vigilância está aqui, avisa.
       if (this.#semVideo) {
         socket.send(JSON.stringify({ tipo: 'video', ligar: false }))
+      }
+      // E o FPS escolhido no painel, pelo mesmo motivo.
+      if (this.#fpsDoVideo !== undefined) {
+        socket.send(
+          JSON.stringify({ tipo: 'fps_do_video', fps: this.#fpsDoVideo }),
+        )
       }
       // A ponte pode ter reiniciado: o modo de seguir é reafirmado.
       if (this.#seguindo) {
