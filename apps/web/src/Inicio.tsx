@@ -14,6 +14,7 @@ import { Botao } from './Botao.js'
 type Estado = Extract<EventoDaMaquina, { tipo: 'estado' }>
 
 const NOME_DO_PERFIL: Record<PerfilDeMaquina, string> = {
+  essencial: 'Essencial',
   baixo: 'Só YOLO',
   medio: 'YOLO + escuta',
   alto: 'Completo leve',
@@ -21,8 +22,10 @@ const NOME_DO_PERFIL: Record<PerfilDeMaquina, string> = {
 }
 
 const RESUMO_DO_PERFIL: Record<PerfilDeMaquina, string> = {
+  essencial:
+    'Pessoa, carro e moto no vídeo, campainha, invasão e avisos com foto — sem reconhecer rosto, roupa ou placa. O mais leve.',
   baixo:
-    'Câmeras, campainha, invasão e todos os avisos. Sem Ollama, sem wake word e sem Whisper.',
+    'Câmeras, campainha, invasão e todos os avisos, reconhecendo rosto, roupa e placa. Sem Ollama, sem wake word e sem Whisper.',
   medio:
     'O de cima, mais comandos por voz: wake word e Whisper. Sem Ollama — sem conversa livre.',
   alto: 'Tudo, com o Ollama num modelo menor (3B): conversa e comandos por voz.',

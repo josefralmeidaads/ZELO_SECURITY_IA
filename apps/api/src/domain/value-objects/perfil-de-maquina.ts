@@ -2,8 +2,14 @@
  * Quanto do Zelo uma máquina roda — pedido do Jose em 2026-10-03, para
  * instalar o agente no computador de cada cliente.
  *
- * Os quatro degraus somam peças, nesta ordem:
+ * Os cinco degraus somam peças, nesta ordem:
  *
+ * - `essencial` — **só o YOLO, sem reconhecer ninguém** (2026-10-07, notebook
+ *   i5-1235U com Iris e 8 GB): pessoa, carro e moto no vídeo, campainha,
+ *   invasão e os avisos com foto informativa. Sem rosto, roupa, placa e sem
+ *   "você conhece?". Medido nesse notebook: a análise de rosto e roupa levava
+ *   0,5–2,4 s no processador, na thread do YOLO, e derrubava a detecção de
+ *   ~10/s para 1–4/s com gente em cena (`docs/performance/`).
  * - `baixo` — **só o YOLO**: câmeras, campainha, invasão, biometria, placas e
  *   todos os avisos (voz do Zelo, Alexa, push, WhatsApp). Não escuta.
  * - `medio` — + **wake word e Whisper**: comandos por voz que as regras
@@ -13,7 +19,13 @@
  *
  * Os números de cada degrau saem das bancadas em `docs/teste-performance.md`.
  */
-export const PERFIS_DE_MAQUINA = ['baixo', 'medio', 'alto', 'ultra'] as const
+export const PERFIS_DE_MAQUINA = [
+  'essencial',
+  'baixo',
+  'medio',
+  'alto',
+  'ultra',
+] as const
 
 export type PerfilDeMaquina = (typeof PERFIS_DE_MAQUINA)[number]
 
@@ -91,6 +103,11 @@ export interface LimitesDoPerfil {
   readonly motivos: readonly string[]
   readonly componentes: {
     readonly yolo: true
+    /**
+     * Rosto, roupa e placa: quem é e qual veículo. Desligado só no
+     * `essencial` — a foto do aviso vira informativa.
+     */
+    readonly reconhecimento: boolean
     /** Wake word + Whisper. */
     readonly escuta: boolean
     /** Ollama: conversa livre e interpretador. */

@@ -57,7 +57,9 @@ export function limitesDeCameras(
 export function qualidadeDoPerfil(
   perfil: PerfilDeMaquina | null,
 ): 'principal' | 'secundario' {
-  return perfil === 'baixo' || perfil === 'medio' ? 'secundario' : 'principal'
+  return perfil === 'essencial' || perfil === 'baixo' || perfil === 'medio'
+    ? 'secundario'
+    : 'principal'
 }
 
 interface Fluxo {

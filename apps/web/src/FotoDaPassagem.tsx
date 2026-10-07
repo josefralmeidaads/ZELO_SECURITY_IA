@@ -95,9 +95,16 @@ export function FotoDaPassagem({
     )
   }
 
+  // Perfil `essencial`: ninguém é reconhecido, a foto é só informativa.
+  const nomeavel = passagem?.nomeavel !== false
+
   // Duas ou mais pessoas na passagem: cada uma com o próprio nome — no PC e
   // no celular que abriu pelo push (2026-10-05).
-  if (passagem !== undefined && (passagem.pessoas?.length ?? 0) >= 2) {
+  if (
+    passagem !== undefined &&
+    nomeavel &&
+    (passagem.pessoas?.length ?? 0) >= 2
+  ) {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm">
@@ -180,7 +187,14 @@ export function FotoDaPassagem({
         </p>
       )}
 
-      {passagem !== undefined && (
+      {passagem !== undefined && !nomeavel && (
+        <p className="text-xs text-muted-foreground">
+          Foto informativa — este Zelo está no perfil essencial, que não
+          reconhece pessoas.
+        </p>
+      )}
+
+      {passagem !== undefined && nomeavel && (
         <form
           className="flex flex-col gap-3 border-t border-border pt-3"
           onSubmit={(evento) => {

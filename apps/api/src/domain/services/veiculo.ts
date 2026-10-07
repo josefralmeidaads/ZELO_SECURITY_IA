@@ -213,12 +213,19 @@ export interface QuemPassou {
  * - Novo: "Senhor, um carro foi identificado passando na câmera do quintal,
  *   placa …, cor cinza."
  * - Sem placa legível: diz que não deu para ler — nunca chuta a placa.
+ * - `lePlaca: false` (perfil `essencial`, 2026-10-07): ninguém tentou ler, e
+ *   a frase não fala de placa — "um carro foi identificado passando na
+ *   câmera do quintal, cor cinza."
  *
  * Com a consulta da placa, segue o modelo e as características.
  */
-export function fraseDoVeiculo(quem: QuemPassou): string {
+export function fraseDoVeiculo(quem: QuemPassou, lePlaca = true): string {
   const { um, o, nome } = ARTIGO[quem.tipo]
   const camera = daCamera(quem.camera)
+  if (!lePlaca) {
+    const cor = quem.cor === undefined ? '' : `, cor ${quem.cor}`
+    return `Senhor, ${um} ${nome} foi ${identificadoDo(quem.tipo)} passando na câmera ${camera}${cor}.`
+  }
   const placa =
     quem.placa === undefined
       ? 'placa não legível'
@@ -282,13 +289,17 @@ export function fraseDaSaida(
 }
 
 /** Uma linha para mensagens escritas: "Carro Fiat Palio ELX Flex 2008, cinza, placa HEO2C84". */
-export function descricaoEscrita(quem: QuemPassou): string {
+export function descricaoEscrita(quem: QuemPassou, lePlaca = true): string {
   const modelo =
     quem.dados === undefined ? undefined : modeloDoVeiculo(quem.dados)
   return [
     `${rotuloDoTipo(quem.tipo)}${modelo === undefined ? '' : ` ${modelo}`}`,
     quem.cor,
-    quem.placa === undefined ? 'placa não legível' : `placa ${quem.placa}`,
+    !lePlaca
+      ? undefined
+      : quem.placa === undefined
+        ? 'placa não legível'
+        : `placa ${quem.placa}`,
   ]
     .filter((parte): parte is string => parte !== undefined)
     .join(', ')

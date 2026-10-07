@@ -413,7 +413,7 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
     try:
         while True:
             try:
-                mensagem = espectador.fila.get(timeout=2.0)
+                mensagem = espectador.pegar(timeout=2.0)
             except queue.Empty:
                 # Batimento: mantém o painel informado enquanto a câmera ainda
                 # conecta, e revela um cliente que sumiu antes do 1º quadro.

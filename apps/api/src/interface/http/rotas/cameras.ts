@@ -14,6 +14,10 @@ import {
   indicarFluxos,
   limitesDeCameras,
 } from '../../../domain/services/limites-de-cameras.js'
+import {
+  entramSemAlvo,
+  estaVigiada,
+} from '../../../domain/services/alvos-da-vigilancia.js'
 import { casaNome } from '../../../domain/services/lugar-da-camera.js'
 import { escolherConexao } from '../../../domain/services/melhor-conexao.js'
 import {
@@ -21,6 +25,7 @@ import {
   mudarDeEndereco,
   reenderecar,
   urlRtsp,
+  type CameraSalva,
 } from '../../../domain/services/reconhecer-camera.js'
 import {
   buscarCameras,
@@ -111,6 +116,15 @@ function lerBusca(guardada: string | null): Busca {
  *
  * **Uma coisa de cada vez na rede:** busca e procura passam pela mesma fila.
  */
+/** O que as outras rotas pedem às câmeras salvas. */
+export interface RotasDeCameras {
+  /**
+   * Liga ou desliga a vigilância contínua — e devolve a detecção de pessoas e
+   * veículos à câmera que entra nela sem nada para detectar (`entramSemAlvo`).
+   */
+  vigiar(ligada: boolean, escolhidas?: readonly string[] | null): void
+}
+
 export function registrarRotasDeCameras(
   servidor: FastifyInstance,
   {
@@ -125,7 +139,7 @@ export function registrarRotasDeCameras(
     preferencias?: Guardado
     perfilGravado?: () => PerfilGravado | null
   },
-): void {
+): RotasDeCameras {
   const sockets = new Set<SocketDeCameras>()
   // A busca do dono sobrevive a reiniciar a API: a de rotina, rasa, tomava o
   // lugar dela a cada reinício, e o DVR Intelbras — que só a profunda acha,
@@ -572,6 +586,40 @@ export function registrarRotasDeCameras(
     if (urgentes.size > 0) void conferir(urgentes)
   }
 
+  /** Grava o que a câmera detecta e aplica na ponte, sem reabrir a câmera. */
+  function definirAlvos(
+    salva: CameraSalva,
+    pessoas: boolean,
+    veiculos: boolean,
+  ): void {
+    const {
+      vigiarPessoas: _pessoas,
+      vigiarVeiculos: _veiculos,
+      ...resto
+    } = salva
+    cameras.trocar({
+      ...resto,
+      ...(pessoas ? {} : { vigiarPessoas: false }),
+      ...(veiculos ? {} : { vigiarVeiculos: false }),
+    })
+    aoVivo.ponte(salva.id)?.definirAlvos(pessoas, veiculos)
+  }
+
+  function vigiar(
+    ligada: boolean,
+    escolhidas: readonly string[] | null = aoVivo.vigiadas,
+  ): void {
+    const antes = { ligada: aoVivo.vigiando, cameras: aoVivo.vigiadas }
+    aoVivo.vigiar(ligada, escolhidas)
+    const acordadas = entramSemAlvo(cameras.listar(), antes, {
+      ligada,
+      cameras: escolhidas,
+    })
+    for (const salva of acordadas) definirAlvos(salva, true, true)
+    // Os botões "pessoas" e "veículos" acendem em quem está com o painel aberto.
+    if (acordadas.length > 0) transmitir()
+  }
+
   async function atender(
     pedido: PedidoDeCameras,
     socket: SocketDeCameras,
@@ -832,26 +880,21 @@ export function registrarRotasDeCameras(
       case 'alvos': {
         const salva = cameras.listar().find((item) => item.id === pedido.id)
         if (salva === undefined) return
-        const {
-          vigiarPessoas: _pessoas,
-          vigiarVeiculos: _veiculos,
-          ...resto
-        } = salva
-        cameras.trocar({
-          ...resto,
-          ...(pedido.pessoas ? {} : { vigiarPessoas: false }),
-          ...(pedido.veiculos ? {} : { vigiarVeiculos: false }),
-        })
-        aoVivo.ponte(salva.id)?.definirAlvos(pedido.pessoas, pedido.veiculos)
+        definirAlvos(salva, pedido.pessoas, pedido.veiculos)
         const alvos = [
           ...(pedido.pessoas ? ['pessoas'] : []),
           ...(pedido.veiculos ? ['veículos'] : []),
         ].join(' e ')
         responder(
           true,
-          alvos === ''
-            ? `${salva.nome}: reconhecimento desligado — só o vídeo.`
-            : `${salva.nome}: vigiando ${alvos}.`,
+          alvos !== ''
+            ? `${salva.nome}: vigiando ${alvos}.`
+            : estaVigiada(salva.id, {
+                  ligada: aoVivo.vigiando,
+                  cameras: aoVivo.vigiadas,
+                })
+              ? `${salva.nome}: reconhecimento desligado — só o vídeo. Atenção: ela está na vigilância contínua e não avisa nada até ligar pessoas ou veículos — ao reabrir o Zelo, volta a detectar os dois. Para só o vídeo, tire-a da vigilância.`
+              : `${salva.nome}: reconhecimento desligado — só o vídeo.`,
         )
         break
       }
@@ -920,4 +963,6 @@ export function registrarRotasDeCameras(
     medicao += 1
     pronto()
   })
+
+  return { vigiar }
 }

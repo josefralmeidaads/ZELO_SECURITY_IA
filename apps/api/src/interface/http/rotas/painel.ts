@@ -240,6 +240,7 @@ export function registrarRotasDoPainel(
       // precisa ser revisto — não o portão.
       taxaComFatoPessoal: taxaComFato(recentes),
       escuta: ambiente.VOICE_ESCUTA === 'ligada',
+      hudLeve: ambiente.ZELO_PERFIL === 'essencial',
     }
   }
 

@@ -15,6 +15,7 @@ import { Botao } from './Notificacoes.js'
 type Estado = Extract<EventoDaMaquina, { tipo: 'estado' }>
 
 const ROTULO_DO_PERFIL: Record<PerfilDeMaquina, string> = {
+  essencial: 'essencial — só YOLO, sem reconhecer',
   baixo: 'baixo — só YOLO',
   medio: 'médio — YOLO + escuta',
   alto: 'alto — + conversa (3B)',

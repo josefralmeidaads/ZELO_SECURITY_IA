@@ -13,6 +13,8 @@ export interface DependenciasPublicas {
   readonly passagens: ArquivoDePassagens
   readonly link: LinkPublico
   readonly nomear: (id: string, nome: string | null) => string
+  /** `false` no perfil `essencial`: só as fotos, sem "você conhece?". */
+  readonly nomeavel?: boolean
 }
 
 const Resposta = z.object({
@@ -35,7 +37,7 @@ type Pedido = { Params: { id: string }; Querystring: { t?: string } }
  */
 export function registrarRotasPublicas(
   servidor: FastifyInstance,
-  { passagens, link, nomear }: DependenciasPublicas,
+  { passagens, link, nomear, nomeavel = true }: DependenciasPublicas,
 ): void {
   function autorizada(
     id: string,
@@ -60,7 +62,7 @@ export function registrarRotasPublicas(
       .header('content-type', 'text/html; charset=utf-8')
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
-      .send(paginaDaPassagem(passagem, requisicao.query.t ?? ''))
+      .send(paginaDaPassagem(passagem, requisicao.query.t ?? '', nomeavel))
   })
 
   servidor.get<Pedido & { Params: { qual: string } }>(
@@ -105,6 +107,11 @@ export function registrarRotasPublicas(
       if (autorizada(id, requisicao.query.t, resposta) === undefined) {
         return resposta
       }
+      if (!nomeavel) {
+        return resposta
+          .status(409)
+          .send({ mensagem: 'Este Zelo não reconhece pessoas.' })
+      }
       const corpo = Resposta.parse(requisicao.body)
       if (corpo.conhece && corpo.nome === undefined) {
         return resposta
@@ -126,7 +133,11 @@ function escapar(texto: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function paginaDaPassagem(passagem: Passagem, bilhete: string): string {
+function paginaDaPassagem(
+  passagem: Passagem,
+  bilhete: string,
+  nomeavel: boolean,
+): string {
   const quando = new Date(passagem.em).toLocaleString('pt-BR', {
     timeZone: 'America/Sao_Paulo',
   })
@@ -159,7 +170,7 @@ ${reconhecida}
 </div>
 <p id="esperando" class="fraco" hidden>A foto está sendo tirada — espera a pessoa entrar inteira no quadro…</p>
 ${respondida}
-<form id="quem">
+<form id="quem"${nomeavel ? '' : ' hidden'}>
   <label>Você conhece esta pessoa?
     <select id="conhece">
       <option value="">escolha…</option>

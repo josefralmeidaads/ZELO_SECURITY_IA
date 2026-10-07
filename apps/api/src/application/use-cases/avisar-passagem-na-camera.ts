@@ -196,6 +196,12 @@ export class AvisarPassagemNaCamera {
         hora: string,
         sugestao?: string,
       ) => Promise<void>
+      /**
+       * `false` no perfil `essencial`, que não reconhece ninguém: os textos
+       * não convidam a "dizer se conhece" — a foto é só informativa. Ausente:
+       * nomeável, como sempre.
+       */
+      readonly nomeavel?: boolean
       readonly aoFalhar?: (canal: string, erro: unknown) => void
       /**
        * As regras do dono: intervalos, máximos, atrasos e textos. Lidas a
@@ -641,7 +647,9 @@ export class AvisarPassagemNaCamera {
         'porta.texto',
         variaveis,
         nome === undefined
-          ? `${ondeEsta} às ${hora}. Toque para ver a foto e dizer se conhece.`
+          ? this.deps.nomeavel === false
+            ? `${ondeEsta} às ${hora}. Toque para ver a foto.`
+            : `${ondeEsta} às ${hora}. Toque para ver a foto e dizer se conhece.`
           : `${ondeEsta} às ${hora}.`,
       ),
       ...(porta.passagemId === undefined

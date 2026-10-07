@@ -1,0 +1,5 @@
+﻿09:47:29 [camera] [camera] a leitura da cÃ¢mera parou: [Errno 1414092869] Immediate exit requested: 'rtsp://admin:â€¢â€¢â€¢@10.0.0.31:554/cam/realmonitor?channel=3&subtype=0'
+09:47:32 [camera] [camera] Canal 3: sessÃ£o caiu, abrindo outra
+09:47:43 [camera] [camera] abrindo o vÃ­deo por RTSP em 10.0.0.31:554/cam/realmonitor?channel=3&subtype=0â€¦
+09:47:47 [camera] [camera] decode HEVC: hevc_d3d11va
+09:47:48 [camera] [camera] encode H.264: h264_qsv Â· 1280x720

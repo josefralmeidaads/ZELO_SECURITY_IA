@@ -30,10 +30,17 @@ interface Brasa {
 export function CampoDeBrasas({
   intensidade = 0.3,
   className,
+  pausado = false,
 }: {
   /** 0 a 1. Quantas brasas vivem ao mesmo tempo. */
   intensidade?: number
   className?: string
+  /**
+   * Congela no último quadro — com uma camada aberta por cima. É um canvas
+   * de tela inteira a 60 quadros por segundo; no notebook com Iris Xe
+   * (2026-10-07) a placa é a mesma do YOLO.
+   */
+  pausado?: boolean
 }): React.JSX.Element | null {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const intensidadeRef = useRef(intensidade)
@@ -49,7 +56,7 @@ export function CampoDeBrasas({
   }, [intensidade])
 
   useEffect(() => {
-    if (reduzido || !visivel) return
+    if (reduzido || !visivel || pausado) return
 
     const canvas = canvasRef.current
     if (canvas === null) return
@@ -134,7 +141,7 @@ export function CampoDeBrasas({
       cancelAnimationFrame(quadro)
       observador.disconnect()
     }
-  }, [reduzido, visivel])
+  }, [reduzido, visivel, pausado])
 
   if (reduzido) return null
 

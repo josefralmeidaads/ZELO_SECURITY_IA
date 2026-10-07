@@ -22,12 +22,16 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  statSync,
   watchFile,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
+
+import { servirPainelCompilado } from './painel-compilado.mjs'
 
 const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -71,6 +75,7 @@ const CHAVES_DO_PERFIL = [
   'CAMERA_NUCLEOS',
   'CAMERA_SEM_PLACA',
   'CAMERA_RASTREADOR',
+  'CAMERA_RECONHECIMENTO',
 ]
 
 function lerPerfil() {
@@ -112,6 +117,11 @@ function ambienteDoPerfil(perfil) {
   if (perfil.rastreador) {
     ambiente.CAMERA_RASTREADOR = `${perfil.rastreador}.yaml`
   }
+  // O `essencial`: a ponte nem carrega rosto, roupa e placa, e a API não
+  // pergunta "você conhece?". Ausente nos perfis gravados antes dele: ligado.
+  if (perfil.componentes.reconhecimento === false) {
+    ambiente.CAMERA_RECONHECIMENTO = 'desligado'
+  }
   return ambiente
 }
 
@@ -127,7 +137,9 @@ function aplicarPerfil(perfil) {
 function descreverPerfil(perfil) {
   if (perfil === null) return 'sem perfil escolhido (como sempre)'
   const pecas = [
-    'YOLO',
+    perfil.componentes.reconhecimento === false
+      ? 'YOLO sem reconhecimento'
+      : 'YOLO',
     ...(perfil.componentes.escuta ? ['escuta'] : []),
     ...(perfil.componentes.conversa
       ? [process.env['OLLAMA_MODELO'] ?? 'llama3.1:8b']
@@ -190,7 +202,24 @@ const API_URL = `http://${API_LOCAL}:${API_PORT}`
 
 const WEB_HOST = process.env['VITE_HOST'] ?? '127.0.0.1'
 const WEB_LOCAL = ['0.0.0.0', '::'].includes(WEB_HOST) ? '127.0.0.1' : WEB_HOST
-const WEB_URL = `http://${WEB_LOCAL}:5173`
+/**
+ * **O Zelo leve** (`ZELO_LEVE=1`, o `Zelo.bat leve` e o atalho "Zelo (leve)"):
+ * o de quem usa, não o de quem programa. Pedido do Jose em 2026-10-07, para o
+ * notebook de 8 GB do cliente — medido ali, as ferramentas de desenvolvimento
+ * custavam ~0,6 GB de memória alocada que ninguém usava:
+ *
+ * - **o painel é o compilado**, servido por este mesmo processo em `:4173` —
+ *   sem o Vite de desenvolvimento (`:5173`, React em modo dev e recarga a
+ *   quente), sem o `vite preview` e sem os `pnpm` que os seguravam;
+ * - **a API roda o mesmo `src/main.ts`** direto no Node, sem o `tsx watch`
+ *   (que reiniciava a cada arquivo salvo) nem o `pnpm` por cima.
+ *
+ * O resto — casa, câmera, voz, perfil vigiado — é igual. O PC e o celular
+ * veem o mesmo painel; o `tailscale serve` já aponta para o `:4173`.
+ */
+const LEVE = process.env['ZELO_LEVE'] === '1'
+const PORTA_DO_COMPILADO = 4173
+const WEB_URL = `http://${WEB_LOCAL}:${LEVE ? PORTA_DO_COMPILADO : 5173}`
 const PONTE_CASA = process.env['PONTE_CASA_URL'] ?? 'http://127.0.0.1:8787'
 const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
 // Funções e não constantes: trocar o perfil no painel troca o modelo, a
@@ -498,11 +527,11 @@ function subir(
   servico,
   comando,
   argumentos,
-  { opcional = false, ressubir = false } = {},
+  { opcional = false, ressubir = false, cwd = RAIZ, shell = ehWindows } = {},
 ) {
   const filho = spawn(comando, argumentos, {
-    cwd: RAIZ,
-    shell: ehWindows,
+    cwd,
+    shell,
     // Sem FORCE_COLOR: o Node avisa que ele anula NO_COLOR, e o aviso aparece
     // duas vezes por processo filho. Cor de sobra já vem do prefixo daqui.
     //
@@ -537,7 +566,12 @@ function subir(
         log(servico, `caiu (código ${codigo}) — subindo de novo em 3s.`)
         setTimeout(() => {
           if (!encerrando) {
-            subir(servico, comando, argumentos, { opcional, ressubir })
+            subir(servico, comando, argumentos, {
+              opcional,
+              ressubir,
+              cwd,
+              shell,
+            })
           }
         }, 3_000)
         return
@@ -643,6 +677,114 @@ function derrubarTudo(codigo = 0) {
 }
 
 /**
+ * A API. No Zelo leve, o Node direto no `src/main.ts`: um processo no lugar
+ * de três (`pnpm` → `tsx watch` → `node`), e nenhum reinício por arquivo
+ * salvo. Sem `shell`: o caminho do Node pode ter espaço ("Program Files").
+ */
+function subirApi() {
+  if (!LEVE) return subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
+  return subir(
+    'api',
+    process.execPath,
+    ['--import', 'tsx', '--env-file-if-exists=../../.env', 'src/main.ts'],
+    { cwd: join(RAIZ, 'apps', 'api'), shell: false },
+  )
+}
+
+const PAINEL_COMPILADO = join(RAIZ, 'apps', 'web', 'dist')
+/** De onde o painel compilado sai: mudou algo aqui, o compilado está velho. */
+const FONTES_DO_PAINEL = [
+  join(RAIZ, '.env'),
+  join(RAIZ, 'apps', 'web', 'index.html'),
+  join(RAIZ, 'apps', 'web', 'vite.config.ts'),
+  join(RAIZ, 'apps', 'web', 'package.json'),
+  join(RAIZ, 'apps', 'web', 'public'),
+  join(RAIZ, 'apps', 'web', 'src'),
+  join(RAIZ, 'packages', 'ui', 'src'),
+  join(RAIZ, 'packages', 'contracts', 'src'),
+  join(RAIZ, 'packages', 'domain-core', 'src'),
+  join(RAIZ, 'packages', 'config'),
+]
+
+/** A alteração mais nova de um arquivo ou de uma pasta inteira. 0 = não há. */
+function alteradoEm(caminho) {
+  let quando = 0
+  try {
+    const dado = statSync(caminho)
+    if (!dado.isDirectory()) return dado.mtimeMs
+    for (const item of readdirSync(caminho, { withFileTypes: true })) {
+      if (item.name === 'node_modules' || item.name === 'dist') continue
+      quando = Math.max(quando, alteradoEm(join(caminho, item.name)))
+    }
+  } catch {
+    // Sumiu no meio da leitura, ou nunca existiu: não conta.
+  }
+  return quando
+}
+
+/**
+ * Compila o painel se preciso. No Zelo leve, só quando o código (ou o `.env`,
+ * que entra no compilado) mudou desde o último: o `vite build` leva meio
+ * minuto e ~0,5 GB num notebook que já pagina — não é coisa de todo boot.
+ */
+function compilarPainel({ soSeMudou = false } = {}) {
+  const pronto = alteradoEm(join(PAINEL_COMPILADO, 'index.html'))
+  if (soSeMudou && pronto > 0) {
+    const fontes = Math.max(...FONTES_DO_PAINEL.map(alteradoEm))
+    if (fontes <= pronto) return true
+  }
+  log('celular', 'compilando o painel…')
+  const build = spawnSync(
+    'pnpm',
+    ['--filter', '@zelo/web', 'exec', 'vite', 'build', '--logLevel', 'warn'],
+    { cwd: RAIZ, shell: ehWindows, encoding: 'utf8', env: process.env },
+  )
+  if (build.status !== 0) {
+    log('celular', `${build.stdout ?? ''}${build.stderr ?? ''}`)
+    return false
+  }
+  return true
+}
+
+/**
+ * O painel do PC. No Zelo leve, o compilado — o mesmo do celular; fora dele,
+ * o Vite de desenvolvimento.
+ */
+async function subirPainel() {
+  if (!LEVE) {
+    log('web', 'subindo…')
+    subir('web', 'pnpm', ['--filter', '@zelo/web', 'dev'])
+    await esperarResponder(WEB_URL, 'web')
+    log('ok', `Painel no ar em ${WEB_URL}`)
+    return
+  }
+  const compilou = compilarPainel({ soSeMudou: true })
+  if (!existsSync(join(PAINEL_COMPILADO, 'index.html'))) {
+    morrer(
+      'O painel não compilou, e não há um compilado de antes para servir.',
+      'O motivo está acima. Para ver no detalhe: pnpm --filter @zelo/web build',
+    )
+  }
+  if (!compilou) {
+    log('erro', 'o painel não compilou — servindo o compilado de antes.')
+  }
+  try {
+    const servidor = await servirPainelCompilado(
+      PAINEL_COMPILADO,
+      PORTA_DO_COMPILADO,
+    )
+    // Não segura o processo vivo: quem segura são os filhos.
+    servidor.unref()
+  } catch (erro) {
+    morrer(
+      `A porta ${String(PORTA_DO_COMPILADO)} do painel está ocupada (${erro instanceof Error ? erro.message : String(erro)}).`,
+      'Outro Zelo está aberto? Feche a janela dele e abra de novo.',
+    )
+  }
+  log('ok', `Painel (compilado) no ar em ${WEB_URL}`)
+}
+
+/**
  * O painel do celular: compilado, em `:4173`, sem o HMR do Vite.
  *
  * O HMR recarrega a página toda vez que o socket dele cai — e o iOS derruba
@@ -654,14 +796,9 @@ function derrubarTudo(codigo = 0) {
  * Compilado a cada `pnpm dev` — o celular vê o código de quando subiu.
  */
 async function subirPainelDoCelular() {
-  log('celular', 'compilando o painel do celular…')
-  const build = spawnSync(
-    'pnpm',
-    ['--filter', '@zelo/web', 'exec', 'vite', 'build', '--logLevel', 'warn'],
-    { cwd: RAIZ, shell: ehWindows, encoding: 'utf8', env: process.env },
-  )
-  if (build.status !== 0) {
-    log('celular', `${build.stdout ?? ''}${build.stderr ?? ''}`)
+  // No Zelo leve, o celular e o PC já dividem o compilado (`subirPainel`).
+  if (LEVE) return
+  if (!compilarPainel()) {
     log(
       'celular',
       'o build falhou — o celular fica sem painel até o próximo pnpm dev.',
@@ -777,14 +914,11 @@ async function principalEsperandoEscolha() {
   process.env['ZELO_AGUARDANDO_PERFIL'] = '1'
   process.env['ZELO_CONVERSA'] = 'desligada'
   log('api', 'subindo…')
-  subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
+  subirApi()
   await esperarResponder(`${API_URL}/saude`, 'api')
   log('ok', `API no ar em ${API_URL}`)
 
-  log('web', 'subindo…')
-  subir('web', 'pnpm', ['--filter', '@zelo/web', 'dev'])
-  await esperarResponder(WEB_URL, 'web')
-  log('ok', `Painel no ar em ${WEB_URL}`)
+  await subirPainel()
 
   vigiarPerfil()
   abrirNavegador(WEB_URL)
@@ -824,17 +958,14 @@ async function principal() {
   await subirCamera()
 
   log('api', 'subindo…')
-  subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
+  subirApi()
   await esperarResponder(`${API_URL}/saude`, 'api')
   log('ok', `API no ar em ${API_URL}`)
 
-  log('web', 'subindo…')
-  subir('web', 'pnpm', ['--filter', '@zelo/web', 'dev'])
-  await esperarResponder(WEB_URL, 'web')
-  log('ok', `Painel no ar em ${WEB_URL}`)
+  await subirPainel()
 
   await subirPainelDoCelular()
-  if (WEB_HOST !== WEB_LOCAL) {
+  if (WEB_HOST !== WEB_LOCAL && !LEVE) {
     log(
       'ok',
       `Painel também na rede — abra http://<ip-desta-maquina>:5173 no celular.`,
@@ -955,7 +1086,7 @@ async function trocarPerfil() {
 
     await subirCamera()
     log('api', 'subindo…')
-    subir('api', 'pnpm', ['--filter', '@zelo/api', 'dev'])
+    subirApi()
     await esperarResponder(`${API_URL}/saude`, 'api')
     log('ok', `API no ar em ${API_URL}`)
     if (primeiraSubida) {

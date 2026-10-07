@@ -97,10 +97,10 @@ export function Camada({
   return (
     <div
       className={cn(
-        'fixed inset-0 z-40 flex items-start justify-center overflow-y-auto p-4 sm:p-8',
+        'sm:p-8 fixed inset-0 z-40 flex items-start justify-center overflow-y-auto p-4',
         // A perspectiva vive no pai: é ela que faz o filho girar em
         // profundidade de verdade, em vez de só encolher.
-        '[perspective:1600px] [perspective-origin:50%_35%]',
+        '[perspective-origin:50%_35%] [perspective:1600px]',
         !aberta && 'pointer-events-none',
       )}
       role="dialog"
@@ -108,14 +108,18 @@ export function Camada({
       aria-label={titulo}
       inert={!aberta}
     >
-      {/* Véu. Clicar fora fecha — a rota de escape que a skill pede. */}
+      {/* Véu. Clicar fora fecha — a rota de escape que a skill pede.
+          Escurece sem desfocar: o `backdrop-blur` da tela inteira era o
+          efeito mais caro do painel para a placa, refeito a cada quadro com
+          a câmera aberta (2026-10-07, notebook com Iris Xe). Mais opaco no
+          lugar do desfoque, e o Core atrás fica congelado (`pausado`). */}
       <button
         type="button"
         aria-label={`Fechar ${titulo}`}
         tabIndex={-1}
         onClick={aoFechar}
         className={cn(
-          'absolute inset-0 cursor-default bg-background/75 backdrop-blur-md',
+          'absolute inset-0 cursor-default bg-background/90',
           'transition-opacity',
           aberta
             ? 'opacity-100 duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)]'

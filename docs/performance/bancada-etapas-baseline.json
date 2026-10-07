@@ -1,0 +1,247 @@
+[
+  {
+    "etapa": "início",
+    "pid": 14932,
+    "livreMB": 730,
+    "processoMB": 31,
+    "pagefileMB": 2412
+  },
+  {
+    "etapa": "to_ndarray bgr24 (software)",
+    "p50": 10.3,
+    "p90": 14.2,
+    "media": 10.6
+  },
+  {
+    "etapa": "OpenVINO cru · GPU · 384x640",
+    "precisao": "<Type: 'float16'>",
+    "p50": 48.2,
+    "p90": 62.7,
+    "media": 49.6
+  },
+  {
+    "etapa": "YOLO track · GPU · 384x640 · bytetrack.yaml",
+    "cargaMs": 10382,
+    "preprocessamento": {
+      "p50": 27.9,
+      "p90": 53.5,
+      "media": 35.1
+    },
+    "inferencia": {
+      "p50": 44.1,
+      "p90": 64.7,
+      "media": 49.5
+    },
+    "posprocessamento": {
+      "p50": 3.5,
+      "p90": 5.4,
+      "media": 3.7
+    },
+    "trackTotal": {
+      "p50": 74.8,
+      "p90": 159.2,
+      "media": 124.6
+    },
+    "deteccoesPorSegundoMax": 13.4,
+    "caixasPorQuadro": 0.0,
+    "livreMB": 550,
+    "processoMB": 657,
+    "pagefileMB": 2487
+  },
+  {
+    "etapa": "OpenVINO cru · GPU · 544x960",
+    "precisao": "<Type: 'float16'>",
+    "p50": 94.2,
+    "p90": 118.8,
+    "media": 94.7
+  },
+  {
+    "etapa": "YOLO track · GPU · 544x960 · bytetrack.yaml",
+    "cargaMs": 18750,
+    "preprocessamento": {
+      "p50": 51.0,
+      "p90": 60.0,
+      "media": 51.1
+    },
+    "inferencia": {
+      "p50": 78.8,
+      "p90": 95.5,
+      "media": 79.5
+    },
+    "posprocessamento": {
+      "p50": 7.0,
+      "p90": 9.5,
+      "media": 6.9
+    },
+    "trackTotal": {
+      "p50": 140.3,
+      "p90": 155.5,
+      "media": 180.2
+    },
+    "deteccoesPorSegundoMax": 7.1,
+    "caixasPorQuadro": 0.0,
+    "livreMB": 392,
+    "processoMB": 776,
+    "pagefileMB": 2463
+  },
+  {
+    "etapa": "OpenVINO cru · CPU · 384x640",
+    "precisao": "<Type: 'float32'>",
+    "p50": 281.0,
+    "p90": 366.4,
+    "media": 290.0
+  },
+  {
+    "etapa": "YOLO track · CPU · 384x640 · bytetrack.yaml",
+    "cargaMs": 2622,
+    "preprocessamento": {
+      "p50": 10.3,
+      "p90": 14.6,
+      "media": 10.9
+    },
+    "inferencia": {
+      "p50": 237.7,
+      "p90": 265.6,
+      "media": 242.1
+    },
+    "posprocessamento": {
+      "p50": 2.7,
+      "p90": 4.6,
+      "media": 3.0
+    },
+    "trackTotal": {
+      "p50": 257.4,
+      "p90": 287.6,
+      "media": 288.7
+    },
+    "deteccoesPorSegundoMax": 3.9,
+    "caixasPorQuadro": 0.0,
+    "livreMB": 719,
+    "processoMB": 617,
+    "pagefileMB": 2475
+  },
+  {
+    "etapa": "OpenVINO cru · CPU · 544x960",
+    "precisao": "<Type: 'float32'>",
+    "p50": 532.8,
+    "p90": 779.1,
+    "media": 567.7
+  },
+  {
+    "etapa": "YOLO track · CPU · 544x960 · bytetrack.yaml",
+    "cargaMs": 4581,
+    "preprocessamento": {
+      "p50": 27.0,
+      "p90": 38.4,
+      "media": 29.2
+    },
+    "inferencia": {
+      "p50": 452.5,
+      "p90": 653.5,
+      "media": 493.2
+    },
+    "posprocessamento": {
+      "p50": 6.5,
+      "p90": 8.9,
+      "media": 6.5
+    },
+    "trackTotal": {
+      "p50": 490.4,
+      "p90": 722.3,
+      "media": 575.8
+    },
+    "deteccoesPorSegundoMax": 2.0,
+    "caixasPorQuadro": 0.0,
+    "livreMB": 878,
+    "processoMB": 642,
+    "pagefileMB": 2565
+  },
+  {
+    "etapa": "OpenVINO cru · AUTO · 384x640",
+    "precisao": null,
+    "p50": 53.1,
+    "p90": 59.6,
+    "media": 51.4
+  },
+  {
+    "etapa": "YOLO track · AUTO · 384x640 · bytetrack.yaml",
+    "cargaMs": 1620,
+    "preprocessamento": {
+      "p50": 13.4,
+      "p90": 16.0,
+      "media": 13.2
+    },
+    "inferencia": {
+      "p50": 57.5,
+      "p90": 119.2,
+      "media": 68.9
+    },
+    "posprocessamento": {
+      "p50": 3.2,
+      "p90": 4.6,
+      "media": 3.3
+    },
+    "trackTotal": {
+      "p50": 77.8,
+      "p90": 145.9,
+      "media": 125.9
+    },
+    "deteccoesPorSegundoMax": 12.8,
+    "caixasPorQuadro": 0.0,
+    "livreMB": 454,
+    "processoMB": 671,
+    "pagefileMB": 2504
+  },
+  {
+    "etapa": "OpenVINO cru · AUTO · 544x960",
+    "precisao": null,
+    "p50": 111.5,
+    "p90": 128.0,
+    "media": 116.1
+  },
+  {
+    "etapa": "YOLO track · AUTO · 544x960 · bytetrack.yaml",
+    "cargaMs": 2608,
+    "preprocessamento": {
+      "p50": 34.6,
+      "p90": 49.0,
+      "media": 35.9
+    },
+    "inferencia": {
+      "p50": 86.3,
+      "p90": 98.7,
+      "media": 87.3
+    },
+    "posprocessamento": {
+      "p50": 4.2,
+      "p90": 7.0,
+      "media": 4.7
+    },
+    "trackTotal": {
+      "p50": 126.6,
+      "p90": 147.3,
+      "media": 166.7
+    },
+    "deteccoesPorSegundoMax": 7.9,
+    "caixasPorQuadro": 0.0,
+    "livreMB": 520,
+    "processoMB": 671,
+    "pagefileMB": 2543
+  },
+  {
+    "etapa": "Rostos.analisar (rosto + assinatura + roupa)",
+    "cargaMs": 1251,
+    "p50": 831.7,
+    "p90": 878.1,
+    "media": 742.8,
+    "livreMB": 666,
+    "processoMB": 672,
+    "pagefileMB": 2498
+  },
+  {
+    "etapa": "AncoraDaZona.observar",
+    "p50": 27.7,
+    "p90": 37.9,
+    "media": 28.9
+  }
+]

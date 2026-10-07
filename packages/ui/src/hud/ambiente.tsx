@@ -16,10 +16,13 @@ import { deslocamento, useParallax } from './use-parallax.js'
 export function AmbienteHud({
   intensidade = 0.3,
   className,
+  pausado = false,
 }: {
   /** 0 a 1 — quantas brasas. O estado do agente decide. */
   intensidade?: number
   className?: string
+  /** Congela as brasas — uma camada está aberta por cima. */
+  pausado?: boolean
 }): React.JSX.Element {
   const parallax = useParallax()
 
@@ -36,7 +39,7 @@ export function AmbienteHud({
         className="ease-out absolute inset-0 transition-transform duration-500"
         style={deslocamento(parallax, 0.55)}
       >
-        <CampoDeBrasas intensidade={intensidade} />
+        <CampoDeBrasas intensidade={intensidade} pausado={pausado} />
       </div>
 
       {/* Vinheta quente. Fixa: vinheta que anda com o mouse denuncia o truque. */}

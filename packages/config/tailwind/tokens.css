@@ -417,6 +417,23 @@
   .anima-subir-dado {
     animation: hud-subir-dado var(--corrida, 18s) linear infinite;
   }
+
+  /* Uma camada aberta cobre o HUD: as animações sem fim de trás param onde
+   * estão. No notebook com Iris Xe (2026-10-07) a placa é a mesma do YOLO, e
+   * anel girando atrás do véu é trabalho que ninguém vê. */
+  [data-hud-pausado]
+    :is(
+      .anima-girar,
+      .anima-girar-inverso,
+      .anima-respirar,
+      .anima-pulsar,
+      .anima-onda,
+      .anima-varrer,
+      .anima-cintilar,
+      .anima-subir-dado
+    ) {
+    animation-play-state: paused;
+  }
 }
 
 /* O corte de movimento não é linha de conformidade: com a preferência ligada,

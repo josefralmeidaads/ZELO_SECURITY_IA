@@ -1038,7 +1038,9 @@ function PadDeDirecao({
       onPointerUp={aoSoltar}
       onPointerCancel={aoSoltar}
       onLostPointerCapture={aoSoltar}
-      className="backdrop-blur-sm flex h-11 w-11 cursor-pointer flex-col items-center justify-center border bg-background/70 leading-none transition-colors duration-100"
+      // Sem `backdrop-blur`: em cima do vídeo ele era refeito a cada quadro
+      // (2026-10-07, notebook com Iris Xe) — o fundo mais opaco basta.
+      className="flex h-11 w-11 cursor-pointer flex-col items-center justify-center border bg-background/80 leading-none transition-colors duration-100"
       style={{
         gridArea: area,
         borderColor: segurada === direcao ? AZUL : 'var(--color-accent-dim)',
@@ -1344,7 +1346,7 @@ function Controle({
       aria-label={titulo}
       aria-pressed={ativo}
       onClick={aoClicar}
-      className="rotulo-hud backdrop-blur-sm min-w-8 cursor-pointer border bg-background/70 px-2 py-1 transition-colors duration-150 hover:border-accent"
+      className="rotulo-hud min-w-8 cursor-pointer border bg-background/80 px-2 py-1 transition-colors duration-150 hover:border-accent"
       style={{
         borderColor: ativo ? AZUL : 'var(--color-accent-dim)',
         color: ativo ? '#fff' : undefined,

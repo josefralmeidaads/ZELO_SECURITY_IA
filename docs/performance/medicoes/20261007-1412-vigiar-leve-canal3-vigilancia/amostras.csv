@@ -1,0 +1,15 @@
+﻿hora;ram_livre_mb;pagefile_mb;cpu_pct;paginas_s;cpu_mhz;limite_pct;placa
+14:12:29;993;1136;98;434;651;79;python/3d=22.1% python/videodecode=5.5% BixbySystray/3d=0.6% dwm/3d=0.3% csrss/3d=0.1% WindowsTerminal/3d=0.1%
+14:12:52;1.027;1054;41;0;888;79;python/3d=20.5% python/videodecode=4.9% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2% csrss/3d=0.1%
+14:13:14;1.077;1054;42;0;878;79;python/3d=20.7% python/videodecode=4.5% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2%
+14:13:36;1.109;1054;44;0;878;79;python/3d=18.7% python/videodecode=4.6% BixbySystray/3d=0.6% dwm/3d=0.3% csrss/3d=0.2% WindowsTerminal/3d=0.2%
+14:13:59;1.061;1054;99;351;651;79;python/3d=20.5% python/videodecode=4.9% BixbySystray/3d=0.6% dwm/3d=0.3% WindowsTerminal/3d=0.2%
+14:14:22;1.090;1054;35;0;868;79;python/3d=16.9% python/videodecode=4.2% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.1%
+14:14:45;1.145;1054;41;0;878;79;python/3d=18.4% python/videodecode=4.8% BixbySystray/3d=0.6% WindowsTerminal/3d=0.3% dwm/3d=0.2%
+14:15:07;1.151;1054;46;0;826;79;python/3d=18.8% python/videodecode=4.7% BixbySystray/3d=0.6% dwm/3d=0.4% csrss/3d=0.2% WindowsTerminal/3d=0.2%
+14:15:29;1.171;1054;37;0;878;79;python/3d=18.3% python/videodecode=4.7% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2% csrss/3d=0.1%
+14:15:51;1.091;1052;38;19;847;79;python/3d=19.8% python/videodecode=4.4% BixbySystray/3d=0.6% dwm/3d=0.3% WindowsTerminal/3d=0.2%
+14:16:14;1.056;1052;39;0;857;79;python/3d=17.5% python/videodecode=5% BixbySystray/3d=0.6% dwm/3d=0.3% WindowsTerminal/3d=0.2%
+14:16:38;1.020;1052;42;0;899;79;python/3d=18.1% python/videodecode=4.8% BixbySystray/3d=0.6% dwm/3d=0.3% csrss/3d=0.2% WindowsTerminal/3d=0.2%
+14:17:00;1.010;1052;41;61;868;79;python/3d=19.9% python/videodecode=4.6% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2%
+14:17:22;1.015;1052;45;0;899;79;python/3d=19.7% python/videodecode=4.4% BixbySystray/3d=0.5% dwm/3d=0.3% WindowsTerminal/3d=0.2%

@@ -1,0 +1,32 @@
+{
+  "formas": [
+    "384x640",
+    "640x576"
+  ],
+  "aparelho": "GPU",
+  "quadros": 8570,
+  "modelos": {
+    "s": {
+      "ms_p50": 25.8,
+      "ms_p90": 30.4,
+      "quadros_com_pessoa": 2061,
+      "quadros_com_veiculo": 5286,
+      "pessoas_somadas": 2086,
+      "veiculos_somados": 8539
+    },
+    "n": {
+      "ms_p50": 17.9,
+      "ms_p90": 20.7,
+      "quadros_com_pessoa": 1355,
+      "quadros_com_veiculo": 5261,
+      "pessoas_somadas": 1365,
+      "veiculos_somados": 7481
+    }
+  },
+  "divergencias": {
+    "s_viu_pessoa_n_nao": 723,
+    "n_viu_pessoa_s_nao": 12,
+    "s_viu_veiculo_n_nao": 1060,
+    "n_viu_veiculo_s_nao": 32
+  }
+}

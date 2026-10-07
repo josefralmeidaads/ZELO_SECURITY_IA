@@ -91,6 +91,11 @@ export interface DependenciasDeNotificacoes {
   readonly rostos: RostosConhecidos
   /** O mesmo `nomear` que a resposta do WhatsApp usa. */
   readonly nomear: (id: string, nome: string | null, pessoa?: string) => string
+  /**
+   * `false` no perfil `essencial`: as passagens saem `nomeavel: false` e a
+   * "Chamada" do PC fica vazia — não há o que perguntar. Ausente: nomeável.
+   */
+  readonly nomeavel?: boolean
   /** Onde a campainha toca — lido das preferências a cada toque. */
   readonly canais: () => CanaisDaCampainha
   readonly canaisDaInvasao: () => CanaisDaCampainha
@@ -146,6 +151,7 @@ export function registrarRotasDeNotificacoes(
     passagens,
     rostos,
     nomear,
+    nomeavel = true,
     canais,
     canaisDaInvasao,
     testarCampainha,
@@ -257,6 +263,7 @@ export function registrarRotasDeNotificacoes(
       temRostoIA: lida.temRostoIA === true,
       rostoVisivel: lida.assinatura !== null,
       reconhecivel: lida.assinatura !== null || lida.aparencia !== null,
+      ...(nomeavel ? {} : { nomeavel: false }),
       reconhecida: lida.reconhecida,
       ...(lida.nome === undefined ? {} : { nome: lida.nome }),
       ...(lida.veiculo === undefined
@@ -366,7 +373,11 @@ export function registrarRotasDeNotificacoes(
   }
 
   function chamada(): EventoDeNotificacao {
-    return { tipo: 'chamada', pendentes: passagens.pendentes().map(paraPainel) }
+    return {
+      tipo: 'chamada',
+      // Sem reconhecimento não há o que perguntar: a Chamada fica vazia.
+      pendentes: nomeavel ? passagens.pendentes().map(paraPainel) : [],
+    }
   }
 
   // A lista da "Chamada" muda a cada amostra guardada — durante uma passagem,

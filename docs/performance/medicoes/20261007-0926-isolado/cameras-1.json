@@ -1,0 +1,36 @@
+{
+  "perfil": "maquina",
+  "cameras": 1,
+  "segundos": 48.4,
+  "nucleos_logicos": 12,
+  "torch_threads": null,
+  "cpu_nucleos_ocupados": 9.1,
+  "cpu_pct_da_maquina": 75.9,
+  "ram_mb": 733,
+  "vram_processo_mb": 282.1,
+  "gpu_pct": null,
+  "decoder_pct": null,
+  "encoder_pct": null,
+  "vram_placa_mb": null,
+  "com_yolo": true,
+  "fps_yolo_por_camera": 7.3,
+  "fps_video_por_camera": 15.0,
+  "por_camera": [
+    {
+      "camera": 0,
+      "erro": null,
+      "decode": "hevc_d3d11va",
+      "encode": "h264_qsv",
+      "yolo": "openvino em GPU",
+      "fps_video": 15.0,
+      "fps_yolo": 7.3,
+      "yolo_ms_p50": 110.0,
+      "yolo_ms_p95": 156.0,
+      "pre_ms_p50": 8.5,
+      "gpu_ms_p50": 46.3,
+      "pos_ms_p50": 4.6,
+      "pessoas_por_deteccao": 0.45
+    }
+  ],
+  "sem_gpu": false
+}

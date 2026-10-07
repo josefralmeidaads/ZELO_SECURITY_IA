@@ -168,6 +168,12 @@ export const DiagnosticoSchema = z.object({
    * (`baixo`): o painel do celular não abre o microfone para ninguém ouvir.
    */
   escuta: z.boolean().optional(),
+  /**
+   * O HUD em modo leve: sem brasas, anéis parados e o Core a 12 quadros por
+   * segundo. `true` no perfil `essencial` (2026-10-07) — no notebook com Iris
+   * Xe o painel disputava a placa com o YOLO.
+   */
+  hudLeve: z.boolean().optional(),
 })
 
 export type Diagnostico = z.infer<typeof DiagnosticoSchema>
@@ -887,6 +893,11 @@ export const PassagemDaCameraSchema = z.object({
   rostoVisivel: z.boolean(),
   /** Dá para nomear e reconhecer depois — pelo rosto ou pela roupa. */
   reconhecivel: z.boolean(),
+  /**
+   * `false` no perfil `essencial`, que não reconhece ninguém: a foto é só
+   * informativa, sem "você conhece?" nem cartão de nome. Ausente: nomeável.
+   */
+  nomeavel: z.boolean().optional(),
   reconhecida: z
     .object({
       nome: z.string(),
@@ -1248,7 +1259,7 @@ export const CameraConfiguradaSchema = z.object({
  * o vídeo vai pela placa).
  */
 export const LimitesDeCamerasSchema = z.object({
-  perfil: z.enum(['baixo', 'medio', 'alto', 'ultra']).nullable(),
+  perfil: z.enum(['essencial', 'baixo', 'medio', 'alto', 'ultra']).nullable(),
   /** Com o vídeo fluido. */
   video: z.number().int().nullable(),
   /** Com o YOLO ligado. As outras abrem só com o vídeo. */
@@ -1486,10 +1497,17 @@ export type PedidoDeCameras = z.infer<typeof PedidoDeCamerasSchema>
 // --- Máquina e perfil (2026-10-03) ----------------------------------------
 
 /**
- * Quanto do Zelo esta máquina roda — `baixo` (só YOLO), `medio` (+ escuta),
- * `alto` (+ Ollama 3B) e `ultra` (tudo, 8B). Ver `docs/teste-performance.md`.
+ * Quanto do Zelo esta máquina roda — `essencial` (só YOLO, sem reconhecer
+ * ninguém), `baixo` (só YOLO), `medio` (+ escuta), `alto` (+ Ollama 3B) e
+ * `ultra` (tudo, 8B). Ver `docs/teste-performance.md` e `docs/performance/`.
  */
-export const PerfilDeMaquinaSchema = z.enum(['baixo', 'medio', 'alto', 'ultra'])
+export const PerfilDeMaquinaSchema = z.enum([
+  'essencial',
+  'baixo',
+  'medio',
+  'alto',
+  'ultra',
+])
 
 /**
  * Máquina de cliente que esta finge ser: prende câmera e voz aos núcleos dela
@@ -1522,6 +1540,11 @@ export const HardwareSchema = z.object({
 
 const ComponentesDoPerfilSchema = z.object({
   yolo: z.literal(true),
+  /**
+   * Rosto, roupa e placa. `false` só no `essencial`: a foto do aviso é
+   * informativa. Ausente nos perfis gravados antes dele — vale ligado.
+   */
+  reconhecimento: z.boolean().default(true),
   /** Wake word + Whisper. */
   escuta: z.boolean(),
   /** Ollama: conversa livre e interpretador. */

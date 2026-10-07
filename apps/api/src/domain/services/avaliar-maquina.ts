@@ -58,6 +58,7 @@ const THREADS_POR_CAMERA_COM_PLACA: Record<Rastreador, number> = {
  * ByteTrack deu os mesmos toques de campainha.
  */
 const RASTREADOR_DO_PERFIL: Record<PerfilDeMaquina, Rastreador> = {
+  essencial: 'bytetrack',
   baixo: 'bytetrack',
   medio: 'bytetrack',
   alto: 'bytetrack',
@@ -68,6 +69,7 @@ const RASTREADOR_DO_PERFIL: Record<PerfilDeMaquina, Rastreador> = {
  * Windows — e da voz e do LLM nos perfis que os têm.
  */
 const FRACAO_DA_CPU: Record<PerfilDeMaquina, number> = {
+  essencial: 0.6,
   baixo: 0.6,
   medio: 0.5,
   alto: 0.45,
@@ -84,12 +86,14 @@ const FPS_DA_CAMERA = 15
 const CAMERAS_MEDIDAS = 5
 
 const RAM_MINIMA_GB: Record<PerfilDeMaquina, number> = {
+  essencial: 6,
   baixo: 8,
   medio: 12,
   alto: 15,
   ultra: 15,
 }
 const THREADS_MINIMAS: Record<PerfilDeMaquina, number> = {
+  essencial: 4,
   baixo: 4,
   medio: 4,
   alto: 8,
@@ -99,11 +103,28 @@ const THREADS_MINIMAS: Record<PerfilDeMaquina, number> = {
 const THREADS_PARA_OUVIR_NA_CPU = 8
 
 const MODELO_DO_PERFIL: Record<PerfilDeMaquina, ModeloDeConversa | null> = {
+  essencial: null,
   baixo: null,
   medio: null,
   alto: 'llama3.2:3b',
   ultra: 'llama3.1:8b',
 }
+
+/** Wake word e Whisper: do `medio` para cima. */
+function escutaDo(perfil: PerfilDeMaquina): boolean {
+  return perfil !== 'essencial' && perfil !== 'baixo'
+}
+
+/**
+ * Sem NVIDIA e com menos que isto de RAM, o recomendado é o `essencial`.
+ *
+ * Medido em 2026-10-07 no notebook i5-1235U + Iris Xe + 8 GB: rosto, roupa e
+ * placa rodam no processador, que o firmware segura abaixo de 1 GHz quando a
+ * Iris trabalha (os 15 W são divididos entre os dois), e cada análise levava
+ * 0,5–2,4 s na thread do YOLO — a detecção caía de ~10/s para 1–4/s com gente
+ * em cena. O `baixo` continua cabendo: quem quer os nomes escolhe ele.
+ */
+const RAM_PARA_RECONHECER_SEM_PLACA_GB = 12
 
 /**
  * Detecções por segundo que a CPU inteira faz com o YOLO de hoje (`yolo26s`
@@ -234,7 +255,7 @@ function comPlaca(
   const motivos: string[] = []
   const vram = placa.vramMb ?? 0
   const modelo = MODELO_DO_PERFIL[perfil]
-  const escuta = perfil !== 'baixo'
+  const escuta = escutaDo(perfil)
 
   let livre = vram - VRAM_DO_SISTEMA_MB - VRAM_DE_FOLGA_MB
   if (modelo !== null) livre -= VRAM_DO_MODELO_MB[modelo]
@@ -284,7 +305,12 @@ function comPlaca(
     perfil,
     cabe: cameras > 0 && (perfil !== 'ultra' || vram >= VRAM_DO_ULTRA_MB),
     motivos,
-    componentes: { yolo: true, escuta, conversa: modelo !== null },
+    componentes: {
+      yolo: true,
+      reconhecimento: perfil !== 'essencial',
+      escuta,
+      conversa: modelo !== null,
+    },
     modeloDeConversa: modelo,
     ondeOuve,
     ondeDetecta: 'gpu',
@@ -309,7 +335,7 @@ function semPlaca(
 ): LimitesDoPerfil {
   const motivos: string[] = []
   const modelo = MODELO_DO_PERFIL[perfil]
-  const escuta = perfil !== 'baixo'
+  const escuta = escutaDo(perfil)
   const { threads } = hardware
 
   // Com o decode e o encode na placa, o vídeo deixa de ser conta de
@@ -372,7 +398,12 @@ function semPlaca(
     perfil,
     cabe,
     motivos,
-    componentes: { yolo: true, escuta, conversa: modelo !== null },
+    componentes: {
+      yolo: true,
+      reconhecimento: perfil !== 'essencial',
+      escuta,
+      conversa: modelo !== null,
+    },
     modeloDeConversa: modelo,
     ondeOuve: escuta ? 'cpu' : null,
     ondeDetecta: integrada !== null ? 'gpu' : 'cpu',
@@ -494,8 +525,35 @@ export function avaliarMaquina(
       : { ...limites, cabe: false, motivos: [...faltas, ...limites.motivos] }
   })
 
+  // Sem NVIDIA e com pouca RAM, reconhecer custa a detecção: o `essencial` é
+  // o recomendado, e o `baixo` diz por quê — sem deixar de caber.
+  const reconhecerPesa =
+    placa === null && hardware.ramGb < RAM_PARA_RECONHECER_SEM_PLACA_GB
+  const avaliados = reconhecerPesa
+    ? perfis.map((limites) =>
+        limites.perfil === 'baixo'
+          ? {
+              ...limites,
+              motivos: [
+                ...limites.motivos,
+                'Rosto, roupa e placa rodam no processador: nesta máquina, cada análise trava a detecção por até ~2 s com gente em cena (medido num i5 de notebook com 8 GB). O "essencial" avisa sem reconhecer e mantém a detecção.',
+              ],
+            }
+          : limites,
+      )
+    : perfis
+  const essencial = avaliados.find((limites) => limites.perfil === 'essencial')
   const recomendado =
-    perfis.findLast((limites) => limites.cabe)?.perfil ?? 'baixo'
+    reconhecerPesa && essencial?.cabe === true
+      ? 'essencial'
+      : (avaliados.findLast((limites) => limites.cabe)?.perfil ?? 'essencial')
 
-  return { emulada, hardware, placa, sobreAPlaca, recomendado, perfis }
+  return {
+    emulada,
+    hardware,
+    placa,
+    sobreAPlaca,
+    recomendado,
+    perfis: avaliados,
+  }
 }

@@ -1,0 +1,15 @@
+﻿hora;ram_livre_mb;pagefile_mb;cpu_pct;paginas_s;cpu_mhz;limite_pct;placa
+13:58:29;1.146;1046;100;0;733;79;python/3d=17.1% python/videodecode=4.3% BixbySystray/3d=0.5% dwm/3d=0.4% csrss/3d=0.2% WindowsTerminal/3d=0.2%
+13:58:55;1.150;1046;48;60;857;79;python/3d=18.9% python/videodecode=4.3% BixbySystray/3d=0.7% dwm/3d=0.2% WindowsTerminal/3d=0.2% csrss/3d=0.1%
+13:59:16;1.146;1040;41;0;1043;79;python/3d=17.9% python/videodecode=4.2% BixbySystray/3d=0.6% dwm/3d=0.3% WindowsTerminal/3d=0.2%
+13:59:35;1.160;1040;39;0;1198;79;python/3d=17.7% python/videodecode=4.3% BixbySystray/3d=0.6% dwm/3d=0.3% WindowsTerminal/3d=0.2% csrss/3d=0.1%
+13:59:53;1.132;1040;40;0;1157;79;python/3d=17.2% python/videodecode=4.4% BixbySystray/3d=0.6% dwm/3d=0.6% csrss/3d=0.4% WindowsTerminal/3d=0.2%
+14:00:14;1.071;1062;67;0;1002;79;python/3d=17% python/videodecode=4.1% BixbySystray/3d=0.7% dwm/3d=0.3% csrss/3d=0.2% WindowsTerminal/3d=0.1%
+14:00:35;1.103;1062;81;1064;971;79;python/3d=17.8% python/videodecode=4.3% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2%
+14:00:55;1.105;1062;100;0;847;79;python/3d=18.7% python/videodecode=4.3% dwm/3d=0.8% csrss/3d=0.5% BixbySystray/3d=0.5% WindowsTerminal/3d=0.3% chrome/3d=0.1%
+14:01:16;1.062;1061;40;0;950;79;python/3d=17.7% python/videodecode=4.3% BixbySystray/3d=0.7% dwm/3d=0.2% WindowsTerminal/3d=0.1%
+14:01:36;1.088;1061;44;0;950;79;python/3d=19.3% python/videodecode=4.2% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2%
+14:01:57;1.071;1061;38;0;961;79;python/3d=22.7% python/videodecode=5.2% BixbySystray/3d=0.6% dwm/3d=0.4% WindowsTerminal/3d=0.3% csrss/3d=0.2%
+14:02:19;1.093;1061;92;0;795;79;python/3d=21.5% python/videodecode=4.5% BixbySystray/3d=0.6% dwm/3d=0.2% WindowsTerminal/3d=0.2%
+14:02:44;1.187;1055;43;0;837;79;python/3d=21.6% python/videodecode=4.6% BixbySystray/3d=0.5% dwm/3d=0.3% WindowsTerminal/3d=0.2%
+14:03:06;1.229;1055;100;62;651;79;python/3d=22.1% python/videodecode=5.2% BixbySystray/3d=0.6% dwm/3d=0.5% csrss/3d=0.3% WindowsTerminal/3d=0.3%

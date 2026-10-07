@@ -96,7 +96,7 @@ export function montarCameraEAvisos(
   // Primeiro de tudo: a fonte tem de estar escolhida antes de a vigilância
   // abrir o primeiro socket com a ponte.
   const cameras = new CamerasSalvas(preferencias)
-  registrarRotasDeCameras(servidor, {
+  const rotasDeCameras = registrarRotasDeCameras(servidor, {
     cameras,
     aoVivo,
     preferencias,
@@ -170,6 +170,9 @@ export function montarCameraEAvisos(
     alexa,
   ]
   const relogio = new RelogioDoSistema()
+  // O perfil `essencial` não reconhece ninguém: a foto é informativa e
+  // nenhum canal pergunta "você conhece?" (pedido do Jose em 2026-10-07).
+  const nomeavel = ambiente.CAMERA_RECONHECIMENTO === 'ligado'
 
   // O cadastro da tela Biometria: as amostras chegam pela ponte da câmera
   // escolhida (ou da principal, para as fotos do navegador) e a tela vê pelo
@@ -250,8 +253,13 @@ export function montarCameraEAvisos(
       },
       rostos,
       passagens,
-      perguntar: (passagemId, hora, sugestao) =>
-        whatsapp.perguntar(passagemId, hora, sugestao),
+      nomeavel,
+      ...(nomeavel
+        ? {
+            perguntar: (passagemId: string, hora: string, sugestao?: string) =>
+              whatsapp.perguntar(passagemId, hora, sugestao),
+          }
+        : {}),
       aoFalhar: (canal, erro) => {
         servidor.log.warn(
           { canal, erro: erro instanceof Error ? erro.message : String(erro) },
@@ -300,14 +308,29 @@ export function montarCameraEAvisos(
       relogio,
       veiculos,
       passagens,
-      ...(consulta === undefined ? {} : { consulta }),
-      perguntar: (passagemId, hora, pergunta) =>
-        whatsapp.perguntar(
-          passagemId,
-          hora,
-          pergunta.sugestao,
-          pergunta.veiculo,
-        ),
+      ...(consulta === undefined || !nomeavel ? {} : { consulta }),
+      semPlaca: !nomeavel,
+      ...(nomeavel
+        ? {
+            perguntar: (
+              passagemId: string,
+              hora: string,
+              pergunta: Parameters<
+                NonNullable<
+                  ConstructorParameters<
+                    typeof AvisarVeiculoNaCamera
+                  >[0]['perguntar']
+                >
+              >[2],
+            ) =>
+              whatsapp.perguntar(
+                passagemId,
+                hora,
+                pergunta.sugestao,
+                pergunta.veiculo,
+              ),
+          }
+        : {}),
       aoRotular: rotularVeiculo,
       aoRegistrar: (registro) => {
         try {
@@ -787,12 +810,24 @@ export function montarCameraEAvisos(
   })
 
   registrarRotaDaCamera(servidor, aoVivo, passagens, rostos)
-  registrarRotasPublicas(servidor, { passagens, link, nomear })
+  registrarRotasPublicas(servidor, { passagens, link, nomear, nomeavel })
   registrarRotasDeNotificacoes(servidor, {
     push,
     whatsapp,
     alexa,
-    camera: aoVivo,
+    // Marcar a vigilância passa pelas câmeras salvas: a que entra sem nada
+    // para detectar volta a detectar pessoas e veículos.
+    camera: {
+      vigiar: (ligada, escolhidas) => {
+        rotasDeCameras.vigiar(ligada, escolhidas)
+      },
+      get vigiando() {
+        return aoVivo.vigiando
+      },
+      get vigiadas() {
+        return aoVivo.vigiadas
+      },
+    },
     regras: {
       ler: () => regrasDeAviso,
       gravar: (novas) => {
@@ -837,6 +872,7 @@ export function montarCameraEAvisos(
     passagens,
     rostos,
     nomear,
+    nomeavel,
     canais,
     canaisDaInvasao,
     veiculos: {
@@ -888,7 +924,10 @@ export function montarCameraEAvisos(
   // A vigilância sobrevive a reiniciar a API: desligar foi decisão do dono, e
   // um `tsx watch` salvando arquivo não é o dono.
   // Com a escolha de câmeras (2026-10-03); sem ela guardada, todas.
-  aoVivo.vigiar(
+  // Pelas câmeras salvas: abrir o Zelo conta como entrar na vigilância, e a
+  // câmera vigiada que ficou sem nada para detectar volta a detectar — o
+  // Canal 3 de 2026-10-07 seguiu mudo depois de reabrir, marcado e parado.
+  rotasDeCameras.vigiar(
     preferencias.ler(VIGILANCIA) === 'true',
     lerCamerasVigiadas(preferencias.ler(CAMERAS_VIGIADAS)),
   )

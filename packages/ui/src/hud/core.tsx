@@ -159,6 +159,8 @@ export function Core({
   confianca,
   tamanho = 'min(56vh, 560px)',
   className,
+  pausado = false,
+  fpsMaximo,
 }: {
   estado: EstadoDoReator
   /**
@@ -172,6 +174,18 @@ export function Core({
   /** Qualquer comprimento CSS. O Core acompanha a viewport. */
   tamanho?: string
   className?: string
+  /**
+   * Congela no último quadro — com uma camada aberta por cima, o Core fica
+   * atrás do véu e redesenhá-lo a 60 quadros por segundo é placa jogada fora.
+   * Medido em 2026-10-07 no notebook com Iris Xe: o painel tomava 55–86% da
+   * placa, que é a mesma do YOLO e divide os 15 W com o processador.
+   */
+  pausado?: boolean
+  /**
+   * Teto de quadros por segundo. Ausente: o do monitor. O perfil `essencial`
+   * usa 12 — o Core continua reagindo, a placa fica para o YOLO.
+   */
+  fpsMaximo?: number | undefined
 }): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const estadoRef = useRef(estado)
@@ -190,7 +204,7 @@ export function Core({
   }, [nivel])
 
   useEffect(() => {
-    if (!visivel) return
+    if (!visivel || pausado) return
 
     const canvas = canvasRef.current
     if (canvas === null) return
@@ -213,6 +227,11 @@ export function Core({
 
     let largura = 0
     let altura = 0
+    // O estado do último quadro desenhado **parado**. Parado e no mesmo
+    // estado, o próximo quadro seria idêntico — e não é desenhado
+    // (2026-10-07: em repouso o Core era redesenhado igual 60 vezes por
+    // segundo, e no notebook com Iris Xe a placa é a mesma do YOLO).
+    let desenhadoParado: string | undefined
 
     const redimensionar = (): void => {
       const proporcao = Math.min(window.devicePixelRatio, 2)
@@ -222,6 +241,8 @@ export function Core({
       canvas.width = Math.max(1, Math.floor(largura * proporcao))
       canvas.height = Math.max(1, Math.floor(altura * proporcao))
       ctx.setTransform(proporcao, 0, 0, proporcao, 0, 0)
+      // Redimensionar apaga o canvas: o próximo quadro tem de sair.
+      desenhadoParado = undefined
     }
 
     redimensionar()
@@ -245,8 +266,19 @@ export function Core({
     // para si num momento em que não há o que ver.
     let atividade = 0
 
+    const intervaloMinimoMs = fpsMaximo === undefined ? 0 : 1000 / fpsMaximo
+
     const desenhar = (agora: number): void => {
-      const dt = Math.min((agora - anterior) / 1000, 0.05)
+      // O teto de quadros (`fpsMaximo`): o laço continua, mas só desenha
+      // quando passou o intervalo — e o passo do relógio cresce junto.
+      if (agora - anterior < intervaloMinimoMs) {
+        quadro = requestAnimationFrame(desenhar)
+        return
+      }
+      const dt = Math.min(
+        (agora - anterior) / 1000,
+        Math.max(0.05, (intervaloMinimoMs * 1.5) / 1000),
+      )
       anterior = agora
       // O relógio anda com a atividade, não com o mundo.
       if (!reduzido) tempo += dt * atividade
@@ -266,6 +298,14 @@ export function Core({
       atividade +=
         (alvoDeAtividade - atividade) *
         Math.min(1, dt * (alvoDeAtividade > atividade ? 6 : 2.2))
+
+      // Parado de verdade e no mesmo estado: o quadro sairia igual ao último.
+      const parado = atividade < 0.002 && forca < 0.002
+      if (parado && desenhadoParado === estadoRef.current) {
+        if (!reduzido) quadro = requestAnimationFrame(desenhar)
+        return
+      }
+      desenhadoParado = parado ? estadoRef.current : undefined
 
       const cx = largura / 2
       const cy = altura / 2
@@ -446,7 +486,7 @@ export function Core({
       cancelAnimationFrame(quadro)
       observador.disconnect()
     }
-  }, [reduzido, visivel])
+  }, [reduzido, visivel, pausado, fpsMaximo])
 
   return (
     <div
@@ -510,7 +550,10 @@ function AnelDeHud({
       aria-hidden="true"
     >
       {/* Graduação externa, girando devagar. */}
-      <g className="anima-girar giro-centro" style={{ ['--giro' as string]: '150s' }}>
+      <g
+        className="anima-girar giro-centro"
+        style={{ ['--giro' as string]: '150s' }}
+      >
         {tracos.map((traco) => (
           <line
             key={traco.chave}

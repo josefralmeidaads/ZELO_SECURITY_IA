@@ -128,6 +128,12 @@ const EsquemaAmbiente = z.object({
    */
   VOICE_ESCUTA: z.enum(['ligada', 'desligada']).default('ligada'),
   /**
+   * Rosto, roupa e placa. `desligado` no perfil `essencial` (2026-10-07): a
+   * ponte não carrega os modelos, a API não pergunta "você conhece?" e o
+   * painel mostra a foto só como informação. O `infra/dev.mjs` define.
+   */
+  CAMERA_RECONHECIMENTO: z.enum(['ligado', 'desligado']).default('ligado'),
+  /**
    * `1` quando quem subiu a API foi um `pnpm dev` que vigia o perfil e troca
    * as peças sozinho. Sem ela (um `pnpm dev` antigo, ou a API avulsa), aplicar
    * um perfil reinicia o Zelo inteiro (`infra/reiniciar.mjs`).

@@ -81,6 +81,15 @@ Com `ZELO_INICIO=escolher` o `dev.mjs` **espera a escolha do perfil**:
   com o perfil já gravado, janela minimizada e **nenhum navegador** (sem
   perfil gravado, cai na verificação); "Painel do Zelo" abre só o painel pelo
   Edge em modo de aplicativo, sem as abas e extensões do navegador de todo dia.
+- **O Zelo leve** (2026-10-07, o notebook de 8 GB do cliente): "Zelo (leve)"
+  roda `Zelo.bat leve` — `ZELO_LEVE=1`, e `direto` se já houver perfil. É o
+  Zelo de quem usa, não de quem programa: o painel é o **compilado**, servido
+  pelo próprio `dev.mjs` em `:4173` (`infra/painel-compilado.mjs`, a mesma
+  porta do celular), e a API roda o `src/main.ts` direto no Node — sem o Vite
+  de desenvolvimento, o `vite preview`, o `tsx watch` nem os `pnpm` por cima.
+  O painel só é recompilado quando o código ou o `.env` mudou. "Painel do
+  Zelo (leve)" abre o `:4173` pelo Edge. **Salvar um arquivo não reinicia
+  nada no leve**: quem está programando usa o "Zelo" de sempre.
 - **Dois cliques no atalho**: o segundo acha a API no ar, abre o painel e sai.
 - A janela do `Zelo.bat` **é** o Zelo: fechá-la encerra tudo. Com erro, ela
   fica aberta para o motivo ser lido.

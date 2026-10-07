@@ -121,7 +121,7 @@ test('i3 sem placa: vídeo em 4 câmeras, detecção em 1, e o YOLO com teto', (
   assert.equal(perfil(cliente, 'alto').cabe, false)
 })
 
-test('i3 antigo de 4 threads sem placa: só o baixo, e com aviso de detecção lenta', () => {
+test('i3 antigo de 4 threads sem placa: o essencial, e o baixo com aviso de detecção lenta', () => {
   const antigo = maquina({
     processador: 'Intel(R) Core(TM) i3-7100',
     nucleos: 2,
@@ -129,7 +129,8 @@ test('i3 antigo de 4 threads sem placa: só o baixo, e com aviso de detecção l
     ramGb: 8,
   })
   const avaliacao = avaliarMaquina(antigo)
-  assert.equal(avaliacao.recomendado, 'baixo')
+  // Sem NVIDIA e com 8 GB, reconhecer custa a detecção (2026-10-07).
+  assert.equal(avaliacao.recomendado, 'essencial')
   const baixo = perfil(antigo, 'baixo')
   assert.equal(baixo.cameras, 2)
   assert.ok(baixo.deteccoesPorCamera < 3)
@@ -169,8 +170,12 @@ test('pouca RAM derruba o perfil e diz quanto falta', () => {
   const baixo = perfil(pouca, 'baixo')
   assert.equal(baixo.cabe, false)
   assert.match(baixo.motivos[0] ?? '', /8 GB de RAM; a máquina tem 6 GB/)
-  // Nada cabe: o recomendado cai no degrau de baixo, com os motivos à vista.
-  assert.equal(avaliarMaquina(pouca).recomendado, 'baixo')
+  // O essencial ainda cabe em 6 GB: é ele o recomendado.
+  assert.equal(perfil(pouca, 'essencial').cabe, true)
+  assert.equal(avaliarMaquina(pouca).recomendado, 'essencial')
+  // Com menos ainda, nada cabe: o recomendado cai no degrau de baixo.
+  assert.equal(avaliarMaquina(maquina({ ramGb: 4 })).recomendado, 'essencial')
+  assert.equal(perfil(maquina({ ramGb: 4 }), 'essencial').cabe, false)
 })
 
 test('emulado na máquina do Jose: i3 sem placa vira o i3 de 8 threads, sem GPU', () => {
@@ -229,6 +234,7 @@ test('notebook i5 com Iris Xe: no baixo, o vídeo e o YOLO vão para a placa Int
   assert.equal(baixo.ondeDetecta, 'gpu')
   assert.deepEqual(baixo.componentes, {
     yolo: true,
+    reconhecimento: true,
     escuta: false,
     conversa: false,
   })
@@ -240,6 +246,42 @@ test('notebook i5 com Iris Xe: no baixo, o vídeo e o YOLO vão para a placa Int
   // O teto de threads fica: é o que segura o processador se o OpenVINO faltar.
   assert.equal(baixo.threadsDoYolo, 3)
   assert.equal(baixo.rastreador, 'bytetrack')
+})
+
+test('notebook i5-1235U com Iris e 8 GB: o essencial é o recomendado, sem reconhecimento', () => {
+  // O notebook medido em 2026-10-07 (`docs/performance/`).
+  const notebook = maquina({
+    processador: '12th Gen Intel(R) Core(TM) i5-1235U',
+    nucleos: 10,
+    threads: 12,
+    ramGb: 8,
+    placas: [IRIS_XE],
+  })
+  const avaliacao = avaliarMaquina(notebook)
+  assert.equal(avaliacao.recomendado, 'essencial')
+
+  const essencial = perfil(notebook, 'essencial')
+  assert.equal(essencial.cabe, true)
+  assert.deepEqual(essencial.componentes, {
+    yolo: true,
+    reconhecimento: false,
+    escuta: false,
+    conversa: false,
+  })
+  assert.equal(essencial.ondeDetecta, 'gpu')
+  assert.equal(essencial.rastreador, 'bytetrack')
+
+  // O baixo continua cabendo — quem quer os nomes escolhe ele —, e diz o preço.
+  const baixo = perfil(notebook, 'baixo')
+  assert.equal(baixo.cabe, true)
+  assert.ok(baixo.motivos.some((motivo) => motivo.includes('essencial')))
+})
+
+test('com 16 GB ou NVIDIA, o essencial não é recomendado', () => {
+  const notebook16 = maquina({ ...NOTEBOOK_I5, placas: [IRIS_XE] })
+  assert.notEqual(avaliarMaquina(notebook16).recomendado, 'essencial')
+  const comPlaca = maquina({ ramGb: 8, placas: [GTX_1660_SUPER] })
+  assert.notEqual(avaliarMaquina(comPlaca).recomendado, 'essencial')
 })
 
 test('com Intel, o LLM continua não cabendo — a placa integrada não o roda', () => {

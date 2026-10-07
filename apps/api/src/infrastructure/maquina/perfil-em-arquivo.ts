@@ -17,6 +17,8 @@ const PerfilGravadoSchema = z.object({
   recomendado: z.enum(PERFIS_DE_MAQUINA),
   componentes: z.object({
     yolo: z.literal(true),
+    // Gravado antes do `essencial` (2026-10-07): reconhecia, como sempre.
+    reconhecimento: z.boolean().default(true),
     escuta: z.boolean(),
     conversa: z.boolean(),
   }),

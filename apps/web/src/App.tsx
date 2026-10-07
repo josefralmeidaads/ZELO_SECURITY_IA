@@ -284,9 +284,23 @@ export function App(): React.JSX.Element {
       item.id === 'historico' ? String(painel.interacoes.length) : undefined,
   }))
 
+  // Com uma camada por cima (câmera, foto do push…), o HUD de trás congela:
+  // brasas, Core e as animações infinitas. No notebook com Iris Xe
+  // (2026-10-07) o painel tomava 55–86% da placa do YOLO.
+  const hudPausado = camada !== undefined || foto !== undefined
+  // Perfil `essencial`: o HUD leve até em repouso — sem brasas, anéis
+  // parados e o Core a 12 quadros por segundo. A placa fica para o YOLO.
+  const hudLeve = painel.diagnostico?.hudLeve === true
+
   return (
-    <div className="relative flex min-h-dvh flex-col text-foreground">
-      <AmbienteHud intensidade={brasasDoEstado(estado)} />
+    <div
+      className="relative flex min-h-dvh flex-col text-foreground"
+      data-hud-pausado={hudPausado || hudLeve ? '' : undefined}
+    >
+      <AmbienteHud
+        intensidade={brasasDoEstado(estado)}
+        pausado={hudPausado || hudLeve}
+      />
 
       {painel.autorizacao !== undefined && (
         <DialogoDeAutorizacao
@@ -331,6 +345,10 @@ export function App(): React.JSX.Element {
               confianca={painel.confianca}
               tamanho="min(60vh, 620px)"
               className="anima-entrar"
+              // Atrás de uma camada (câmera, foto do push…) ele congela: a
+              // placa é a mesma do YOLO no notebook com Iris (2026-10-07).
+              pausado={hudPausado}
+              fpsMaximo={hudLeve ? 12 : undefined}
             />
           </div>
 

@@ -124,6 +124,7 @@ function passagensEmMemoria(): RegistroDePassagensDeVeiculo {
 function montar(
   dados: DadosDaPlaca | undefined = PALIO,
   regras: RegrasDeAviso = REGRAS_PADRAO,
+  semPlaca = false,
 ) {
   const push = gravador('push')
   const whatsapp = gravador('whatsapp')
@@ -164,6 +165,7 @@ function montar(
       return Promise.resolve()
     },
     regras: () => regras,
+    semPlaca,
   })
   const passou = async (placa: string | undefined, placaCerta = true) => {
     const { id } = passagens.abrirVeiculo({
@@ -244,6 +246,17 @@ test('nome dado vai para a placa, e a próxima passagem dela é dita pelo nome',
   )
   // Conhecido: a pergunta é de confirmar, com o nome sugerido.
   assert.equal(t.perguntas.at(-1)?.sugestao, 'Palio do José')
+})
+
+test('perfil essencial: a frase não fala de placa, nem "não legível"', async () => {
+  const t = montar(PALIO, REGRAS_PADRAO, true)
+  await t.passou(undefined, false)
+  assert.equal(
+    t.falado[0],
+    'Senhor, um carro foi identificado passando na câmera do quintal, cor cinza.',
+  )
+  assert.doesNotMatch(t.push.recebidos[0]?.texto ?? '', /placa/i)
+  assert.deepEqual(t.perguntas, [])
 })
 
 test('placa incerta não vira nome, não é consultada e não pergunta', async () => {

@@ -1,0 +1,418 @@
+﻿12:28:41 [voz] â— AVISO  Senhor, o veÃ­culo identificado anteriormente permaneceu por cinco segundos na cÃ¢mera do canal 1.
+12:28:43 [camera] [camera] mÃ©tricas Canal 1: 5.3 det/s Â· bgr 39/207ms Â· track 80/166ms Â· pÃ³s 0/0ms Â· RAM livre 604 MB (p50/p90)
+12:28:47 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.
+12:28:49 [camera] [camera] a pessoa saiu depois de 20s
+12:28:49 [api] {"level":30,"time":1791386929310,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","duracaoS":19.6,"msg":"cÃ¢mera: a pessoa saiu"}
+12:28:51 [camera] [camera] VeÃ­culo 59% identificado
+12:28:51 [camera] [camera] foto do veÃ­culo 64: placa ilegÃ­vel, prata
+12:28:51 [api] {"level":30,"time":1791386931707,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9iydm-cc7823fb","tipo":"veiculo","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:28:51 [api] {"level":30,"time":1791386931725,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9iydm-cc7823fb","tipo":"veiculo","placaCerta":false,"cor":"prata","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:28:51 [api] {"level":40,"time":1791386931777,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:28:53 [api] {"level":30,"time":1791386933678,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9iydm-cc7823fb","frase":"Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor prata.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:28:53 [camera] [camera] mÃ©tricas Canal 1: 4.8 det/s Â· bgr 44/153ms Â· track 92/211ms Â· pÃ³s 0/1ms Â· veÃ­culos 49/49ms Ã—2 Â· RAM livre 395 MB (p50/p90)
+12:28:53 [voz] â— AVISO  Senhor, a pessoa identificada anteriormente permaneceu por vinte segundos e saiu da cÃ¢mera do canal 1.
+12:28:57 [camera] [camera] Carro 78% identificado
+12:28:57 [camera] [camera] foto do veÃ­culo 67: placa ilegÃ­vel, cinza
+12:28:57 [camera] [camera] VeÃ­culo 68% identificado
+12:28:57 [camera] [camera] foto do veÃ­culo 68: placa ilegÃ­vel, cinza
+12:28:57 [camera] [camera] Carro 37% de relance â€” nota fraca, mas atravessando a cena
+12:28:57 [camera] [camera] foto do veÃ­culo 71: placa ilegÃ­vel, cinza
+12:28:57 [api] {"level":30,"time":1791386937488,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j2z3-9a97f039","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:28:58 [api] {"level":30,"time":1791386937503,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j2z3-9a97f039","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:28:58 [api] {"level":40,"time":1791386937535,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:28:58 [api] {"level":30,"time":1791386938018,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j3d3-7b230a23","tipo":"veiculo","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:28:58 [api] {"level":30,"time":1791386938037,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j3d3-7b230a23","tipo":"veiculo","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:28:58 [api] {"level":40,"time":1791386938073,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:28:58 [api] {"level":30,"time":1791386938572,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j3s2-ed847ef1","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:28:58 [api] {"level":30,"time":1791386938575,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j3s2-ed847ef1","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:28:58 [api] {"level":40,"time":1791386938608,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:28:59 [camera] [camera] o veÃ­culo 71 saiu depois de 1s
+12:28:59 [api] {"level":30,"time":1791386939619,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j3s2-ed847ef1","duracaoS":1.5,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:28:59 [api] {"level":30,"time":1791386939621,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9j3s2-ed847ef1","frase":"Senhor, o carro identificado anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:00 [api] {"level":30,"time":1791386940142,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9j2z3-9a97f039","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:00 [api] {"level":30,"time":1791386940573,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9j3d3-7b230a23","frase":"Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:00 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:01 [camera] [camera] Carro 95% identificado
+12:29:01 [camera] [camera] foto do veÃ­culo 73: placa ilegÃ­vel, cinza
+12:29:02 [api] {"level":30,"time":1791386942524,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j63r-1443f2ad","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:02 [api] {"level":30,"time":1791386942535,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j63r-1443f2ad","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:02 [api] {"level":40,"time":1791386942560,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:02 [api] {"level":30,"time":1791386942622,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9j3s2-ed847ef1","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:03 [camera] [camera] mÃ©tricas Canal 1: 3.7 det/s Â· bgr 43/277ms Â· track 101/228ms Â· pÃ³s 1/26ms Â· veÃ­culos 28/471ms Ã—5 Â· RAM livre 439 MB (p50/p90)
+12:29:04 [api] {"level":30,"time":1791386944325,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9j63r-1443f2ad","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:06 [voz] â— AVISO  Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:12 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:13 [camera] [camera] o veÃ­culo 64 saiu depois de 8s
+12:29:13 [api] {"level":30,"time":1791386953613,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9iydm-cc7823fb","duracaoS":7.5,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:29:13 [api] {"level":30,"time":1791386953623,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9iydm-cc7823fb","frase":"Senhor, o veÃ­culo identificado anteriormente permaneceu por oito segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:13 [camera] [camera] mÃ©tricas Canal 1: 5.6 det/s Â· bgr 34/133ms Â· track 76/194ms Â· pÃ³s 0/0ms Â· RAM livre 514 MB (p50/p90)
+12:29:15 [camera] [camera] o veÃ­culo 67 saiu depois de 4s
+12:29:15 [api] {"level":30,"time":1791386955541,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j2z3-9a97f039","duracaoS":4.3,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:29:15 [api] {"level":30,"time":1791386955548,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9j2z3-9a97f039","frase":"Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:17 [camera] [camera] o veÃ­culo 73 saiu depois de 2s
+12:29:17 [api] {"level":30,"time":1791386957361,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j63r-1443f2ad","duracaoS":1.5,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:29:17 [api] {"level":30,"time":1791386957368,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9j63r-1443f2ad","frase":"Senhor, o carro identificado anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:17 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:18 [camera] [camera] o veÃ­culo 68 saiu depois de 6s
+12:29:18 [api] {"level":30,"time":1791386958429,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9j3d3-7b230a23","duracaoS":5.6,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:29:18 [api] {"level":30,"time":1791386958433,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9j3d3-7b230a23","frase":"Senhor, o veÃ­culo identificado anteriormente permaneceu por seis segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:23 [voz] â— AVISO  Senhor, o veÃ­culo identificado anteriormente permaneceu por oito segundos na cÃ¢mera do canal 1.
+12:29:24 [camera] [camera] mÃ©tricas Canal 1: 5.8 det/s Â· bgr 38/83ms Â· track 81/157ms Â· pÃ³s 0/0ms Â· veÃ­culos 9/9ms Ã—1 Â· RAM livre 578 MB (p50/p90)
+12:29:29 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.
+12:29:34 [camera] [camera] mÃ©tricas Canal 1: 8.3 det/s Â· bgr 28/39ms Â· track 58/86ms Â· pÃ³s 0/0ms Â· RAM livre 581 MB (p50/p90)
+12:29:40 [camera] [camera] Carro 19% de relance â€” nota fraca, mas atravessando a cena
+12:29:40 [camera] [camera] foto do veÃ­culo 75: placa ilegÃ­vel, cinza
+12:29:41 [camera] [camera] VeÃ­culo 91% identificado
+12:29:41 [api] {"level":30,"time":1791386981353,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k0ui-b3e34642","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:41 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:42 [camera] [camera] Carro 78% identificado
+12:29:42 [camera] [camera] foto do veÃ­culo 76: placa ilegÃ­vel, cinza
+12:29:43 [camera] [camera] foto do veÃ­culo 74: placa ilegÃ­vel, prata
+12:29:43 [api] {"level":30,"time":1791386981357,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k0ui-b3e34642","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:43 [api] {"level":40,"time":1791386981390,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:43 [api] {"level":30,"time":1791386983042,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k17g-be19f390","tipo":"veiculo","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:43 [camera] [camera] Carro 94% identificado
+12:29:43 [camera] [camera] foto do veÃ­culo 77: placa ilegÃ­vel, prata
+12:29:44 [api] {"level":30,"time":1791386983496,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k2hl-153cd4ab","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:44 [api] {"level":30,"time":1791386983511,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k2hl-153cd4ab","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:44 [api] {"level":40,"time":1791386983556,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:44 [api] {"level":30,"time":1791386983578,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k17g-be19f390","tipo":"veiculo","placaCerta":false,"cor":"prata","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:44 [api] {"level":40,"time":1791386983622,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:44 [api] {"level":30,"time":1791386984052,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k2xa-ea8d79f3","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:44 [api] {"level":30,"time":1791386984066,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k2xa-ea8d79f3","tipo":"carro","placaCerta":false,"cor":"prata","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:44 [api] {"level":40,"time":1791386984100,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:44 [camera] [camera] mÃ©tricas Canal 1: 5.6 det/s Â· bgr 39/81ms Â· track 85/141ms Â· pÃ³s 0/1ms Â· veÃ­culos 45/49ms Ã—4 Â· RAM livre 490 MB (p50/p90)
+12:29:45 [camera] [camera] Moto 85% identificado
+12:29:45 [camera] [camera] foto do veÃ­culo 79: placa ilegÃ­vel, cinza
+12:29:45 [camera] [camera] o veÃ­culo 75 saiu depois de 2s
+12:29:45 [api] {"level":30,"time":1791386985553,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k3zu-fb46cd62","tipo":"moto","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:45 [api] {"level":30,"time":1791386985580,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k3zu-fb46cd62","tipo":"moto","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:45 [api] {"level":40,"time":1791386985633,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:45 [api] {"level":30,"time":1791386985643,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k0ui-b3e34642","duracaoS":2.5,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:29:45 [api] {"level":30,"time":1791386985645,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k0ui-b3e34642","frase":"Senhor, o carro identificado anteriormente permaneceu por trÃªs segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:45 [api] {"level":30,"time":1791386985696,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k0ui-b3e34642","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:45 [camera] [camera] Carro 42% de relance â€” nota fraca, mas atravessando a cena
+12:29:45 [camera] [camera] foto do veÃ­culo 80: placa ilegÃ­vel, cinza
+12:29:46 [api] {"level":30,"time":1791386986208,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k4j2-2e8ea1a0","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:46 [api] {"level":30,"time":1791386986211,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k4j2-2e8ea1a0","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:46 [api] {"level":40,"time":1791386986230,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:46 [api] {"level":30,"time":1791386986253,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k2hl-153cd4ab","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:46 [api] {"level":30,"time":1791386986335,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k17g-be19f390","frase":"Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor prata.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:46 [camera] [camera] Carro 95% identificado
+12:29:46 [camera] [camera] foto do veÃ­culo 81: placa ilegÃ­vel, cinza
+12:29:47 [api] {"level":30,"time":1791386987047,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k562-d39863b0","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:47 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor prata.
+12:29:47 [api] {"level":30,"time":1791386987065,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k562-d39863b0","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:47 [api] {"level":40,"time":1791386987218,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:47 [api] {"level":30,"time":1791386987747,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k2xa-ea8d79f3","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor prata.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:48 [api] {"level":30,"time":1791386988674,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k3zu-fb46cd62","frase":"Senhor, uma moto foi identificada passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:49 [api] {"level":30,"time":1791386989089,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k562-d39863b0","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:49 [camera] [camera] pessoa identificada (50%) â€” esperando a foto
+12:29:49 [camera] [camera] foto tirada (inteira, sem rosto de frente, firmeza 0.00)
+12:29:49 [camera] [camera] Carro 91% identificado
+12:29:49 [camera] [camera] foto do veÃ­culo 82: placa ilegÃ­vel, prata
+12:29:49 [api] {"level":30,"time":1791386989705,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k77n-c5305c35","confianca":0.499,"msg":"cÃ¢mera: pessoa detectada"}
+12:29:50 [api] {"level":30,"time":1791386989727,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k77n-c5305c35","rosto":false,"msg":"cÃ¢mera: foto tirada"}
+12:29:50 [api] {"level":30,"time":1791386990042,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k7n0-429212a1","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:29:50 [api] {"level":30,"time":1791386990058,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k7n0-429212a1","tipo":"carro","placaCerta":false,"cor":"prata","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:29:50 [api] {"level":40,"time":1791386990090,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:29:50 [api] {"level":30,"time":1791386990115,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k4j2-2e8ea1a0","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:51 [api] {"level":30,"time":1791386991824,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9k7n0-429212a1","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor prata.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:29:52 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:54 [camera] [camera] mÃ©tricas Canal 1: 5.3 det/s Â· bgr 38/132ms Â· track 86/200ms Â· pÃ³s 0/2ms Â· veÃ­culos 46/68ms Ã—5 Â· foto 34/34ms Ã—1 Â· RAM livre 334 MB (p50/p90)
+12:29:57 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:29:59 [camera] [camera] a pessoa saiu depois de 5s
+12:29:59 [api] {"level":30,"time":1791386999264,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","duracaoS":5.2,"msg":"cÃ¢mera: a pessoa saiu"}
+12:30:01 [camera] [camera] o veÃ­culo 79 saiu depois de 2s
+12:30:01 [api] {"level":30,"time":1791387001894,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k3zu-fb46cd62","duracaoS":2.3,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:01 [api] {"level":30,"time":1791387001901,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k3zu-fb46cd62","frase":"Senhor, a moto identificada anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:02 [camera] [camera] o veÃ­culo 74 saiu depois de 6s
+12:30:02 [api] {"level":30,"time":1791387002172,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k17g-be19f390","duracaoS":6.1,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:02 [api] {"level":30,"time":1791387002177,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k17g-be19f390","frase":"Senhor, o veÃ­culo identificado anteriormente permaneceu por seis segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:03 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor prata.
+12:30:03 [camera] [camera] o veÃ­culo 76 saiu depois de 7s
+12:30:03 [camera] [camera] o veÃ­culo 80 saiu depois de 16s
+12:30:03 [camera] [camera] o veÃ­culo 81 saiu depois de 2s
+12:30:03 [api] {"level":30,"time":1791387003524,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k2hl-153cd4ab","duracaoS":7.1,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:03 [api] {"level":30,"time":1791387003526,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k2hl-153cd4ab","frase":"Senhor, o carro identificado anteriormente permaneceu por sete segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:03 [api] {"level":30,"time":1791387003683,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k4j2-2e8ea1a0","duracaoS":16,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:03 [api] {"level":30,"time":1791387003687,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k4j2-2e8ea1a0","frase":"Senhor, o carro identificado anteriormente permaneceu por dezesseis segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:03 [api] {"level":30,"time":1791387003707,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k562-d39863b0","duracaoS":2.2,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:03 [api] {"level":30,"time":1791387003710,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k562-d39863b0","frase":"Senhor, o carro identificado anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:04 [camera] [camera] mÃ©tricas Canal 1: 3.9 det/s Â· bgr 49/201ms Â· track 118/277ms Â· pÃ³s 0/2ms Â· veÃ­culos 20/20ms Ã—2 Â· RAM livre 394 MB (p50/p90)
+12:30:05 [camera] [camera] Carro 81% identificado
+12:30:05 [camera] [camera] foto do veÃ­culo 86: placa ilegÃ­vel, cinza
+12:30:06 [api] {"level":30,"time":1791387006218,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9kjxs-1c08735d","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:30:06 [api] {"level":30,"time":1791387006232,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9kjxs-1c08735d","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:30:06 [api] {"level":40,"time":1791387006262,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:30:08 [api] {"level":30,"time":1791387008255,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9kjxs-1c08735d","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:08 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por sete segundos na cÃ¢mera do canal 1.
+12:30:11 [camera] [camera] Carro 95% identificado
+12:30:11 [camera] [camera] Carro 93% identificado
+12:30:11 [camera] [camera] foto do veÃ­culo 87: placa ilegÃ­vel, cinza
+12:30:11 [camera] [camera] foto do veÃ­culo 88: placa ilegÃ­vel, cinza
+12:30:11 [api] {"level":30,"time":1791387011353,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9ko2c-9a79a4ed","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:30:11 [api] {"level":30,"time":1791387011643,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9kobd-e86395a9","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:30:11 [api] {"level":30,"time":1791387011654,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9ko2c-9a79a4ed","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:30:11 [api] {"level":40,"time":1791387011678,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:30:11 [api] {"level":30,"time":1791387011697,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9kobd-e86395a9","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:30:11 [api] {"level":40,"time":1791387011739,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:30:14 [api] {"level":30,"time":1791387014026,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9ko2c-9a79a4ed","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:14 [camera] [camera] o veÃ­culo 82 saiu depois de 10s
+12:30:14 [api] {"level":30,"time":1791387014082,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k7n0-429212a1","duracaoS":10.2,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:14 [api] {"level":30,"time":1791387014086,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k7n0-429212a1","frase":"Senhor, o carro identificado anteriormente permaneceu por dez segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:14 [api] {"level":30,"time":1791387014377,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9kobd-e86395a9","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:14 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:30:14 [camera] [camera] mÃ©tricas Canal 1: 5.7 det/s Â· bgr 38/78ms Â· track 78/156ms Â· pÃ³s 0/2ms Â· veÃ­culos 47/83ms Ã—3 Â· RAM livre 585 MB (p50/p90)
+12:30:20 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:30:22 [camera] [camera] o veÃ­culo 77 saiu depois de 25s
+12:30:22 [api] {"level":30,"time":1791387022932,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9k2xa-ea8d79f3","duracaoS":24.8,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:22 [api] {"level":30,"time":1791387022935,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9k2xa-ea8d79f3","frase":"Senhor, o carro identificado anteriormente permaneceu por vinte e cinco segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:24 [camera] [camera] o veÃ­culo 86 saiu depois de 4s
+12:30:24 [camera] [camera] mÃ©tricas Canal 1: 6.3 det/s Â· bgr 35/64ms Â· track 72/116ms Â· pÃ³s 0/0ms Â· RAM livre 622 MB (p50/p90)
+12:30:24 [api] {"level":30,"time":1791387024855,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9kjxs-1c08735d","duracaoS":4.2,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:24 [api] {"level":30,"time":1791387024858,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9kjxs-1c08735d","frase":"Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:25 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:30:27 [camera] [camera] o veÃ­culo 87 saiu depois de 1s
+12:30:27 [api] {"level":30,"time":1791387027410,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9ko2c-9a79a4ed","duracaoS":0.8,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:27 [api] {"level":30,"time":1791387027412,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9ko2c-9a79a4ed","frase":"Senhor, o carro identificado anteriormente permaneceu por um segundo na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:31 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por vinte e cinco segundos na cÃ¢mera do canal 1.
+12:30:32 [camera] [camera] o veÃ­culo 88 saiu depois de 7s
+12:30:32 [api] {"level":30,"time":1791387032974,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9kobd-e86395a9","duracaoS":7,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:30:33 [api] {"level":30,"time":1791387032991,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9kobd-e86395a9","frase":"Senhor, o carro identificado anteriormente permaneceu por sete segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:30:34 [camera] [camera] mÃ©tricas Canal 1: 5.5 det/s Â· bgr 38/200ms Â· track 80/147ms Â· pÃ³s 0/0ms Â· RAM livre 535 MB (p50/p90)
+12:30:38 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.
+12:30:44 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por sete segundos na cÃ¢mera do canal 1.
+12:30:46 [camera] [camera] mÃ©tricas Canal 1: 4.1 det/s Â· bgr 45/197ms Â· track 99/213ms Â· pÃ³s 0/0ms Â· RAM livre 535 MB (p50/p90)
+12:30:56 [camera] [camera] mÃ©tricas Canal 1: 6.7 det/s Â· bgr 40/58ms Â· track 96/129ms Â· pÃ³s 0/0ms Â· RAM livre 503 MB (p50/p90)
+12:31:05 [camera] [camera] Carro 88% identificado
+12:31:05 [camera] [camera] foto do veÃ­culo 89: placa ilegÃ­vel, cinza
+12:31:06 [camera] [camera] mÃ©tricas Canal 1: 6.2 det/s Â· bgr 37/48ms Â· track 87/136ms Â· pÃ³s 0/0ms Â· veÃ­culos 40/40ms Ã—1 Â· RAM livre 528 MB (p50/p90)
+12:31:06 [api] {"level":30,"time":1791387066261,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9luf7-3cf10415","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:06 [api] {"level":30,"time":1791387066271,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9luf7-3cf10415","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:06 [api] {"level":40,"time":1791387066303,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:06 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:31:08 [api] {"level":30,"time":1791387068138,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9luf7-3cf10415","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:09 [camera] [camera] Carro 79% identificado
+12:31:09 [camera] [camera] foto do veÃ­culo 90: placa ilegÃ­vel, cinza
+12:31:09 [api] {"level":30,"time":1791387069427,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9lwtu-60b1c1c1","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:09 [api] {"level":30,"time":1791387069436,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9lwtu-60b1c1c1","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:09 [api] {"level":40,"time":1791387069458,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:10 [api] {"level":30,"time":1791387070956,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9lwtu-60b1c1c1","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:12 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:31:16 [camera] [camera] mÃ©tricas Canal 1: 5.1 det/s Â· bgr 30/128ms Â· track 70/125ms Â· pÃ³s 0/0ms Â· veÃ­culos 37/37ms Ã—1 Â· RAM livre 500 MB (p50/p90)
+12:31:19 [camera] [camera] VeÃ­culo 67% identificado
+12:31:19 [camera] [camera] Carro 76% identificado
+12:31:19 [camera] [camera] foto do veÃ­culo 91: placa ilegÃ­vel, cinza
+12:31:19 [camera] [camera] foto do veÃ­culo 92: placa ilegÃ­vel, prata
+12:31:19 [camera] [camera] Carro 43% de relance â€” nota fraca, mas atravessando a cena
+12:31:19 [camera] [camera] foto do veÃ­culo 93: placa ilegÃ­vel, cinza
+12:31:19 [api] {"level":30,"time":1791387079943,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m4vh-b4894846","tipo":"veiculo","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:20 [voz] â— AVISO  Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:31:22 [api] {"level":30,"time":1791387080326,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m58o-5a9ffb72","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:22 [api] {"level":30,"time":1791387080339,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m4vh-b4894846","tipo":"veiculo","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:22 [api] {"level":40,"time":1791387080380,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:22 [api] {"level":30,"time":1791387080430,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m58o-5a9ffb72","tipo":"carro","placaCerta":false,"cor":"prata","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:22 [api] {"level":40,"time":1791387080551,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:22 [api] {"level":30,"time":1791387082136,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m5sl-3cef7c49","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:22 [api] {"level":30,"time":1791387082139,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m5sl-3cef7c49","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:22 [api] {"level":40,"time":1791387082159,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:22 [camera] [camera] o veÃ­culo 89 saiu depois de 2s
+12:31:22 [api] {"level":30,"time":1791387082720,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9luf7-3cf10415","duracaoS":1.9,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:22 [api] {"level":30,"time":1791387082724,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9luf7-3cf10415","frase":"Senhor, o carro identificado anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:23 [camera] [camera] VeÃ­culo 54% identificado
+12:31:23 [camera] [camera] foto do veÃ­culo 94: placa ilegÃ­vel, prata
+12:31:23 [api] {"level":30,"time":1791387083400,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m7mb-eb8973c2","tipo":"veiculo","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:23 [api] {"level":30,"time":1791387083414,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m7mb-eb8973c2","tipo":"veiculo","placaCerta":false,"cor":"prata","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:23 [api] {"level":40,"time":1791387083457,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:23 [api] {"level":30,"time":1791387083481,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9m58o-5a9ffb72","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor prata.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:23 [api] {"level":30,"time":1791387083497,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9m4vh-b4894846","frase":"Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:24 [api] {"level":30,"time":1791387084075,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9m5sl-3cef7c49","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:25 [api] {"level":30,"time":1791387085285,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9m7mb-eb8973c2","frase":"Senhor, um veÃ­culo foi identificado passando na cÃ¢mera do canal 1, cor prata.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:25 [camera] [camera] Carro 95% identificado
+12:31:25 [camera] [camera] foto do veÃ­culo 95: placa ilegÃ­vel, cinza
+12:31:25 [api] {"level":30,"time":1791387085796,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m9h2-b020c708","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:25 [api] {"level":30,"time":1791387085810,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m9h2-b020c708","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:25 [api] {"level":40,"time":1791387085836,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:25 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:31:26 [camera] [camera] o veÃ­culo 90 saiu depois de 3s
+12:31:26 [camera] [camera] mÃ©tricas Canal 1: 6.5 det/s Â· bgr 34/49ms Â· track 66/116ms Â· pÃ³s 0/1ms Â· veÃ­culos 50/122ms Ã—4 Â· RAM livre 436 MB (p50/p90)
+12:31:26 [api] {"level":30,"time":1791387086834,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9lwtu-60b1c1c1","duracaoS":2.6,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:26 [api] {"level":30,"time":1791387086835,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9lwtu-60b1c1c1","frase":"Senhor, o carro identificado anteriormente permaneceu por trÃªs segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:27 [api] {"level":30,"time":1791387087785,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9m9h2-b020c708","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:29 [camera] [camera] Carro 87% identificado
+12:31:29 [camera] [camera] foto do veÃ­culo 96: placa ilegÃ­vel, cinza
+12:31:29 [camera] [camera] Moto 50% identificado
+12:31:29 [camera] [camera] foto do veÃ­culo 97: placa ilegÃ­vel, cinza
+12:31:29 [api] {"level":30,"time":1791387089219,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9mc90-cb42913a","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:29 [api] {"level":30,"time":1791387089224,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9mc90-cb42913a","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:29 [api] {"level":40,"time":1791387089235,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:29 [api] {"level":30,"time":1791387089417,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9mcew-3bb40865","tipo":"moto","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:31:29 [api] {"level":30,"time":1791387089423,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9mcew-3bb40865","tipo":"moto","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:31:29 [api] {"level":40,"time":1791387089443,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:31:30 [camera] [camera] pessoa identificada (68%) â€” esperando a foto
+12:31:30 [camera] [camera] foto tirada (inteira, sem rosto de frente, firmeza 0.00)
+12:31:30 [api] {"level":30,"time":1791387090414,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9md1g-08df77d0","confianca":0.684,"msg":"cÃ¢mera: pessoa detectada"}
+12:31:30 [api] {"level":30,"time":1791387090433,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9md1g-08df77d0","rosto":false,"msg":"cÃ¢mera: foto tirada"}
+12:31:31 [api] {"level":30,"time":1791387091273,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9mc90-cb42913a","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:31 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por trÃªs segundos na cÃ¢mera do canal 1.
+12:31:31 [api] {"level":30,"time":1791387091693,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9mcew-3bb40865","frase":"Senhor, uma moto foi identificada passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:36 [camera] [camera] mÃ©tricas Canal 1: 6.1 det/s Â· bgr 31/64ms Â· track 65/116ms Â· pÃ³s 0/0ms Â· veÃ­culos 60/60ms Ã—2 Â· foto 24/24ms Ã—1 Â· RAM livre 438 MB (p50/p90)
+12:31:37 [camera] [camera] o veÃ­culo 91 saiu depois de 3s
+12:31:37 [camera] [camera] o veÃ­culo 92 saiu depois de 3s
+12:31:37 [api] {"level":30,"time":1791387097171,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m4vh-b4894846","duracaoS":2.8,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:37 [voz] â— AVISO  Senhor, uma moto foi identificada passando na cÃ¢mera do canal 1, cor cinza.
+12:31:37 [api] {"level":30,"time":1791387097175,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9m4vh-b4894846","frase":"Senhor, o veÃ­culo identificado anteriormente permaneceu por trÃªs segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:37 [api] {"level":30,"time":1791387097198,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m58o-5a9ffb72","duracaoS":2.8,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:37 [api] {"level":30,"time":1791387097202,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9m58o-5a9ffb72","frase":"Senhor, o carro identificado anteriormente permaneceu por trÃªs segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:38 [camera] [camera] a pessoa saiu depois de 4s
+12:31:38 [camera] [camera] o veÃ­culo 93 saiu depois de 16s
+12:31:38 [api] {"level":30,"time":1791387098244,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","duracaoS":3.8,"msg":"cÃ¢mera: a pessoa saiu"}
+12:31:38 [api] {"level":30,"time":1791387098591,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m5sl-3cef7c49","duracaoS":16.5,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:38 [api] {"level":30,"time":1791387098601,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9m5sl-3cef7c49","frase":"Senhor, o carro identificado anteriormente permaneceu por dezessete segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:42 [camera] [camera] o veÃ­culo 94 saiu depois de 5s
+12:31:42 [camera] [camera] o veÃ­culo 95 saiu depois de 2s
+12:31:42 [api] {"level":30,"time":1791387102612,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m7mb-eb8973c2","duracaoS":4.7,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:42 [api] {"level":30,"time":1791387102619,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9m7mb-eb8973c2","frase":"Senhor, o veÃ­culo identificado anteriormente permaneceu por cinco segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:42 [api] {"level":30,"time":1791387102648,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9m9h2-b020c708","duracaoS":2.2,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:42 [api] {"level":30,"time":1791387102655,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9m9h2-b020c708","frase":"Senhor, o carro identificado anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:43 [voz] â— AVISO  Senhor, a pessoa identificada anteriormente permaneceu por quatro segundos e saiu da cÃ¢mera do canal 1.
+12:31:44 [camera] [camera] o veÃ­culo 97 saiu depois de 1s
+12:31:44 [api] {"level":30,"time":1791387104926,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9mcew-3bb40865","duracaoS":1,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:44 [api] {"level":30,"time":1791387104928,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9mcew-3bb40865","frase":"Senhor, a moto identificada anteriormente permaneceu por um segundo na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:46 [camera] [camera] mÃ©tricas Canal 1: 5.5 det/s Â· bgr 37/74ms Â· track 72/126ms Â· pÃ³s 0/1ms Â· veÃ­culos 8/75ms Ã—3 Â· RAM livre 497 MB (p50/p90)
+12:31:47 [camera] [camera] o veÃ­culo 96 saiu depois de 4s
+12:31:47 [api] {"level":30,"time":1791387107856,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9mc90-cb42913a","duracaoS":3.9,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:31:47 [api] {"level":30,"time":1791387107859,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9mc90-cb42913a","frase":"Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:31:49 [voz] â— AVISO  Senhor, o veÃ­culo identificado anteriormente permaneceu por cinco segundos na cÃ¢mera do canal 1.
+12:31:56 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por dois segundos na cÃ¢mera do canal 1.
+12:31:57 [camera] [camera] mÃ©tricas Canal 1: 5.9 det/s Â· bgr 40/77ms Â· track 81/151ms Â· pÃ³s 0/0ms Â· RAM livre 633 MB (p50/p90)
+12:31:59 [camera] [camera] pessoa identificada (67%) â€” esperando a foto
+12:31:59 [camera] [camera] foto tirada (inteira, sem rosto de frente, firmeza 0.00)
+12:32:00 [api] {"level":30,"time":1791387120314,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9n044-cde97e96","confianca":0.672,"msg":"cÃ¢mera: pessoa detectada"}
+12:32:00 [api] {"level":30,"time":1791387120334,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9n044-cde97e96","rosto":false,"msg":"cÃ¢mera: foto tirada"}
+12:32:02 [voz] â— AVISO  Senhor, o carro identificado anteriormente permaneceu por quatro segundos na cÃ¢mera do canal 1.
+12:32:06 [camera] [camera] Carro 49% identificado
+12:32:06 [camera] [camera] foto do veÃ­culo 108: placa ilegÃ­vel, cinza
+12:32:07 [api] {"level":30,"time":1791387127008,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9n5a6-7db4029b","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:32:07 [api] {"level":30,"time":1791387127020,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9n5a6-7db4029b","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:32:07 [api] {"level":40,"time":1791387127046,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:32:07 [camera] [camera] mÃ©tricas Canal 1: 6.3 det/s Â· bgr 21/50ms Â· track 51/87ms Â· pÃ³s 0/0ms Â· foto 16/16ms Ã—1 Â· veÃ­culos 31/31ms Ã—1 Â· RAM livre 592 MB (p50/p90)
+12:32:07 [camera] [camera] a pessoa saiu depois de 3s
+12:32:07 [api] {"level":30,"time":1791387127402,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","duracaoS":3.1,"msg":"cÃ¢mera: a pessoa saiu"}
+12:32:08 [voz] â— AVISO  Senhor, pessoa identificada na cÃ¢mera do canal 1.
+12:32:09 [api] {"level":30,"time":1791387128987,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9n5a6-7db4029b","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:32:12 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:32:15 [camera] [camera] Carro 74% identificado
+12:32:15 [camera] [camera] foto do veÃ­culo 109: placa ilegÃ­vel, cinza
+12:32:15 [api] {"level":30,"time":1791387135503,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9nbuu-f4163e4d","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:32:15 [api] {"level":30,"time":1791387135514,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9nbuu-f4163e4d","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:32:15 [api] {"level":40,"time":1791387135556,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:32:15 [camera] [camera] pessoa identificada (65%) â€” esperando a foto
+12:32:15 [camera] [camera] foto tirada (inteira, sem rosto de frente, firmeza 0.00)
+12:32:16 [api] {"level":30,"time":1791387136092,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9nc94-92e5e509","confianca":0.648,"msg":"cÃ¢mera: pessoa detectada"}
+12:32:16 [api] {"level":30,"time":1791387136117,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9nc94-92e5e509","rosto":false,"msg":"cÃ¢mera: foto tirada"}
+12:32:17 [camera] [camera] mÃ©tricas Canal 1: 5.0 det/s Â· bgr 32/106ms Â· track 67/128ms Â· pÃ³s 0/1ms Â· veÃ­culos 35/35ms Ã—1 Â· foto 34/34ms Ã—1 Â· RAM livre 498 MB (p50/p90)
+12:32:17 [api] {"level":30,"time":1791387137478,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9nbuu-f4163e4d","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:32:17 [voz] â— AVISO  Senhor, a pessoa identificada anteriormente permaneceu por trÃªs segundos e saiu da cÃ¢mera do canal 1.
+12:32:20 [web] 12:32:20 [vite] (client) hmr update /src/estilos.css, /@fs/C:/Users/ilumi/Documents/ZELO_SECURITY_IA/packages/ui/src/hud/core.tsx
+12:32:20 [web] 12:32:20 [vite] (client) hmr update /src/estilos.css, /@fs/C:/Users/ilumi/Documents/ZELO_SECURITY_IA/packages/ui/src/hud/core.tsx
+12:32:20 [web] 12:32:20 [vite] (client) hmr update /src/estilos.css, /@fs/C:/Users/ilumi/Documents/ZELO_SECURITY_IA/packages/ui/src/hud/core.tsx
+12:32:21 [web] 12:32:21 [vite] (client) hmr invalidate /@fs/C:/Users/ilumi/Documents/ZELO_SECURITY_IA/packages/ui/src/hud/core.tsx Could not Fast Refresh ("brasasDoEstado" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+12:32:21 [web] 12:32:21 [vite] (client) hmr update /src/App.tsx, /src/Memoria.tsx
+12:32:21 [camera] [camera] a pessoa saiu depois de 1s
+12:32:21 [camera] [camera] o veÃ­culo 108 saiu depois de 0s
+12:32:21 [api] {"level":30,"time":1791387141904,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","duracaoS":1.3,"msg":"cÃ¢mera: a pessoa saiu"}
+12:32:21 [api] {"level":30,"time":1791387141924,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9n5a6-7db4029b","duracaoS":0.3,"msg":"cÃ¢mera: o veÃ­culo saiu"}
+12:32:21 [api] {"level":30,"time":1791387141926,"pid":22776,"hostname":"ILUMINAR","momento":"saida","passagemId":"muy9n5a6-7db4029b","frase":"Senhor, o carro identificado anteriormente permaneceu por um segundo na cÃ¢mera do canal 1.","msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:32:24 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:32:27 [camera] [camera] Carro 65% identificado
+12:32:27 [camera] [camera] foto do veÃ­culo 112: placa ilegÃ­vel, cinza
+12:32:27 [camera] [camera] mÃ©tricas Canal 1: 4.6 det/s Â· bgr 39/219ms Â· track 85/187ms Â· pÃ³s 0/1ms Â· veÃ­culos 30/30ms Ã—2 Â· RAM livre 540 MB (p50/p90)
+12:32:27 [api] {"level":30,"time":1791387147362,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9nl14-5e9f2486","tipo":"carro","msg":"cÃ¢mera: veÃ­culo detectado"}
+12:32:27 [api] {"level":30,"time":1791387147372,"pid":22776,"hostname":"ILUMINAR","camera":"Canal 1","passagem":"muy9nl14-5e9f2486","tipo":"carro","placaCerta":false,"cor":"cinza","msg":"cÃ¢mera: foto do veÃ­culo"}
+12:32:27 [api] {"level":40,"time":1791387147397,"pid":22776,"hostname":"ILUMINAR","canal":"alexa","erro":"Alexa nÃ£o conectada","msg":"cÃ¢mera: aviso de veÃ­culo nÃ£o entregue"}
+12:32:28 [api] {"level":30,"time":1791387148920,"pid":22776,"hostname":"ILUMINAR","momento":"foto","passagemId":"muy9nl14-5e9f2486","frase":"Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.","canais":{"zelo":"falou","alexa":"Alexa nÃ£o conectada","push":"ok","whatsapp":"ok"},"msg":"cÃ¢mera: aviso de veÃ­culo"}
+12:32:29 [web] 12:32:29 [vite] (client) hmr update /src/estilos.css, /@fs/C:/Users/ilumi/Documents/ZELO_SECURITY_IA/packages/ui/src/hud/core.tsx
+12:32:29 [web] 12:32:29 [vite] (client) hmr update /src/Inicio.tsx, /src/Chamada.tsx, /src/Camera.tsx, /src/Maquina.tsx, /src/Biometria.tsx, /src/Veiculos.tsx, /src/FotoDaPassagem.tsx, /src/App.tsx, /src/ConfigCamera.tsx, /src/Notificacoes.tsx, /src/PessoasDaPassagem.tsx, /src/VeiculosDaFoto.tsx, /src/VeiculoDaPassagem.tsx, /src/EscolhaDaVigilancia.tsx, /src/Mosaico.tsx
+12:32:29 [web] 12:32:29 [vite] (client) hmr invalidate /@fs/C:/Users/ilumi/Documents/ZELO_SECURITY_IA/packages/ui/src/hud/core.tsx Could not Fast Refresh ("brasasDoEstado" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+12:32:29 [web] 12:32:29 [vite] (client) hmr update /src/App.tsx, /src/Memoria.tsx
+12:32:29 [api] 12:32:29 [tsx] change in ./src\interface\http\rotas\painel.ts Restarting...
+12:32:30 [voz] â— AVISO  Senhor, pessoa identificada na cÃ¢mera do canal 1.
+12:32:30 [web] 12:32:30 [vite] (client) hmr invalidate /src/EscolhaDaVigilancia.tsx Could not Fast Refresh ("useVigilancia" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+12:32:30 [web] 12:32:30 [vite] (client) hmr update /src/Camera.tsx, /src/Notificacoes.tsx
+12:32:30 [web] 12:32:30 [vite] (client) [console.error] The final argument passed to useEffect changed size between renders. The order and size of this array must remain constant.
+12:32:30 [web] Previous: [false, true, true]
+12:32:30 [web] Incoming: [false, true, true, ]
+12:32:33 [camera] [camera] Carro 65% identificado
+12:32:33 [camera] [camera] foto do veÃ­culo 113: placa ilegÃ­vel, cinza
+12:32:33 [voz] â— AVISO  Senhor, a pessoa identificada anteriormente permaneceu por um segundo e saiu da cÃ¢mera do canal 1.
+12:32:34 [camera] [camera] o veÃ­culo 109 saiu depois de 4s
+12:32:37 [camera] [camera] mÃ©tricas Canal 1: 4.3 det/s Â· bgr 30/143ms Â· track 59/178ms Â· pÃ³s 0/0ms Â· veÃ­culos 29/29ms Ã—1 Â· RAM livre 1142 MB (p50/p90)
+12:32:38 [camera] [camera] Carro 71% identificado
+12:32:38 [camera] [camera] foto do veÃ­culo 115: placa ilegÃ­vel, cinza
+12:32:40 [voz] â— AVISO  Senhor, um carro foi identificado passando na cÃ¢mera do canal 1, cor cinza.
+12:32:42 [api] (node:23872) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+12:32:42 [api] (Use `node --trace-warnings ...` to show where the warning was created)
+12:32:42 [api] {"level":30,"time":1791387162179,"pid":23872,"hostname":"ILUMINAR","msg":"Server listening at http://127.0.0.1:3333"}
+12:32:42 [api] {"level":30,"time":1791387162181,"pid":23872,"hostname":"ILUMINAR","msg":"API ouvindo sÃ³ nesta mÃ¡quina (127.0.0.1)."}
+12:32:42 [api] {"level":30,"time":1791387162181,"pid":23872,"hostname":"ILUMINAR","msg":"AutorizaÃ§Ã£o: negada-por-omissao Â· nuvem desligada."}
+12:32:42 [api] {"level":30,"time":1791387162186,"pid":23872,"hostname":"ILUMINAR","msg":"Conversa desligada (perfil essencial): sem Ollama."}
+12:32:42 [api] {"level":30,"time":1791387162326,"pid":23872,"hostname":"ILUMINAR","msg":"internet: de volta"}
+12:32:42 [api] {"level":30,"time":1791387162582,"pid":23872,"hostname":"ILUMINAR","reqId":"req-1","req":{"method":"GET","url":"/pipeline/comandos?token=***"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162626,"pid":23872,"hostname":"ILUMINAR","reqId":"req-2","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162657,"pid":23872,"hostname":"ILUMINAR","reqId":"req-2","res":{"statusCode":200},"responseTime":29.765199999999822,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162659,"pid":23872,"hostname":"ILUMINAR","reqId":"req-3","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162663,"pid":23872,"hostname":"ILUMINAR","reqId":"req-3","res":{"statusCode":200},"responseTime":3.743399999999383,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162670,"pid":23872,"hostname":"ILUMINAR","reqId":"req-4","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162676,"pid":23872,"hostname":"ILUMINAR","reqId":"req-4","res":{"statusCode":200},"responseTime":5.125900000000911,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162676,"pid":23872,"hostname":"ILUMINAR","reqId":"req-5","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162679,"pid":23872,"hostname":"ILUMINAR","reqId":"req-5","res":{"statusCode":200},"responseTime":2.081000000000131,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162684,"pid":23872,"hostname":"ILUMINAR","reqId":"req-6","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162688,"pid":23872,"hostname":"ILUMINAR","reqId":"req-6","res":{"statusCode":200},"responseTime":3.5724999999983993,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162695,"pid":23872,"hostname":"ILUMINAR","reqId":"req-7","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162705,"pid":23872,"hostname":"ILUMINAR","reqId":"req-7","res":{"statusCode":200},"responseTime":10.329400000000533,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162708,"pid":23872,"hostname":"ILUMINAR","reqId":"req-8","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162712,"pid":23872,"hostname":"ILUMINAR","reqId":"req-8","res":{"statusCode":200},"responseTime":3.590700000000652,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162719,"pid":23872,"hostname":"ILUMINAR","reqId":"req-9","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162722,"pid":23872,"hostname":"ILUMINAR","reqId":"req-9","res":{"statusCode":200},"responseTime":3.093300000000454,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162725,"pid":23872,"hostname":"ILUMINAR","reqId":"req-a","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162732,"pid":23872,"hostname":"ILUMINAR","reqId":"req-a","res":{"statusCode":200},"responseTime":5.605299999999261,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162737,"pid":23872,"hostname":"ILUMINAR","reqId":"req-b","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162739,"pid":23872,"hostname":"ILUMINAR","reqId":"req-b","res":{"statusCode":200},"responseTime":2.4856999999992695,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162741,"pid":23872,"hostname":"ILUMINAR","reqId":"req-c","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162744,"pid":23872,"hostname":"ILUMINAR","reqId":"req-c","res":{"statusCode":200},"responseTime":2.073599999999715,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162747,"pid":23872,"hostname":"ILUMINAR","reqId":"req-d","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162750,"pid":23872,"hostname":"ILUMINAR","reqId":"req-d","res":{"statusCode":200},"responseTime":3.2723000000005413,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162753,"pid":23872,"hostname":"ILUMINAR","reqId":"req-e","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162755,"pid":23872,"hostname":"ILUMINAR","reqId":"req-e","res":{"statusCode":200},"responseTime":1.42909999999938,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162757,"pid":23872,"hostname":"ILUMINAR","reqId":"req-f","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162759,"pid":23872,"hostname":"ILUMINAR","reqId":"req-f","res":{"statusCode":200},"responseTime":1.8171999999995023,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162767,"pid":23872,"hostname":"ILUMINAR","reqId":"req-g","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162773,"pid":23872,"hostname":"ILUMINAR","reqId":"req-g","res":{"statusCode":200},"responseTime":5.980199999999968,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162786,"pid":23872,"hostname":"ILUMINAR","reqId":"req-h","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162788,"pid":23872,"hostname":"ILUMINAR","reqId":"req-h","res":{"statusCode":200},"responseTime":1.6995999999999185,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162792,"pid":23872,"hostname":"ILUMINAR","reqId":"req-i","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162793,"pid":23872,"hostname":"ILUMINAR","reqId":"req-i","res":{"statusCode":200},"responseTime":1.6477999999988242,"msg":"request completed"}
+12:32:42 [api] {"level":30,"time":1791387162796,"pid":23872,"hostname":"ILUMINAR","reqId":"req-j","req":{"method":"POST","url":"/pipeline"},"msg":"incoming request"}
+12:32:42 [api] {"level":30,"time":1791387162799,"pid":23872,"hostname":"ILUMINAR","reqId":"req-j","res":{"statusCode":200},"responseTime":3.217499999998836,"msg":"request completed"}
+12:32:43 [api] {"level":30,"time":1791387163323,"pid":23872,"hostname":"ILUMINAR","reqId":"req-k","req":{"method":"GET","url":"/pipeline/eventos?token=***"},"msg":"incoming request"}
+12:32:44 [api] {"level":30,"time":1791387164162,"pid":23872,"hostname":"ILUMINAR","reqId":"req-m","req":{"method":"GET","url":"/eventos?token=***"},"msg":"incoming request"}
+12:32:45 [api] {"level":30,"time":1791387165023,"pid":23872,"hostname":"ILUMINAR","reqId":"req-n","req":{"method":"GET","url":"/camera?id=07c2af5e-2ee3-4965-8ec7-0cff7bde4a22&token=***"},"msg":"incoming request"}
+12:32:45 [api] {"level":30,"time":1791387165472,"pid":23872,"hostname":"ILUMINAR","reqId":"req-o","req":{"method":"GET","url":"/cameras?token=***"},"msg":"incoming request"}
+12:32:46 [camera] [camera] o veÃ­culo 112 saiu depois de 5s
+12:32:47 [camera] [camera] mÃ©tricas Canal 1: 5.8 det/s Â· bgr 28/135ms Â· track 52/164ms Â· pÃ³s 0/1ms Â· veÃ­culos 33/33ms Ã—2 Â· RAM livre 891 MB (p50/p90)
+12:32:53 [web] 12:32:53 [vite] (client) hmr update /src/App.tsx, /src/estilos.css
+12:32:53 [camera] [camera] o veÃ­culo 113 saiu depois de 6s
+12:32:53 [voz] perfil sem escuta: o Ã¡udio dos painÃ©is Ã© ignorado
+12:32:54 [api] {"level":30,"time":1791387174007,"pid":23872,"hostname":"ILUMINAR","reqId":"req-u","req":{"method":"GET","url":"/eventos?token=***"},"msg":"incoming request"}
+12:32:57 [camera] [camera] mÃ©tricas Canal 1: 5.9 det/s Â· bgr 40/86ms Â· track 82/179ms Â· pÃ³s 0/0ms Â· RAM livre 371 MB (p50/p90)
+12:33:07 [camera] [camera] mÃ©tricas Canal 1: 8.8 det/s Â· bgr 28/47ms Â· track 53/89ms Â· pÃ³s 0/0ms Â· RAM livre 666 MB (p50/p90)
+12:33:07 [camera] [camera] VeÃ­culo 59% identificado
+12:33:07 [camera] [camera] foto do veÃ­culo 116: placa ilegÃ­vel, cinza
+12:33:08 [camera] [camera] VeÃ­culo 79% identificado
+12:33:08 [camera] [camera] foto do veÃ­culo 117: placa ilegÃ­vel, cinza
+12:33:12 [camera] [camera] o veÃ­culo 115 saiu depois de 19s
+12:33:13 [camera] [camera] VeÃ­culo 38% de relance â€” nota fraca, mas atravessando a cena
+12:33:13 [camera] [camera] foto do veÃ­culo 118: placa ilegÃ­vel, prata
+12:33:14 [camera] [camera] Canal 1: ninguÃ©m assistindo â€” sessÃ£o fechada

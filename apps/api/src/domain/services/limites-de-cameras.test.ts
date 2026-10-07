@@ -12,7 +12,12 @@ const ULTRA: PerfilGravado = {
   perfil: 'ultra',
   escolhidoEm: '2026-10-03T12:00:00.000Z',
   recomendado: 'ultra',
-  componentes: { yolo: true, escuta: true, conversa: true },
+  componentes: {
+    yolo: true,
+    reconhecimento: true,
+    escuta: true,
+    conversa: true,
+  },
   modeloDeConversa: 'llama3.1:8b',
   ondeOuve: 'gpu',
   cameras: 5,

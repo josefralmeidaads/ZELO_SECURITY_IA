@@ -1,0 +1,24 @@
+﻿== inicio 14:26:02
+RAM livre 1.374 MB de 7.893 MB | pagefile 1.311 MB | commit 13.074 MB
+  python                    2.335 MB
+  chrome                    1.087 MB
+  svchost                     652 MB
+  msedgewebview2              587 MB
+  MsMpEng                     350 MB
+  explorer                    342 MB
+  node                        302 MB
+  dwm                         266 MB
+  BixbySystray                256 MB
+  msedge                      226 MB
+== fim 14:31:06
+RAM livre 1.203 MB de 7.893 MB | pagefile 1.120 MB | commit 13.113 MB
+  python                    2.343 MB
+  chrome                    1.149 MB
+  svchost                     639 MB
+  msedgewebview2              587 MB
+  MsMpEng                     341 MB
+  explorer                    340 MB
+  node                        302 MB
+  BixbySystray                256 MB
+  dwm                         252 MB
+  msedge                      250 MB

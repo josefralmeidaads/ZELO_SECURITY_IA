@@ -1,0 +1,44 @@
+﻿hora;ram_livre_mb;pagefile_mb;cpu_pct;paginas_s;placa
+09:44:00;497;1239;37;287;chrome/3d=58% python/3d=6.4% claude/3d=6.3% python/videodecode=6% chrome/videodecode=2.4% BixbySystray/3d=0.3%
+09:44:14;406;1230;40;609;chrome/3d=62.3% python/videodecode=6.9% python/3d=6.6% claude/3d=5.1% chrome/videodecode=2.5% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:44:28;365;1203;30;207;chrome/3d=64.7% claude/3d=7.6% python/videodecode=6.8% python/3d=6.2% chrome/videodecode=2.6% BixbySystray/3d=0.3% csrss/3d=0.1% dwm/3d=0.1%
+09:44:42;325;1147;28;58;chrome/3d=61.4% python/3d=6.6% python/videodecode=6.4% claude/3d=6.2% chrome/videodecode=2.1% BixbySystray/3d=0.3%
+09:44:56;317;1143;32;388;chrome/3d=59.6% claude/3d=7.6% python/videodecode=6.4% python/3d=6.4% chrome/videodecode=2.2% BixbySystray/3d=0.3% dwm/3d=0.2%
+09:45:10;322;1138;26;599;chrome/3d=63.3% python/3d=6.3% claude/3d=6% python/videodecode=5.7% chrome/videodecode=2.4% BixbySystray/3d=0.3%
+09:45:23;307;1138;26;0;chrome/3d=62.2% python/3d=6.6% claude/3d=6.5% python/videodecode=6.4% chrome/videodecode=2.5% BixbySystray/3d=0.3%
+09:45:37;330;1138;54;234;chrome/3d=59.2% claude/3d=7.2% python/3d=6.6% python/videodecode=5.7% chrome/videodecode=2.3% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:45:52;301;1130;26;0;chrome/3d=59.4% claude/3d=7.3% python/3d=6.9% python/videodecode=5.8% chrome/videodecode=2.8% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:46:06;1.251;1290;48;0;chrome/3d=57.2% python/3d=7.1% python/videodecode=6.8% claude/3d=6.5% chrome/videodecode=2.4% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:46:20;1.272;1299;29;0;chrome/3d=60.6% claude/3d=7.9% python/3d=7.1% python/videodecode=6.1% chrome/videodecode=2.4% BixbySystray/3d=0.3%
+09:46:34;1.364;1299;28;0;chrome/3d=58.7% python/3d=7% python/videodecode=5.8% claude/3d=5.7% chrome/videodecode=2.1% BixbySystray/3d=0.4%
+09:46:48;1.248;1285;21;124;chrome/3d=59.9% python/3d=7.1% python/videodecode=6.7% claude/3d=6.6% chrome/videodecode=2.8% BixbySystray/3d=0.5% dwm/3d=0.1%
+09:47:02;1.064;1186;34;0;chrome/3d=61.6% claude/3d=7% python/3d=6.6% python/videodecode=6.5% chrome/videodecode=2.3% BixbySystray/3d=0.3%
+09:47:16;1.073;1186;28;31;chrome/3d=66.2% claude/3d=6.2% BixbySystray/3d=0.4% csrss/3d=0.1% System/3d=0.1% dwm/3d=0.1%
+09:47:30;948;1186;38;60;chrome/3d=66.6% claude/3d=7.1% BixbySystray/3d=0.5% System/3d=0.2% dwm/3d=0.2%
+09:47:43;940;1187;30;1182;chrome/3d=61.2% claude/3d=8% WindowsTerminal/3d=0.5% BixbySystray/3d=0.5% dwm/3d=0.2%
+09:47:57;954;1434;23;0;chrome/3d=69.6% claude/3d=7.1% BixbySystray/3d=0.4%
+09:48:11;1.001;1434;17;0;chrome/3d=61% python/3d=6.7% python/videodecode=6.2% claude/3d=5.9% chrome/videodecode=2.3% BixbySystray/3d=0.3%
+09:48:25;1.011;1433;30;0;chrome/3d=60% claude/3d=7.3% python/3d=6.4% python/videodecode=5.2% chrome/videodecode=1.9% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:48:39;972;1408;25;0;chrome/3d=66.6% claude/3d=6.6% python/3d=1.6% python/videodecode=1.4% chrome/videodecode=0.5% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:48:53;977;1408;41;0;chrome/3d=58.7% python/3d=7.6% python/videodecode=7.4% claude/3d=6.4% chrome/videodecode=2.3% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:49:07;973;1408;31;0;chrome/3d=58.7% claude/3d=7.5% python/3d=7% python/videodecode=6.6% chrome/videodecode=2.4% BixbySystray/3d=0.3%
+09:49:21;981;1408;19;0;chrome/3d=59.3% claude/3d=7.1% python/3d=6.8% python/videodecode=5.5% chrome/videodecode=2.2% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:49:34;974;1408;35;0;chrome/3d=55.8% claude/3d=8% python/3d=6.7% python/videodecode=5.9% chrome/videodecode=2.3% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:49:48;980;1408;26;0;chrome/3d=60.9% python/3d=6.8% python/videodecode=6.3% claude/3d=4.2% chrome/videodecode=2.2% BixbySystray/3d=0.4% csrss/3d=0.1% dwm/3d=0.1%
+09:50:02;981;1408;32;63;chrome/3d=68.4% claude/3d=4.7% python/videodecode=0.7% python/3d=0.7% BixbySystray/3d=0.3% chrome/videodecode=0.2% dwm/3d=0.1%
+09:50:16;987;1408;20;0;chrome/3d=59.7% claude/3d=8.4% python/videodecode=7.2% python/3d=6.7% chrome/videodecode=2.7% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:50:30;995;1408;32;0;chrome/3d=57.7% python/3d=7.3% claude/3d=7% python/videodecode=6.8% chrome/videodecode=2.6% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:50:44;989;1408;39;61;chrome/3d=57.5% claude/3d=7.1% python/3d=6.7% python/videodecode=6.6% chrome/videodecode=2.3% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:50:58;1.082;1446;26;0;chrome/3d=57.7% python/3d=7.1% python/videodecode=6.4% claude/3d=4.4% chrome/videodecode=1.9% BixbySystray/3d=0.4%
+09:51:11;1.156;1445;25;0;chrome/3d=63.8% claude/3d=6.9% python/3d=3.8% python/videodecode=2.8% chrome/videodecode=1.1% BixbySystray/3d=0.3% System/3d=0.1%
+09:51:25;1.144;1445;21;0;chrome/3d=58.3% claude/3d=8.5% python/3d=6.6% python/videodecode=6.4% chrome/videodecode=2.5% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:51:39;1.147;1445;30;0;chrome/3d=57.5% claude/3d=7% python/3d=6.8% python/videodecode=6.4% chrome/videodecode=2.3% BixbySystray/3d=0.3%
+09:51:53;1.117;1445;45;170;chrome/3d=59% python/3d=6.9% python/videodecode=6.4% claude/3d=5.4% chrome/videodecode=2.4% BixbySystray/3d=0.4%
+09:52:07;1.080;1445;33;0;chrome/3d=59.6% claude/3d=7.8% python/3d=5.8% python/videodecode=4.5% chrome/videodecode=2.3% BixbySystray/3d=0.3%
+09:52:21;1.057;1445;34;0;chrome/3d=58.8% python/3d=6.8% claude/3d=6.5% python/videodecode=5.7% chrome/videodecode=2.4% BixbySystray/3d=0.4% dwm/3d=0.1%
+09:52:35;1.054;1445;21;59;chrome/3d=55% claude/3d=8.4% python/3d=6.5% python/videodecode=6% chrome/videodecode=2.3% BixbySystray/3d=0.3%
+09:52:48;1.081;1331;26;7;chrome/3d=59.8% python/3d=7.1% python/videodecode=6.2% claude/3d=4.2% chrome/videodecode=2.3% BixbySystray/3d=0.3%
+09:53:02;1.078;1331;34;0;chrome/3d=66.2% claude/3d=5.7% python/videodecode=2.1% python/3d=1.7% chrome/videodecode=0.8% BixbySystray/3d=0.3% dwm/3d=0.1%
+09:53:16;1.076;1331;34;0;chrome/3d=59.7% claude/3d=8.1% python/3d=6.7% python/videodecode=6% chrome/videodecode=2.4% BixbySystray/3d=0.3%
+09:53:30;1.056;1331;25;0;chrome/3d=59.6% claude/3d=7.4% python/3d=7.1% python/videodecode=6.9% chrome/videodecode=2.6% BixbySystray/3d=0.4%
+09:53:44;1.065;1331;30;66;chrome/3d=59.4% python/3d=7.1% claude/3d=6.4% python/videodecode=6.3% chrome/videodecode=2.2% BixbySystray/3d=0.3% dwm/3d=0.1%

@@ -148,6 +148,11 @@ export class AvisarVeiculoNaCamera {
       readonly passagens: RegistroDePassagensDeVeiculo
       readonly consulta?: ConsultaDePlaca
       /**
+       * Perfil `essencial`: ninguém lê placa, e as frases não falam dela —
+       * nem "placa não legível". Ausente: lê, como sempre.
+       */
+      readonly semPlaca?: boolean
+      /**
        * "Você conhece este veículo?" — ou, com `sugestao`, "É o Palio do
        * José?": confirmar soma confiabilidade à placa.
        */
@@ -255,7 +260,7 @@ export class AvisarVeiculoNaCamera {
       const frase = this.#texto(
         'veiculo.fala',
         this.#variaveis(quem, cena.hora, 'falada'),
-        fraseDoVeiculo(quem),
+        fraseDoVeiculo(quem, this.#lePlaca),
       )
       const falados = this.#falar(frase)
       const ligado = this.#ligado()
@@ -610,7 +615,7 @@ export class AvisarVeiculoNaCamera {
         this.#texto(
           'veiculo.texto',
           this.#variaveis(quem, hora, 'escrita'),
-          `${descricaoEscrita(quem)} às ${hora}.${jaVisto}`,
+          `${descricaoEscrita(quem, this.#lePlaca)} às ${hora}.${jaVisto}`,
         ),
         ...(consulta === undefined ? [] : [consulta]),
       ].join('\n'),
@@ -626,7 +631,9 @@ export class AvisarVeiculoNaCamera {
                 : { rosto: fotos.ampliada }),
               legendaDoRecorte: fotos.ampliadaEPlaca
                 ? `Placa ampliada${quem.placa === undefined ? '' : ` — lida: ${quem.placa}`}`
-                : `${rotuloDoVeiculo} ampliado — a placa não estava legível`,
+                : this.#lePlaca
+                  ? `${rotuloDoVeiculo} ampliado — a placa não estava legível`
+                  : `${rotuloDoVeiculo} ampliado`,
             },
           }),
     }
@@ -634,6 +641,10 @@ export class AvisarVeiculoNaCamera {
 
   #regras(): RegrasDeAviso {
     return this.deps.regras?.() ?? REGRAS_PADRAO
+  }
+
+  get #lePlaca(): boolean {
+    return this.deps.semPlaca !== true
   }
 
   /** O texto que o dono reescreveu, ou o de sempre. */
@@ -667,7 +678,7 @@ export class AvisarVeiculoNaCamera {
       modelo: modelo ?? '',
       da_camera: daCamera(quem.camera),
       hora,
-      descricao: descricaoEscrita(quem),
+      descricao: descricaoEscrita(quem, this.#lePlaca),
     }
   }
 

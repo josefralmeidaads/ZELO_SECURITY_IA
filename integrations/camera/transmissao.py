@@ -129,6 +129,58 @@ QUALIDADE_DA_COLETA = 0.5
 ROSTO_PARECIDO = 0.9
 ROUPA_PARECIDA = 0.93
 
+# Uma linha de métricas por câmera a cada tanto no registro do `pnpm dev`
+# (`docs/performance/auditoria-notebook.md`). Zero desliga.
+INTERVALO_DAS_METRICAS_S = float(os.environ.get("CAMERA_METRICAS_S", "10") or 0)
+
+
+class _Metricas:
+    """Quanto cada etapa da thread de detecção custou — resumido, nunca por quadro.
+
+    Auditoria de 2026-10-07 no notebook i5/Iris: o painel dizia 1.688 ms e
+    1 detecção/s, mas só mostrava o `track`. O laço é serial — o rosto, a
+    âncora e as vigias somam ao YOLO —, e sem saber quanto cada um leva não
+    dá para escolher o que tirar dele. Só a thread de detecção escreve aqui.
+    """
+
+    def __init__(self) -> None:
+        self._inicio = time.monotonic()
+        self._etapas: dict[str, list[float]] = {}
+
+    def anotar(self, etapa: str, inicio: float) -> float:
+        """Anota o tempo desde `inicio` e devolve o agora, para encadear."""
+        agora = time.perf_counter()
+        self._etapas.setdefault(etapa, []).append((agora - inicio) * 1000)
+        return agora
+
+    def linha(self, camera: str) -> str | None:
+        """A linha do período, se ele venceu — e começa outro."""
+        decorrido = time.monotonic() - self._inicio
+        if INTERVALO_DAS_METRICAS_S <= 0 or decorrido < INTERVALO_DAS_METRICAS_S:
+            return None
+        etapas, self._etapas, self._inicio = self._etapas, {}, time.monotonic()
+        if not etapas:
+            return None
+
+        def resumo(valores: list[float]) -> str:
+            ordenados = sorted(valores)
+            p90 = ordenados[min(len(ordenados) - 1, int(0.9 * len(ordenados)))]
+            return f"{ordenados[len(ordenados) // 2]:.0f}/{p90:.0f}"
+
+        deteccoes = len(etapas.get("track", []))
+        partes = [f"{deteccoes / decorrido:.1f} det/s"]
+        for nome, valores in etapas.items():
+            # Etapas raras (o rosto, a foto) mostram também quantas vezes.
+            vezes = f" ×{len(valores)}" if len(valores) != deteccoes else ""
+            partes.append(f"{nome} {resumo(valores)}ms{vezes}")
+        try:
+            import psutil
+
+            partes.append(f"RAM livre {psutil.virtual_memory().available / 2**20:.0f} MB")
+        except Exception:  # noqa: BLE001 — sem psutil, só não diz
+            pass
+        return f"[camera] métricas {camera}: " + " · ".join(partes) + " (p50/p90)"
+
 
 @dataclass(slots=True)
 class _Coleta:
@@ -161,6 +213,12 @@ DETECCOES_TOTAIS = float(os.environ.get("CAMERA_DETECCOES_TOTAIS", "0") or 0)
 
 # Threads do torch para o YOLO na CPU. Vazio: o padrão dele (todos os núcleos).
 THREADS_DO_YOLO = int(os.environ.get("CAMERA_YOLO_THREADS", "0") or 0)
+
+# Rosto, roupa e placa. `desligado` no perfil `essencial` (2026-10-07, o
+# notebook i5-1235U com Iris e 8 GB): os modelos nem carregam — ~280 MB a
+# menos por câmera — e a thread do YOLO não para 0,5–2,4 s por análise. A
+# foto continua saindo, só informativa; campainha e invasão iguais.
+RECONHECIMENTO = os.environ.get("CAMERA_RECONHECIMENTO", "ligado").strip().lower() != "desligado"
 
 # Exceções seguidas, sem nenhum quadro ainda, para desistir de um
 # decodificador. Sem NVIDIA, o `hevc_cuvid` é criado sem erro e só falha ao
@@ -420,15 +478,27 @@ PASSOS_PARA_ABAIXAR = 40
 
 
 class Espectador:
-    """Quem está assistindo. Uma fila curta, que descarta em vez de esperar.
+    """Quem está assistindo. A mídia descarta em vez de esperar; evento, nunca.
 
     Descartar um quadro delta quebra o decode de quem vem depois dele — então,
     depois de um descarte, só volta a receber a partir do próximo quadro-chave.
+
+    **Só a mídia tem a fila curta** (auditoria de 2026-10-07). Antes, os 30
+    lugares eram de todos, e com a API atrasada (o notebook paginando) a foto
+    da passagem ou a saída eram descartadas junto com o vídeo — um aviso
+    perdido em silêncio. Quadro velho pode cair; evento, não. O teto dos
+    eventos só existe para um espectador morto não crescer sem fim.
     """
 
+    MIDIA_NA_FILA = 30
+    EVENTOS_NA_FILA = 500
+
     def __init__(self) -> None:
-        self.fila: queue.Queue[bytes | str | None] = queue.Queue(maxsize=30)
+        self.fila: queue.Queue[bytes | str | None] = queue.Queue()
         self._esperando_chave = False
+        self._trava = threading.Lock()
+        self._midia = 0
+        self._eventos = 0
 
     def entregar(
         self, mensagem: bytes | str, *, video: bool = False, chave: bool = False
@@ -438,23 +508,35 @@ class Espectador:
             if self._esperando_chave and not chave:
                 return True
             self._esperando_chave = False
-        try:
-            self.fila.put_nowait(mensagem)
-        except queue.Full:
-            if video:
-                self._esperando_chave = True
-                return True
+        midia = isinstance(mensagem, bytes)
+        with self._trava:
+            if midia and self._midia >= self.MIDIA_NA_FILA:
+                if video:
+                    self._esperando_chave = True
+                    return True
+                return False  # áudio velho: cai, como sempre
+            if not midia and self._eventos >= self.EVENTOS_NA_FILA:
+                return False
+            if midia:
+                self._midia += 1
+            else:
+                self._eventos += 1
+        self.fila.put_nowait(mensagem)
         return False
 
+    def pegar(self, timeout: float) -> bytes | str | None:
+        """A próxima mensagem, na ordem em que chegou. `queue.Empty` no prazo."""
+        mensagem = self.fila.get(timeout=timeout)
+        if mensagem is not None:
+            with self._trava:
+                if isinstance(mensagem, bytes):
+                    self._midia -= 1
+                else:
+                    self._eventos -= 1
+        return mensagem
+
     def encerrar(self) -> None:
-        try:
-            self.fila.put_nowait(None)
-        except queue.Full:
-            try:
-                self.fila.get_nowait()
-            except queue.Empty:
-                pass
-            self.fila.put_nowait(None)
+        self.fila.put_nowait(None)
 
 
 # As placas desta máquina, lidas uma vez: é por elas que a fila de vídeo se
@@ -710,6 +792,7 @@ class Transmissao:
         self._deteccoes: deque[float] = deque(maxlen=60)
         self._descartados = 0
         self._inferencia_ms = 0.0
+        self._metricas = _Metricas()
         self.yolo_na: str | None = None
 
         self.fase = "conectando"
@@ -1124,6 +1207,10 @@ class Transmissao:
         from .rosto import Rostos
 
         resposta: dict[str, object] = {"tipo": "analise", "id": pedido}
+        if not RECONHECIMENTO:
+            resposta["motivo"] = "o perfil essencial não reconhece pessoas — escolha o baixo"
+            self._transmitir(protocolo.evento(resposta))
+            return
         try:
             bgr = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
             if bgr is None:
@@ -1583,13 +1670,19 @@ class Transmissao:
             _DETECTANDO.add(self)
         self._publicar_estado()
 
-        try:
-            from .rosto import Rostos
-
-            self._rostos = Rostos()
-        except Exception as erro:  # noqa: BLE001 — sem rosto, a foto cheia ainda sai
-            print(f"[camera] reconhecimento de rosto indisponível ({erro})")
+        if not RECONHECIMENTO:
+            # O `essencial`: sem os modelos, todo caminho que reconhece já
+            # sabe seguir — a foto cheia sai, sem rosto, roupa nem nome.
+            print("[camera] sem reconhecimento (perfil essencial): rosto, roupa e placa desligados")
             self._rostos = None
+        else:
+            try:
+                from .rosto import Rostos
+
+                self._rostos = Rostos()
+            except Exception as erro:  # noqa: BLE001 — sem rosto, a foto cheia ainda sai
+                print(f"[camera] reconhecimento de rosto indisponível ({erro})")
+                self._rostos = None
 
         falhas = 0
         ultima_deteccao = 0.0
@@ -1616,17 +1709,21 @@ class Transmissao:
                     continue
                 ultima_deteccao = time.monotonic()
                 try:
+                    marca = time.perf_counter()
                     bgr = quadro.to_ndarray(format="bgr24")
                     # A cópia em `bgr` é tudo o que a detecção usa: o quadro da
                     # GPU sai agora, na thread em que o decodificador vive.
                     quadro = None
+                    marca = self._metricas.anotar("bgr", marca)
                     self._pessoas, self._veiculos = self._inferir(modelo, bgr)
+                    self._metricas.anotar("track", marca)
                     self._deteccoes.append(time.monotonic())
                 except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
                     print(f"[camera] detecção falhou num quadro: {erro}")
                     continue
 
                 agora = time.monotonic()
+                marca = time.perf_counter()
                 try:
                     self._depois_da_deteccao(bgr, agora)
                 except Exception:  # noqa: BLE001 — um defeito aqui não pode calar o YOLO
@@ -1634,6 +1731,10 @@ class Transmissao:
                     if falhas <= 3 or falhas % 100 == 0:
                         print(f"[camera] o pós-detecção falhou ({falhas}x):")
                         traceback.print_exc()
+                self._metricas.anotar("pós", marca)
+                linha = self._metricas.linha(self._nome)
+                if linha is not None:
+                    print(linha)
         finally:
             with _TRAVA_DO_TETO:
                 _DETECTANDO.discard(self)
@@ -1721,10 +1822,16 @@ class Transmissao:
             self._escolha.concluir()
             self._melhor = None
 
+        marca = time.perf_counter()
         if self._espera.pendente:
             self._talvez_fotografar(bgr, self._pessoas, agora)
+            # Só quando houve trabalho: o p50 do rosto não se dilui em zeros.
+            if time.perf_counter() - marca > 0.005:
+                self._metricas.anotar("foto", marca)
         else:
             self._rever_rostos(bgr, self._pessoas, agora)
+            if time.perf_counter() - marca > 0.005:
+                self._metricas.anotar("rosto", marca)
 
         if isinstance(mudanca, Saida):
             # Saiu antes de entrar por inteiro: a foto é a melhor que houve.
@@ -1743,7 +1850,10 @@ class Transmissao:
                 )
             )
 
+        marca = time.perf_counter()
         self._acompanhar_veiculos(bgr, agora)
+        if time.perf_counter() - marca > 0.005:
+            self._metricas.anotar("veículos", marca)
 
     # --- veículos -----------------------------------------------------------
 
@@ -1760,11 +1870,13 @@ class Transmissao:
         """
         if not self._vigiar_veiculos:
             return
-        if self._leitor is None:
+        # Perfil `essencial`: nem o leitor de placas (fast-alpr, ~100 ms de
+        # CPU por leitura) sobe. O veículo é avisado e fotografado sem placa.
+        if self._leitor is None and RECONHECIMENTO:
             self._leitor = LeitorDePlacas.do_processo()
         vigia = self._vigia_de_veiculos
 
-        for leitura, veiculo, quadro in self._leitor.colher(self):
+        for leitura, veiculo, quadro in self._leitor.colher(self) if self._leitor else ():
             passagem = vigia.da_trilha(veiculo.id)
             if passagem is None or leitura is None:
                 continue
@@ -1814,7 +1926,10 @@ class Transmissao:
 
         for passagem in chegadas:
             caixa = passagem.caixa
-            print(f"[camera] {rotulo_do_veiculo(caixa)} identificado — lendo a placa")
+            print(
+                f"[camera] {rotulo_do_veiculo(caixa)} identificado"
+                + (" — lendo a placa" if self._leitor else "")
+            )
             self._transmitir(
                 protocolo.evento(
                     {
@@ -1840,14 +1955,16 @@ class Transmissao:
                     passagem.candidato = (nota, bgr, self._veiculos, caixa)
                 certa = passagem.votacao.certa()
                 limite = LEITURAS_DEPOIS_DE_CERTA if certa else LEITURAS_POR_VEICULO
-                if passagem.leituras_pedidas < limite:
+                if self._leitor is not None and passagem.leituras_pedidas < limite:
                     pedir.append((passagem, caixa))
                 if passagem.rotulo is not None and caixa.id is not None:
                     rotulos[caixa.id] = passagem.rotulo
             if not passagem.fotografada:
+                # Sem leitor, não há placa a esperar: a foto sai quando o
+                # veículo está inteiro no quadro.
                 pronta = (
                     caixa is not None
-                    and passagem.votacao.certa()
+                    and (passagem.votacao.certa() or self._leitor is None)
                     and pessoa_inteira(caixa)
                 )
                 if pronta or agora - passagem.inicio >= PRAZO_DA_FOTO_DO_VEICULO_S:
@@ -1859,7 +1976,11 @@ class Transmissao:
         self._rotulos_de_veiculos = rotulos
 
         # Um pedido de OCR por vez, para o veículo esperando há mais tempo.
-        if pedir and agora - self._ultima_placa_pedida >= INTERVALO_DE_PLACA_S:
+        if (
+            self._leitor is not None
+            and pedir
+            and agora - self._ultima_placa_pedida >= INTERVALO_DE_PLACA_S
+        ):
             passagem, caixa = min(pedir, key=lambda par: par[0].ultima_leitura_pedida)
             self._ultima_placa_pedida = agora
             passagem.ultima_leitura_pedida = agora
@@ -1894,19 +2015,24 @@ class Transmissao:
             foto = base64.b64encode(fotografar(bgr, list(veiculos))).decode("ascii")
         except Exception as erro:  # noqa: BLE001 — sem foto o aviso ainda sai
             print(f"[camera] a foto do veículo falhou: {erro}")
-        try:
-            if passagem.melhor_leitura is not None:
-                leitura, quadro = passagem.melhor_leitura
-                ampliada = _b64(ampliar_placa(quadro, leitura.caixa))
-                ampliada_e_placa = True
-            else:
-                ampliada = _b64(ampliar_veiculo(bgr, alvo))
-        except Exception as erro:  # noqa: BLE001
-            print(f"[camera] a ampliada do veículo falhou: {erro}")
-        try:
-            cor = cor_do_veiculo(bgr, alvo)
-        except Exception:  # noqa: BLE001 — a cor é descrição, não pode derrubar o aviso
-            cor = None
+        cor = None
+        # Perfil `essencial` (pedido do Jose em 2026-10-07): só a foto do
+        # quadro com a caixa — sem a ampliada e sem a cor (k-médias), que são
+        # descrição e custam processador. "Carro identificado" basta.
+        if RECONHECIMENTO:
+            try:
+                if passagem.melhor_leitura is not None:
+                    leitura, quadro = passagem.melhor_leitura
+                    ampliada = _b64(ampliar_placa(quadro, leitura.caixa))
+                    ampliada_e_placa = True
+                else:
+                    ampliada = _b64(ampliar_veiculo(bgr, alvo))
+            except Exception as erro:  # noqa: BLE001
+                print(f"[camera] a ampliada do veículo falhou: {erro}")
+            try:
+                cor = cor_do_veiculo(bgr, alvo)
+            except Exception:  # noqa: BLE001 — a cor é descrição, não pode derrubar o aviso
+                cor = None
         vencedora = passagem.votacao.vencedora()
         certa = passagem.votacao.certa()
         passagem.cor = cor
@@ -2092,6 +2218,11 @@ class Transmissao:
             nota = qualidade_da_foto(mais_certa)
             if self._candidato is None or nota > self._candidato[0]:
                 self._candidato = (nota, bgr, pessoas)
+            # Sem modelos de rosto não há rosto a esperar assentar: a foto sai
+            # assim que a pessoa está inteira no quadro.
+            if self._rostos is None and self._espera.pronta(pessoas):
+                self._fotografar(bgr, pessoas, mais_certa)
+                return
             # Inteira no quadro: a foto ainda espera o rosto assentar — até 2 s,
             # ou meio segundo se ninguém mostra o rosto (`EscolhaDoRosto`).
             if self._escolha.aberta or self._espera.pronta(pessoas):
@@ -2201,7 +2332,10 @@ class Transmissao:
                     # se reconhecer.
                     "trilha": mais_certa.id,
                     **self._na_zona(mais_certa),
-                    "pessoas": self._pessoas_da_foto(bgr, pessoas, mais_certa),
+                    # Sem reconhecimento não há quem nomear: a lista não sai.
+                    "pessoas": (
+                        self._pessoas_da_foto(bgr, pessoas, mais_certa) if RECONHECIMENTO else []
+                    ),
                 }
             )
         )

@@ -54,12 +54,17 @@ export function VeiculoDaPassagem({
     return `${base}${base.includes('?') ? '&' : '?'}v=${versao}`
   }
   const conhecido = passagem.nome ?? veiculo.conhecido ?? undefined
+  // Perfil `essencial`: ninguém lê a placa, e a foto é só informativa.
+  const nomeavel = passagem.nomeavel !== false
 
   return (
     <div className="flex flex-col gap-4">
       {!passagem.temFoto ? (
         <p className="text-sm text-muted-foreground">
-          {Tipo} detectado — a foto sai quando a placa for lida…
+          {Tipo} detectado —{' '}
+          {nomeavel
+            ? 'a foto sai quando a placa for lida…'
+            : 'a foto sai quando ele entrar inteiro no quadro…'}
         </p>
       ) : (
         <div className="md:grid-cols-[2fr_1fr] grid gap-3">
@@ -85,7 +90,9 @@ export function VeiculoDaPassagem({
               <figcaption className="rotulo-hud">
                 {veiculo.ampliadaEPlaca
                   ? `placa ampliada${veiculo.placa === undefined ? '' : ` — lida: ${veiculo.placa}`}`
-                  : `${tipo} ampliado — a placa não estava legível`}
+                  : nomeavel
+                    ? `${tipo} ampliado — a placa não estava legível`
+                    : `${tipo} ampliado`}
               </figcaption>
             </figure>
           )}
@@ -96,7 +103,9 @@ export function VeiculoDaPassagem({
         <p className="font-semibold text-base">
           {Tipo}
           {veiculo.placa === undefined
-            ? ' · placa não legível'
+            ? nomeavel
+              ? ' · placa não legível'
+              : ''
             : ` · ${veiculo.placa}${veiculo.placaCerta ? '' : ' (incerta)'}`}
           {conhecido == null ? '' : ` · ${conhecido}`}
         </p>
@@ -118,10 +127,12 @@ export function VeiculoDaPassagem({
         {veiculo.fipe !== undefined && (
           <p className="text-xs text-muted-foreground">FIPE {veiculo.fipe}</p>
         )}
-        <p className="text-xs text-state-warn">
-          ● situação não consultada — a fonte gratuita não diz roubo, furto nem
-          licenciamento
-        </p>
+        {nomeavel && (
+          <p className="text-xs text-state-warn">
+            ● situação não consultada — a fonte gratuita não diz roubo, furto
+            nem licenciamento
+          </p>
+        )}
         <p className="text-sm">
           {passagem.camera === undefined ? '' : `Câmera ${passagem.camera} · `}
           {new Date(passagem.em).toLocaleString('pt-BR')} ·{' '}
@@ -129,106 +140,115 @@ export function VeiculoDaPassagem({
         </p>
       </div>
 
-      <form
-        className="flex flex-col gap-3 border-t border-border pt-3"
-        onSubmit={(evento) => {
-          evento.preventDefault()
-          if (conhece === '') {
-            setErro('Escolha Sim ou Não.')
-            return
-          }
-          if (conhece === 'sim' && nome.trim() === '') {
-            setErro(
-              `Diga o nome d${tipo === 'moto' ? 'a' : 'o'} ${tipo}, ou escolha "Não".`,
-            )
-            return
-          }
-          setErro(undefined)
-          mandar(
-            conhece === 'sim'
-              ? {
-                  tipo: 'passagem.nomear',
-                  id: passagem.id,
-                  conhece: true,
-                  nome: nome.trim(),
-                }
-              : { tipo: 'passagem.nomear', id: passagem.id, conhece: false },
-          )
-        }}
-      >
-        {passagem.nome !== undefined && (
-          <p className="text-xs text-muted-foreground">
-            {passagem.nome === null
-              ? `Marcado como ${tipo} desconhecido.`
-              : `Nomeado como ${passagem.nome}.`}
-          </p>
-        )}
-        <label className="flex flex-col gap-1">
-          <span className="rotulo-hud text-accent">você conhece {este}?</span>
-          <select
-            value={conhece}
-            onChange={(evento) => {
-              const escolha = evento.target.value as '' | 'sim' | 'nao'
-              setConhece(escolha)
-              if (escolha === 'sim' && nome === '' && conhecido != null) {
-                setNome(conhecido)
-              }
-            }}
-            className="w-56 cursor-pointer border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
-          >
-            <option value="">escolha…</option>
-            <option value="sim">Sim</option>
-            <option value="nao">Não</option>
-          </select>
-        </label>
-        {conhece === 'sim' && (
-          <label className="flex flex-col gap-1">
-            <span className="rotulo-hud">
-              nome d{tipo === 'moto' ? 'a' : 'o'} {tipo}
-            </span>
-            <input
-              value={nome}
-              onChange={(evento) => {
-                setNome(evento.target.value)
-              }}
-              maxLength={40}
-              placeholder={
-                tipo === 'moto' ? 'ex.: Moto do Bruno' : 'ex.: Palio do José'
-              }
-              // 16px: abaixo disso o Safari do iPhone dá zoom ao focar.
-              className="w-72 border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
-            />
-          </label>
-        )}
-        {!veiculo.placaCerta && (
-          <p className="text-xs text-muted-foreground">
-            A placa não foi lida com certeza: o nome fica só nesta passagem. O
-            Zelo só reconhece {tipo === 'moto' ? 'a moto' : `o ${tipo}`} pela
-            placa.
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="submit"
-            disabled={salvando}
-            className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            salvar
-          </button>
-          {aoAbrirVeiculos !== undefined && (
-            <button
-              type="button"
-              onClick={aoAbrirVeiculos}
-              className="rotulo-hud w-fit cursor-pointer border border-border px-4 py-2 text-muted-foreground hover:border-accent-dim"
-            >
-              abrir a tela Veículos
-            </button>
-          )}
-        </div>
-        <SituacaoDoEnvio estado={estado} />
-      </form>
+      {!nomeavel && (
+        <p className="text-xs text-muted-foreground">
+          Foto informativa — este Zelo está no perfil essencial, que não lê
+          placas.
+        </p>
+      )}
 
-      {veiculo.naFoto !== undefined && passagem.temFoto && (
+      {nomeavel && (
+        <form
+          className="flex flex-col gap-3 border-t border-border pt-3"
+          onSubmit={(evento) => {
+            evento.preventDefault()
+            if (conhece === '') {
+              setErro('Escolha Sim ou Não.')
+              return
+            }
+            if (conhece === 'sim' && nome.trim() === '') {
+              setErro(
+                `Diga o nome d${tipo === 'moto' ? 'a' : 'o'} ${tipo}, ou escolha "Não".`,
+              )
+              return
+            }
+            setErro(undefined)
+            mandar(
+              conhece === 'sim'
+                ? {
+                    tipo: 'passagem.nomear',
+                    id: passagem.id,
+                    conhece: true,
+                    nome: nome.trim(),
+                  }
+                : { tipo: 'passagem.nomear', id: passagem.id, conhece: false },
+            )
+          }}
+        >
+          {passagem.nome !== undefined && (
+            <p className="text-xs text-muted-foreground">
+              {passagem.nome === null
+                ? `Marcado como ${tipo} desconhecido.`
+                : `Nomeado como ${passagem.nome}.`}
+            </p>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="rotulo-hud text-accent">você conhece {este}?</span>
+            <select
+              value={conhece}
+              onChange={(evento) => {
+                const escolha = evento.target.value as '' | 'sim' | 'nao'
+                setConhece(escolha)
+                if (escolha === 'sim' && nome === '' && conhecido != null) {
+                  setNome(conhecido)
+                }
+              }}
+              className="w-56 cursor-pointer border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
+            >
+              <option value="">escolha…</option>
+              <option value="sim">Sim</option>
+              <option value="nao">Não</option>
+            </select>
+          </label>
+          {conhece === 'sim' && (
+            <label className="flex flex-col gap-1">
+              <span className="rotulo-hud">
+                nome d{tipo === 'moto' ? 'a' : 'o'} {tipo}
+              </span>
+              <input
+                value={nome}
+                onChange={(evento) => {
+                  setNome(evento.target.value)
+                }}
+                maxLength={40}
+                placeholder={
+                  tipo === 'moto' ? 'ex.: Moto do Bruno' : 'ex.: Palio do José'
+                }
+                // 16px: abaixo disso o Safari do iPhone dá zoom ao focar.
+                className="w-72 border border-border bg-surface-muted px-2 py-2 text-base outline-none focus-visible:border-accent"
+              />
+            </label>
+          )}
+          {!veiculo.placaCerta && (
+            <p className="text-xs text-muted-foreground">
+              A placa não foi lida com certeza: o nome fica só nesta passagem. O
+              Zelo só reconhece {tipo === 'moto' ? 'a moto' : `o ${tipo}`} pela
+              placa.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={salvando}
+              className="rotulo-hud w-fit cursor-pointer border border-accent-dim px-4 py-2 text-accent hover:border-accent disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              salvar
+            </button>
+            {aoAbrirVeiculos !== undefined && (
+              <button
+                type="button"
+                onClick={aoAbrirVeiculos}
+                className="rotulo-hud w-fit cursor-pointer border border-border px-4 py-2 text-muted-foreground hover:border-accent-dim"
+              >
+                abrir a tela Veículos
+              </button>
+            )}
+          </div>
+          <SituacaoDoEnvio estado={estado} />
+        </form>
+      )}
+
+      {nomeavel && veiculo.naFoto !== undefined && passagem.temFoto && (
         <VeiculosDaFoto
           naFoto={veiculo.naFoto}
           fotoInteira={foto('')}
