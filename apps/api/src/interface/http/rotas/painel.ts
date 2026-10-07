@@ -77,6 +77,8 @@ export interface DependenciasDoPainel {
   readonly novoId: () => string
   readonly autorizacaoPeloPainel: AutorizacaoPeloPainel | undefined
   readonly avisoDeEscuta: AvisoDeEscuta
+  /** Há central de alarme: o painel mostra o cartão e abre o `/alarme`. */
+  readonly alarme?: boolean
 }
 
 const CHAVE_ENTRADA = 'audio.entrada'
@@ -134,6 +136,7 @@ export function registrarRotasDoPainel(
     novoId,
     autorizacaoPeloPainel,
     avisoDeEscuta,
+    alarme = false,
   }: DependenciasDoPainel,
 ): RotasDoPainel {
   /**
@@ -241,6 +244,7 @@ export function registrarRotasDoPainel(
       taxaComFatoPessoal: taxaComFato(recentes),
       escuta: ambiente.VOICE_ESCUTA === 'ligada',
       hudLeve: ambiente.ZELO_PERFIL === 'essencial',
+      alarme,
     }
   }
 

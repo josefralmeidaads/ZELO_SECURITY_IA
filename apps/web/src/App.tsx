@@ -38,6 +38,7 @@ import {
 } from '@zelo/ui'
 import { useCallback, useEffect, useState } from 'react'
 
+import { Alarme } from './Alarme.js'
 import { Audio } from './Audio.js'
 import { Camera } from './Camera.js'
 import { Chamada } from './Chamada.js'
@@ -372,6 +373,11 @@ export function App(): React.JSX.Element {
           </div>
 
           <PilulaDeAtividade estado={estado} />
+
+          {/* Só com a central configurada (`ALARME_MAC` e `ALARME_SENHA`). Na
+              tela de repouso porque armar ao sair é o gesto do dia — abrir
+              uma camada para isso seria um toque a mais, toda vez. */}
+          {diagnostico?.alarme === true && <Alarme />}
 
           {/* O modo ligação: aparece só durante a volta. */}
           <BotoesDaLigacao

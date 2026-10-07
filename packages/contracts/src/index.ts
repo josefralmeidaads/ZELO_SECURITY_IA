@@ -174,6 +174,11 @@ export const DiagnosticoSchema = z.object({
    * Xe o painel disputava a placa com o YOLO.
    */
   hudLeve: z.boolean().optional(),
+  /**
+   * Há uma central de alarme configurada (`ALARME_MAC` e `ALARME_SENHA`):
+   * o painel mostra o cartão de armar e desarmar e abre o socket `/alarme`.
+   */
+  alarme: z.boolean().optional(),
 })
 
 export type Diagnostico = z.infer<typeof DiagnosticoSchema>
@@ -1667,3 +1672,44 @@ export type AvaliacaoDaMaquina = z.infer<typeof AvaliacaoDaMaquinaSchema>
 export type PerfilGravado = z.infer<typeof PerfilGravadoSchema>
 export type EventoDaMaquina = z.infer<typeof EventoDaMaquinaSchema>
 export type PedidoDaMaquina = z.infer<typeof PedidoDaMaquinaSchema>
+
+/**
+ * A central de alarme do lugar — socket `/alarme` (2026-10-07).
+ *
+ * Um evento só, o estado inteiro, para todo painel aberto: quem arma pelo PC
+ * vê o celular mudar junto. **Sem consulta periódica**: a central é lida
+ * quando um painel abre e depois de cada comando, e mais nada.
+ */
+export const EventoDoAlarmeSchema = z.object({
+  tipo: z.literal('estado'),
+  /**
+   * O que a **central** disse por último. `null`: ainda não respondeu. O
+   * painel nunca mostra "armado" sem a central ter dito.
+   */
+  situacao: z.enum(['armado', 'desarmado']).nullable(),
+  /**
+   * O pedido em curso: o painel mostra o carregando até a central responder.
+   * `ler` é só a leitura do estado.
+   */
+  aguardando: z.enum(['armar', 'desarmar', 'ler']).nullable(),
+  /**
+   * Os setores anulados, com ela armada: estavam abertos na hora de armar, e
+   * o armar forçado os tirou da proteção até o próximo desarme. O painel diz
+   * quais são — armado com setor de fora não é o mesmo que armado.
+   */
+  setoresAnulados: z.array(z.number().int()).default([]),
+  /** Quando a central respondeu pela última vez (ISO). */
+  lidaEm: z.string().nullable(),
+  /** Por que o último pedido não deu certo, em frase para o dono. */
+  falha: z.string().nullable(),
+})
+
+export const PedidoDoAlarmeSchema = z.discriminatedUnion('tipo', [
+  z.object({ tipo: z.literal('armar') }),
+  z.object({ tipo: z.literal('desarmar') }),
+  /** Ler a central de novo — o botão "atualizar" e a volta à aba. */
+  z.object({ tipo: z.literal('atualizar') }),
+])
+
+export type EventoDoAlarme = z.infer<typeof EventoDoAlarmeSchema>
+export type PedidoDoAlarme = z.infer<typeof PedidoDoAlarmeSchema>

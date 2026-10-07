@@ -5,10 +5,14 @@ import { ZodError } from 'zod'
 import type { Saude } from '@zelo/contracts'
 import { ErroDeDominio } from '@zelo/domain-core'
 
+import { ComandarAlarme } from '../../application/use-cases/comandar-alarme.js'
+import type { CentralDeAlarme } from '../../domain/ports/central-de-alarme.js'
+import { centralDoAmbiente } from '../../infrastructure/alarme/central-intelbras-pelo-cloud.js'
 import type { CamerasAoVivo } from '../../infrastructure/camera/cameras-ao-vivo.js'
 import type { Ambiente } from '../../infrastructure/config/ambiente.js'
 import { exigirToken, redigirUrl } from './autenticacao.js'
 import { montarCameraEAvisos } from './camera-e-avisos.js'
+import { registrarRotaDoAlarme } from './rotas/alarme.js'
 import {
   registrarRotaDeConversa,
   type DependenciasDeConversa,
@@ -31,12 +35,17 @@ const FASE_ATUAL = 6
 
 export type DependenciasDoServidor = DependenciasDeConversa &
   DependenciasDeMemoria &
-  Omit<DependenciasDoPainel, 'ambiente'> & {
+  Omit<DependenciasDoPainel, 'ambiente' | 'alarme'> & {
     /**
      * A mesma ponte que o `ProcessarEnunciado` usa para o PTZ por voz. Ausente
      * (testes), as rotas da câmera criam a sua.
      */
     readonly camera?: CamerasAoVivo
+    /**
+     * A central de alarme. Ausente, vale a do `.env` (`ALARME_MAC` e
+     * `ALARME_SENHA`) — e sem ela não há `/alarme` nem cartão no painel.
+     */
+    readonly centralDeAlarme?: CentralDeAlarme
     /** O perfil da máquina (`/maquina`). Ausente nos testes. */
     readonly perfilDaMaquina?: DependenciasDaMaquina['perfilDaMaquina']
     /** Derruba o `pnpm dev` e abre outro. Ausente nos testes. */
@@ -153,8 +162,23 @@ export async function criarServidor(
     return { ok: true, versao: '0.0.0', fase: FASE_ATUAL }
   })
 
+  const centralDeAlarme =
+    dependencias.centralDeAlarme ??
+    centralDoAmbiente(ambiente, (mensagem) => {
+      servidor.log.info(mensagem)
+    })
+
   registrarRotaDeConversa(servidor, dependencias)
-  const painel = registrarRotasDoPainel(servidor, { ...dependencias, ambiente })
+  const painel = registrarRotasDoPainel(servidor, {
+    ...dependencias,
+    ambiente,
+    alarme: centralDeAlarme !== undefined,
+  })
+  if (centralDeAlarme !== undefined) {
+    registrarRotaDoAlarme(servidor, {
+      alarme: new ComandarAlarme({ central: centralDeAlarme }),
+    })
+  }
   montarCameraEAvisos(
     servidor,
     ambiente,

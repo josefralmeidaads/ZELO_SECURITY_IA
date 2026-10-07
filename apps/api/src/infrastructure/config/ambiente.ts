@@ -251,6 +251,21 @@ const EsquemaAmbiente = z.object({
    */
   PLACA_CONSULTA: z.enum(['web', 'desligada']).default('web'),
 
+  // --- Alarme (2026-10-07) ---
+  /**
+   * A central de alarme Intelbras do lugar, pelo Cloud da fabricante: o MAC
+   * dela e a senha de usuário, os mesmos do app. Sem os dois, não há cartão
+   * de alarme no painel. Conferidos em `centralDoAmbiente`, que avisa e
+   * segue sem alarme em vez de abortar o boot — as câmeras não caem por um
+   * MAC digitado errado.
+   *
+   * **O que sai da máquina**: o MAC e a senha da central, para
+   * `amt.intelbras.com.br` — o que o app do dono já manda. Não é fato
+   * pessoal nem passa por LLM; a central só atende por esse caminho.
+   */
+  ALARME_MAC: z.string().optional(),
+  ALARME_SENHA: z.string().optional(),
+
   // --- Painel (fase 5) ---
   /**
    * Origens do painel no Vite, separadas por vírgula.

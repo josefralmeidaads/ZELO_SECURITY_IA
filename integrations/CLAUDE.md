@@ -296,3 +296,26 @@ intervalo, com que atraso e com que palavras
   ao trocar de câmera"; `ponte-crash.log`, três quedas em três minutos). Não
   há mais `gc.collect()` no `parar`. Limpar as trilhas é à mão: o `reset()` do
   rastreador zera o contador de ids do processo inteiro.
+
+---
+
+## Alarme Intelbras (2026-10-07)
+
+Não mora aqui: é um adapter em TypeScript, `apps/api/src/infrastructure/alarme/`,
+atrás da port `CentralDeAlarme`. Sem processo novo — um socket TCP aberto no
+clique e fechado em seguida, dentro da própria API.
+
+- **Pelo Cloud da fabricante** (`amt.intelbras.com.br:9015`), como o app
+  Guardian: pede um byte, manda o pedido de conexão com o MAC embaralhado por
+  esse byte, e daí em diante fala ISECNet v1 com a senha em cada quadro. A
+  central do MR Despachante (ANM 24 Net G2) não atende comando na rede local.
+- **A Intelbras não publica o protocolo.** Os quadros vieram de projetos
+  abertos (citados em `isecnet.ts`) e foram conferidos contra a central. O
+  que ainda não foi visto de verdade está em `docs/performance/auditoria-notebook.md`.
+- **Uma conversa por vez, e nenhuma de pé.** O Cloud entrega a central a um
+  aparelho só: o Zelo ligado direto deixaria o app do dono sem acesso.
+- **A central manda sobras de outras sessões** (quadros `0xE7`, do app) à
+  frente da resposta: o leitor pula o que não é `0xE9`.
+- **Armar é forçado**: setor aberto é anulado (comando `0x42`, o mapa inteiro
+  dos setores) e o armar repetido. A anulação cai no desarme.
+- A senha nunca vai ao registro; os bytes do estado e dos comandos, sim.
