@@ -230,21 +230,14 @@ def escutar(config: Config, dispositivo: int | None) -> int:
             quadros = microfone.quadros()
             while True:
                 quadro = next(quadros)
-                if ditando["ligado"]:
-                    # Ditando, quem abre a captura é a **voz**, não a palavra
-                    # de ativação. O VAD já sabe reconhecer fala; usar o mesmo
-                    # limiar aqui evita um segundo critério para a mesma
-                    # pergunta — "tem alguém falando agora?".
-                    energia = float(
-                        np.sqrt(np.mean(quadro.astype(np.float32) ** 2))
-                    )
-                    if energia < fim_da_fala.limiar_rms:
-                        continue
-                    ativacao = None
-                else:
-                    ativacao = detector.alimentar(quadro)
-                    if ativacao is None:
-                        continue
+                # Só a palavra de ativação abre a captura aqui: este modo (o
+                # console da fase 1) não fala com a API, e o ditado
+                # (`escuta.ditando`) só chega por ela. O bloco do ditado tinha
+                # sido copiado do laço principal com um `ditando` que não
+                # existe neste escopo — o primeiro quadro dava NameError.
+                ativacao = detector.alimentar(quadro)
+                if ativacao is None:
+                    continue
 
                 ativacoes += 1
                 cronometro = Cronometro()
