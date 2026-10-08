@@ -102,6 +102,13 @@ def test_o_desvio_do_motor_leva_a_caixa_de_volta_ao_desenho() -> None:
     assert camera._tirar_ignorados([_caixa(0.38, 0.25, 0.18, 0.5)]) == []  # noqa: SLF001
 
 
+def test_seguindo_alguem_a_zona_nao_tira_ninguem() -> None:
+    camera = _camera(zona_de_ignorar=EXPOSITOR)
+    camera._seguidor.ligado = True  # noqa: SLF001
+    expositor = _caixa(0.08, 0.25, 0.18, 0.5)
+    assert camera._tirar_ignorados([expositor]) == [expositor]  # noqa: SLF001
+
+
 def test_definir_zona_de_ignorar_nao_mexe_nas_outras() -> None:
     porta = "0.7,0.6;0.9,0.6;0.9,0.98;0.7,0.98"
     camera = _camera(zona=porta, zona_de_invasao="0.4,0.4;0.5,0.4;0.5,0.5")

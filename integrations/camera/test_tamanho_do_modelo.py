@@ -123,3 +123,25 @@ def test_cheio_sem_quadro_guardado_devolve_o_proprio() -> None:
     camera = modulo.Transmissao(sem_credencial, "t", "Teste", rtsp_url="rtsp://x")
     bgr = np.zeros((360, 640, 3), dtype=np.uint8)
     assert camera._cheio(bgr) is bgr  # noqa: SLF001
+
+
+def test_o_decodificador_espera_o_quadro_guardado_para_a_foto() -> None:
+    """O quadro original (E3.2) é do decodificador: ele não morre antes."""
+
+    def sem_credencial():  # noqa: ANN202
+        raise AssertionError
+
+    camera = modulo.Transmissao(sem_credencial, "t", "Teste", rtsp_url="rtsp://x")
+    # Nada guardado: volta na hora.
+    assert camera._esperar_quadro_da_foto(prazo_s=0.01)  # noqa: SLF001
+    # Guardado: espera a detecção soltar.
+    camera._quadro_da_foto_solto.clear()  # noqa: SLF001
+    camera._quadro_da_foto = object()  # noqa: SLF001
+    threading.Timer(0.1, camera._soltar_quadro_da_foto).start()  # noqa: SLF001
+    inicio = time.monotonic()
+    assert camera._esperar_quadro_da_foto(prazo_s=2.0)  # noqa: SLF001
+    assert time.monotonic() - inicio >= 0.09
+    assert camera._quadro_da_foto is None  # noqa: SLF001
+    # A detecção travada não prende o decodificador para sempre.
+    camera._quadro_da_foto_solto.clear()  # noqa: SLF001
+    assert not camera._esperar_quadro_da_foto(prazo_s=0.05)  # noqa: SLF001

@@ -57,10 +57,22 @@ o tamanho do bundle e a ausência desses módulos nele.
   pedidos do PC e do celular juntos viram um. Câmera fechada não abre por
   isso (404, "fechada"). Testes: `test_miniatura.py`,
   `ponte-da-camera.test.ts`.
+- **Revisão de 2026-10-08:** o `foto-pendente.ts` é importado já no
+  `main.tsx` (a mensagem do push e o `pageshow` ouvidos desde a abertura,
+  como antes do painel virar pedaço à parte); quem limpa a URL guarda o
+  `?painel=` (`enderecoDaPagina`); o painel de sempre aberto no `essencial`
+  (a API demorou na abertura) mostra uma faixa "abrir o console"; o
+  `consoleSemHud` normaliza o caminho do Windows e avisa quando não acha o
+  pedaço do console.
+- **Só no compilado:** o Vite de desenvolvimento (o atalho "Zelo" comum) não
+  descarta código, e o `@zelo/ui` puxa o índice inteiro com o `hud/`. O
+  console leve é o do Zelo leve (`:4173`) — o do cliente.
 - **Falta:** a prova no notebook (msedge/3d e CPU do Edge perto de 0 na
   Início; memória do Edge menor que a do painel de hoje), o tamanho do bundle
-  no primeiro build, e o `pnpm verificar` (lint e tipos do console não
-  rodaram aqui).
+  no primeiro build, o `pnpm verificar` (lint e tipos do console não rodaram
+  aqui), a foto do push no iPhone de novo (E7 #14), e na Início o "ao
+  vivo/erro" e as detecções/s por câmera (hoje só "vigiando"; o estado por
+  câmera está no socket de cada câmera, não no `/cameras`).
 
 ## Telas
 

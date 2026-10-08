@@ -5,6 +5,10 @@ import { createRoot } from 'react-dom/client'
 import { Porteiro } from './Inicio.js'
 import { guardarPerfil, perfilGuardado, qualPainel } from './qual-painel.js'
 import './estilos.css'
+// Na abertura, como antes do painel virar um pedaço à parte: a mensagem do
+// service worker com a foto do push e o `pageshow` do iPhone são ouvidos
+// desde já, e não só depois de o painel carregar.
+import './foto-pendente.js'
 
 /**
  * Cada painel no seu pedaço do build (spec E5): o console do `essencial` não

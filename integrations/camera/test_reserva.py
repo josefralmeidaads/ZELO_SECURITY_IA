@@ -111,15 +111,44 @@ def test_solta_sob_a_trava_da_compilacao_com_a_coleta_desligada() -> None:
         vencido = _emprestado()
         vencido.devolvido_em = 0.0
         modulo._RESERVA_DE_YOLOS.append(vencido)  # noqa: SLF001
-        visto: list[tuple[bool, bool]] = []
+        visto: list[tuple[bool, bool, bool]] = []
         vencido.soltar = lambda: visto.append(
-            (modulo._TRAVA_DA_COMPILACAO.locked(), gc.isenabled())  # noqa: SLF001
+            (
+                modulo._TRAVA_DA_CARGA.locked(),  # noqa: SLF001
+                modulo._TRAVA_DA_COMPILACAO.locked(),  # noqa: SLF001
+                gc.isenabled(),
+            )
         )
         coletor_antes = gc.isenabled()
         modulo._soltar_reserva_vencida(agora=100.0)  # noqa: SLF001
-        assert visto == [(True, False)]
+        assert visto == [(True, True, False)]
         assert gc.isenabled() == coletor_antes
         assert not modulo._TRAVA_DA_COMPILACAO.locked()  # noqa: SLF001
+        assert not modulo._TRAVA_DA_CARGA.locked()  # noqa: SLF001
+
+
+def test_a_carga_de_um_yolo_novo_passa_pela_trava_da_carga_so_com_prazo() -> None:
+    visto: list[bool] = []
+
+    class _Novo:
+        def __init__(self, *_: object) -> None:
+            visto.append(modulo._TRAVA_DA_CARGA.locked())  # noqa: SLF001
+            self.motor, self.forma = "torch", None
+
+    antes = (modulo._YoloEmprestado, set(modulo._OPENVINO_NAO_SUBIU))  # noqa: SLF001
+    modulo._YoloEmprestado = _Novo  # noqa: SLF001
+    try:
+        with _Ambiente(reserva_s=60):
+            modulo._pegar_yolo_proprio()  # noqa: SLF001
+        with _Ambiente(reserva_s=0):
+            modulo._pegar_yolo_proprio()  # noqa: SLF001
+    finally:
+        modulo._YoloEmprestado = antes[0]  # noqa: SLF001
+        modulo._OPENVINO_NAO_SUBIU.clear()  # noqa: SLF001
+        modulo._OPENVINO_NAO_SUBIU.update(antes[1])  # noqa: SLF001
+    # Com prazo, a carga exclui a soltura; sem prazo, segue em paralelo.
+    assert visto == [True, False]
+    assert not modulo._TRAVA_DA_CARGA.locked()  # noqa: SLF001
 
 
 def test_soltar_desfaz_o_ciclo_e_o_modelo_morre() -> None:

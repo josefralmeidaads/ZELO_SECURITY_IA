@@ -193,10 +193,12 @@ export function Camera({
   const [ocioso, setOcioso] = useState(false)
   const videoPausado = economizarVideo && (escondido || ocioso)
   const videoPausadoRef = useRef(videoPausado)
-  const ultimoToque = useRef(Date.now())
+  // Zero até o efeito marcar: `Date.now()` no render é impuro.
+  const ultimoToque = useRef(0)
 
   useEffect(() => {
     if (!economizarVideo) return
+    ultimoToque.current = Date.now()
     const aoMudar = (): void => {
       setEscondido(document.visibilityState === 'hidden')
     }
@@ -551,19 +553,23 @@ export function Camera({
   }
   const abas = lista.length > 1 && (
     <div className="flex flex-wrap items-center gap-1.5" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={todas}
-        onClick={() => {
-          setRascunho(undefined)
-          setTodas(true)
-        }}
-        className={classeDaAba(todas)}
-        title="Todas as câmeras ao mesmo tempo, até onde o perfil desta máquina aguenta"
-      >
-        todas
-      </button>
+      {/* No essencial (E6) não há mosaico de vídeo: um decode e um encode
+          por câmera, sem pausa. O console tem o mosaico de fotos (E5). */}
+      {!economizarVideo && (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={todas}
+          onClick={() => {
+            setRascunho(undefined)
+            setTodas(true)
+          }}
+          className={classeDaAba(todas)}
+          title="Todas as câmeras ao mesmo tempo, até onde o perfil desta máquina aguenta"
+        >
+          todas
+        </button>
+      )}
       {lista.map((camera) => (
         <button
           key={camera.id}

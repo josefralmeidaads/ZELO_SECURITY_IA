@@ -25,9 +25,16 @@ function consoleSemHud(): Plugin {
           ),
         )
         const doConsole = [...pedacos.values()].find((pedaco) =>
-          pedaco.facadeModuleId?.endsWith('/essencial/Console.tsx'),
+          pedaco.facadeModuleId
+            ?.replaceAll('\\', '/')
+            .endsWith('/essencial/Console.tsx'),
         )
-        if (doConsole === undefined) return
+        if (doConsole === undefined) {
+          this.warn(
+            'não achei o pedaço do console do essencial no build: a conferência do HUD não rodou',
+          )
+          return
+        }
         const vistos = new Set<string>()
         const fila = [doConsole.fileName]
         for (let nome = fila.pop(); nome !== undefined; nome = fila.pop()) {

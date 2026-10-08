@@ -37,6 +37,9 @@ possível quando está. Medido em 2026-10-07: com o Canal 1 aberto no painel, o
   espectador pausado não recebe vídeo nem áudio, e não conta como quem
   assiste: sem mais ninguém, a ponte para de codificar (`semVideo`). Ao
   voltar, quadro-chave. Testes em `ponte-da-camera.test.ts`.
+- **Sem mosaico de vídeo no `essencial`:** com `economizarVideo`, a aba
+  "todas" (um decode e um encode por câmera, sem pausa) não aparece; o
+  console tem o mosaico de fotos (E5). Revisão de 2026-10-08.
 - **Fora do `essencial`, nada muda:** `economizarVideo` é falso e o painel não
   manda a mensagem.
 - **Não verificado aqui** (sem `node_modules` na nuvem): `pnpm verificar` e o

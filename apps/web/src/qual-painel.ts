@@ -28,6 +28,21 @@ export function painelPelaUrl(): boolean {
   return PEDIDO_NA_URL !== undefined
 }
 
+/**
+ * O endereço desta página sem outros parâmetros, mas com o `?painel=` da
+ * abertura, se houver — quem limpa a URL (a foto do push) não pode perdê-lo,
+ * senão recarregar troca de painel. `extra`: mais um parâmetro, já escapado.
+ */
+export function enderecoDaPagina(extra?: string): string {
+  const parametros = [
+    ...(PEDIDO_NA_URL === undefined ? [] : [`painel=${PEDIDO_NA_URL}`]),
+    ...(extra === undefined ? [] : [extra]),
+  ]
+  return parametros.length === 0
+    ? window.location.pathname
+    : `${window.location.pathname}?${parametros.join('&')}`
+}
+
 /** O último perfil visto neste navegador; `null` sem nenhum. */
 export function perfilGuardado(): string | null {
   try {

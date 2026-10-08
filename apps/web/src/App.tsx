@@ -50,6 +50,7 @@ import { Biometria } from './Biometria.js'
 import { Veiculos } from './Veiculos.js'
 import { ConfigCamera } from './ConfigCamera.js'
 import { Notificacoes } from './Notificacoes.js'
+import { enderecoDaPagina, painelPelaUrl } from './qual-painel.js'
 import { Rotinas } from './Rotinas.js'
 import { reiniciarTodasAsCameras } from './use-cameras.js'
 import { usePainel } from './use-painel.js'
@@ -165,7 +166,7 @@ export function App(): React.JSX.Element {
   const fecharFoto = useCallback(() => {
     setFoto(undefined)
     setOQueE(undefined)
-    window.history.replaceState(null, '', window.location.pathname)
+    window.history.replaceState(null, '', enderecoDaPagina())
   }, [])
 
   // Push tocado: a foto chega por `foto-pendente.ts`, que junta a mensagem do
@@ -179,7 +180,7 @@ export function App(): React.JSX.Element {
         window.history.replaceState(
           null,
           '',
-          `${window.location.pathname}?foto=${encodeURIComponent(id)}`,
+          enderecoDaPagina(`foto=${encodeURIComponent(id)}`),
         )
         setFoto(id)
       }),
@@ -192,7 +193,7 @@ export function App(): React.JSX.Element {
     () =>
       aoPedirReinicioDasCameras(() => {
         if (new URLSearchParams(window.location.search).has('cameras')) {
-          window.history.replaceState(null, '', window.location.pathname)
+          window.history.replaceState(null, '', enderecoDaPagina())
         }
         reiniciarTodasAsCameras()
         abrirCamada('camera')
@@ -320,6 +321,24 @@ export function App(): React.JSX.Element {
         <p className="relative border-b border-state-error/40 bg-state-error/10 px-5 py-2 text-xs text-state-error">
           {painel.erro} — a API está no ar?{' '}
           <code>pnpm --filter @zelo/api dev</code>
+        </p>
+      )}
+
+      {/* Aberto no perfil essencial sem saber (a API demorou na abertura, ou
+          o perfil mudou depois): o console é o painel dele (spec E5).
+          Recarregar é escolha de quem olha. */}
+      {hudLeve && !painelPelaUrl() && (
+        <p className="relative flex flex-wrap items-center gap-3 border-b border-state-warn/40 bg-state-warn/10 px-5 py-2 text-xs text-state-warn">
+          O Zelo está no perfil essencial, que tem um console mais leve.
+          <button
+            type="button"
+            onClick={() => {
+              window.location.reload()
+            }}
+            className="rotulo-hud cursor-pointer border border-state-warn px-2 py-1"
+          >
+            abrir o console
+          </button>
         </p>
       )}
 

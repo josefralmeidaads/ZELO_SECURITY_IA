@@ -24,9 +24,16 @@ deixa nada na memória, em **nenhum** perfil. Pedido do Jose em 2026-10-08.
 - **Só o do OpenVINO** é solto por padrão. O do torch (CUDA) só com
   `CAMERA_YOLO_RESERVA_TORCH=ligado`, depois do teste na RTX abaixo.
 - A soltura (`_soltar_reserva_vencida`): tira das listas sob as travas
-  delas; depois, sob a `_TRAVA_DA_COMPILACAO` e com a coleta automática
-  desligada, cada modelo desfaz o ciclo modelo → gancho → emprestado
-  (`_YoloEmprestado.soltar`) e um `gc.collect()` leva o resto ali mesmo.
+  delas; depois, sob a `_TRAVA_DA_CARGA` e a `_TRAVA_DA_COMPILACAO` e com a
+  coleta automática desligada, cada modelo desfaz o ciclo modelo → gancho →
+  emprestado (`_YoloEmprestado.soltar`) e um `gc.collect()` leva o resto ali
+  mesmo.
+- **A carga inteira** de um YOLO novo (`YOLO(...)`, o modelo do OpenVINO, a
+  compilação) passa pela `_TRAVA_DA_CARGA` quando há prazo
+  (`_trava_da_carga`): a soltura nunca coincide com a carga de outra câmera.
+  Sem a variável, as cargas seguem em paralelo, como sempre. Ordem fixa:
+  carga antes da compilação. (Revisão de 2026-10-08: antes só a compilação
+  do OpenVINO estava sob trava.)
 - Uma thread `camera-reserva` olha a reserva a cada 10 s; só sobe com a
   variável.
 - Log: `[camera] N YOLO(s) sem câmera há 60 s soltos da memória`, com a
@@ -71,7 +78,10 @@ deixa nada na memória, em **nenhum** perfil. Pedido do Jose em 2026-10-08.
 
 2. **No notebook:** memória da ponte sem câmeras → com uma aberta → fechada
    há 70 s. O terceiro número volta para perto do primeiro (tolerância: o que
-   o Python não devolve ao Windows, a medir).
+   o Python não devolve ao Windows, a medir). E a mesma rodada de abrir e
+   fechar do item 1 com o **OpenVINO na placa Iris** (o caminho do cliente),
+   com uma câmera vigiada ao vivo ao lado. **Até essas duas provas,
+   `CAMERA_YOLO_RESERVA_S` fica desligada no cliente.**
 3. E7 inteira.
 
 ## Não fazer

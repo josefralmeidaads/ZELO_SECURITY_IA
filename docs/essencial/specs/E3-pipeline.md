@@ -35,6 +35,11 @@ Cada item: o que muda, o que se espera, como provar. **Tudo atrás do perfil
   foto (pessoa, veículo e veículo de relance) e o solta ao fim de cada
   quadro. A linha de métricas ganha `bgr cheio … ×N` — quantas vezes o
   quadro cheio foi preciso. Testes: `test_tamanho_do_modelo.py`.
+- **O quadro guardado é do decodificador** (revisão de 2026-10-08): o
+  `finally` do `_decodificar` e o do secundário esperam a detecção soltá-lo
+  (`_esperar_quadro_da_foto`, até 2 s) antes de o decodificador morrer — a
+  regra de 2026-10-02 (quadro da GPU nunca sobrevive a ele). Refazer o E7
+  #15 com a variável ligada.
 - **Falta:** o A/B de contagem nos clipes de sábado e a medição no notebook.
 - **Esperado:** some a maior parte dos 9–26 ms do `bgr` e o redimensionamento
   do pré-processamento, por detecção.
@@ -101,8 +106,8 @@ Cada item: o que muda, o que se espera, como provar. **Tudo atrás do perfil
     do filtro do veículo parado, da agenda adaptativa e de publicar as caixas
     ao overlay — pessoas, veículos e as caixas fracas do relance. O
     rastreador continua vendo tudo (as trilhas não mudam).
-  - **Câmera girada:** a zona não vale e nada some, como a campainha. Uma
-    zona de ignorar sozinha também liga a âncora.
+  - **Câmera girada, ou seguindo alguém:** a zona não vale e nada some, como
+    a campainha. Uma zona de ignorar sozinha também liga a âncora.
   - **Caminho:** `zonaDeIgnorar` e `zonaDeIgnorarDesligada` na câmera salva
     (contrato `CameraConfigurada`); `qual: 'ignorar'` nos pedidos `zona` e
     `zonaLigada`; a fonte da ponte leva `zonaDeIgnorar` sempre (vazia =

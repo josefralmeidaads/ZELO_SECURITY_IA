@@ -28,6 +28,7 @@ decodifica com WebCodecs, também em hardware.
 from __future__ import annotations
 
 import base64
+import contextlib
 import gc
 import os
 import queue
@@ -454,6 +455,16 @@ _RESERVA_DE_YOLOS: list[_YoloEmprestado] = []
 _TRAVA_DA_RESERVA = threading.Lock()
 # A compilação do OpenVINO na placa, uma de cada vez (ver `_YoloEmprestado`).
 _TRAVA_DA_COMPILACAO = threading.Lock()
+# Com a reserva com prazo (E4): a carga inteira de um YOLO (o `YOLO(...)`, o
+# modelo do OpenVINO, a compilação) e a soltura dos vencidos nunca correm
+# juntas — a coleta da soltura no meio da carga de outra câmera é o cenário
+# que derrubou a ponte em 2026-10-03. Sem prazo, as cargas seguem em paralelo,
+# como sempre. Ordem fixa: esta antes da `_TRAVA_DA_COMPILACAO`.
+_TRAVA_DA_CARGA = threading.Lock()
+
+
+def _trava_da_carga() -> contextlib.AbstractContextManager[object]:
+    return _TRAVA_DA_CARGA if RESERVA_S > 0 else contextlib.nullcontext()
 
 
 # Os aparelhos em que o OpenVINO não subiu nesta execução: não se tenta de
@@ -528,18 +539,19 @@ def _pegar_yolo_proprio(
             if (guardado.motor, guardado.forma) == (motor, forma):
                 guardado.devolvido_em = None
                 return _RESERVA_DE_YOLOS.pop(indice), True
-    if motor == "openvino":
-        for tentativa in dict.fromkeys((aparelho or "CPU", "CPU")):
-            if tentativa in _OPENVINO_NAO_SUBIU:
-                continue
-            try:
-                return _YoloEmprestado("openvino", tentativa, forma), False
-            except Exception as erro:  # noqa: BLE001 — o próximo da fila
-                _OPENVINO_NAO_SUBIU.add(tentativa)
-                print(f"[camera] o YOLO pelo OpenVINO não subiu em {tentativa}: {erro}")
-        _OPENVINO_NAO_SUBIU.add("torch")
-        print("[camera] sem OpenVINO: o YOLO segue pelo torch")
-    return _YoloEmprestado(), False
+    with _trava_da_carga():
+        if motor == "openvino":
+            for tentativa in dict.fromkeys((aparelho or "CPU", "CPU")):
+                if tentativa in _OPENVINO_NAO_SUBIU:
+                    continue
+                try:
+                    return _YoloEmprestado("openvino", tentativa, forma), False
+                except Exception as erro:  # noqa: BLE001 — o próximo da fila
+                    _OPENVINO_NAO_SUBIU.add(tentativa)
+                    print(f"[camera] o YOLO pelo OpenVINO não subiu em {tentativa}: {erro}")
+            _OPENVINO_NAO_SUBIU.add("torch")
+            print("[camera] sem OpenVINO: o YOLO segue pelo torch")
+        return _YoloEmprestado(), False
 
 
 def _devolver_yolo(emprestado: _YoloEmprestado) -> None:
@@ -577,8 +589,8 @@ def _soltar_reserva_vencida(agora: float | None = None) -> int:
     """Solta os YOLOs sem câmera há `RESERVA_S` segundos. Devolve quantos.
 
     **Como** soltar é o que importa (spec E4): o que solta sai das listas sob
-    as travas delas; depois, **sob a trava da compilação** — nenhuma câmera
-    carregando ou compilando ao mesmo tempo —, com a coleta automática
+    as travas delas; depois, **sob as travas da carga e da compilação** —
+    nenhuma câmera carregando ou compilando ao mesmo tempo —, com a coleta automática
     desligada, cada modelo desfaz as próprias referências e uma coleta
     explícita leva o resto ali mesmo, e não no meio da carga de outra câmera.
     """
@@ -614,7 +626,7 @@ def _soltar_reserva_vencida(agora: float | None = None) -> int:
 
     quantos = len(vencidos)
     antes = _memoria_do_processo_mb()
-    with _TRAVA_DA_COMPILACAO:
+    with _TRAVA_DA_CARGA, _TRAVA_DA_COMPILACAO:
         coletor_ligado = gc.isenabled()
         gc.disable()
         try:
@@ -1114,6 +1126,10 @@ class Transmissao:
         # momento, para virar foto cheia só se for preciso (`_cheio`).
         self._quadro_da_foto: av.VideoFrame | None = None
         self._bgr_cheio = None
+        # Marcado enquanto não há quadro guardado: os decodificadores esperam
+        # por ele antes de morrer (`_esperar_quadro_da_foto`).
+        self._quadro_da_foto_solto = threading.Event()
+        self._quadro_da_foto_solto.set()
         # O último quadro que a detecção viu, para a foto do mosaico (E5). É o
         # mesmo array que o laço da detecção já segura até o próximo quadro:
         # não custa memória a mais, e sai junto com a detecção.
@@ -1466,11 +1482,16 @@ class Transmissao:
     def _tirar_ignorados(self, caixas: list[Pessoa]) -> list[Pessoa]:
         """Tira o que está quase inteiro na zona de ignorar (spec E3.6).
 
-        Com a câmera girada a zona não vale, como as outras: nada some. No
-        lugar, com o pequeno desvio do motor, a caixa volta ao chão do desenho.
+        Com a câmera girada — ou seguindo alguém — a zona não vale, como as
+        outras: nada some. No lugar, com o pequeno desvio do motor, a caixa
+        volta ao chão do desenho.
         """
         zona = self._ignorar  # lida uma vez: o painel pode trocá-la agora
         if zona is None or not caixas:
+            return caixas
+        # Seguindo alguém, a câmera gira antes de a âncora acusar: a zona
+        # cairia noutro chão e poderia tirar a própria pessoa seguida.
+        if self._seguidor.ligado:
             return caixas
         if self._ancora.referencia is not None and not self._ancora.alinhada:
             return caixas
@@ -2006,6 +2027,7 @@ class Transmissao:
             # câmera (ponte-crash.log, 2026-10-02: 6 quedas, todas em
             # "Garbage-collecting").
             self._esvaziar_filas()
+            self._esperar_quadro_da_foto()
             quadros = quadro = None  # noqa: F841 — soltos antes do decodificador
 
     def _codificar(self, codificador: av.CodecContext, quadro: av.VideoFrame, formato: str) -> None:
@@ -2163,6 +2185,7 @@ class Transmissao:
                         bgr = quadro.to_ndarray(
                             width=tamanho[0], height=tamanho[1], format="bgr24"
                         )
+                        self._quadro_da_foto_solto.clear()
                         self._quadro_da_foto = quadro
                     # A cópia em `bgr` é tudo o que a detecção usa: o quadro da
                     # GPU sai agora, na thread em que o decodificador vive.
@@ -2303,6 +2326,16 @@ class Transmissao:
         """O quadro original sai na thread da detecção, ao fim de cada quadro."""
         self._quadro_da_foto = None
         self._bgr_cheio = None
+        self._quadro_da_foto_solto.set()
+
+    def _esperar_quadro_da_foto(self, prazo_s: float = 2.0) -> bool:
+        """Antes de um decodificador morrer: o quadro original guardado para a
+        foto (E3.2) é dele, e não pode sobreviver a ele — a regra do
+        `_decodificar` (2026-10-02). A detecção o solta ao fim de cada quadro;
+        aqui só se espera, com prazo. Sem a variável, nada é guardado e volta
+        na hora.
+        """
+        return self._quadro_da_foto_solto.wait(prazo_s)
 
     def _filtrar_parados(self, veiculos: list[Pessoa]) -> list[Pessoa]:
         """Tira o "veículo" que nunca andou (`objetos_parados.py`)."""
@@ -3054,6 +3087,7 @@ class Transmissao:
                     self._fila_de_deteccao.get_nowait()
                 except queue.Empty:
                     pass
+                self._esperar_quadro_da_foto()
 
     def _decodificar_secundario(self, url: str) -> None:
         canal = CanalRtsp(url, self._rtsp_transporte, codecs=("hevc", "h264"))

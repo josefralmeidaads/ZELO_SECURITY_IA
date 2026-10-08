@@ -15,7 +15,6 @@
 import { BadgeDeVoz } from '@zelo/ui'
 import { useCallback, useEffect, useState } from 'react'
 
-import { Alarme } from '../Alarme.js'
 import { Audio } from '../Audio.js'
 import { Camera } from '../Camera.js'
 import { ConfigCamera } from '../ConfigCamera.js'
@@ -23,7 +22,7 @@ import { aoPedirFoto, aoPedirReinicioDasCameras } from '../foto-pendente.js'
 import { FotoDaPassagem } from '../FotoDaPassagem.js'
 import { Maquina } from '../Maquina.js'
 import { Notificacoes } from '../Notificacoes.js'
-import { painelPelaUrl } from '../qual-painel.js'
+import { enderecoDaPagina, painelPelaUrl } from '../qual-painel.js'
 import { reiniciarTodasAsCameras } from '../use-cameras.js'
 import { Janela } from './Janela.js'
 import { MosaicoDeFotos } from './MosaicoDeFotos.js'
@@ -80,7 +79,7 @@ export function Console(): React.JSX.Element {
     window.history.replaceState(
       null,
       '',
-      `${window.location.pathname}?foto=${encodeURIComponent(id)}`,
+      enderecoDaPagina(`foto=${encodeURIComponent(id)}`),
     )
     setOQueE(undefined)
     setFoto(id)
@@ -88,7 +87,7 @@ export function Console(): React.JSX.Element {
   const fecharFoto = useCallback(() => {
     setFoto(undefined)
     setOQueE(undefined)
-    window.history.replaceState(null, '', window.location.pathname)
+    window.history.replaceState(null, '', enderecoDaPagina())
   }, [])
   useEffect(() => aoPedirFoto(abrirFoto), [abrirFoto])
 
@@ -102,7 +101,7 @@ export function Console(): React.JSX.Element {
     () =>
       aoPedirReinicioDasCameras(() => {
         if (new URLSearchParams(window.location.search).has('cameras')) {
-          window.history.replaceState(null, '', window.location.pathname)
+          window.history.replaceState(null, '', enderecoDaPagina())
         }
         reiniciarTodasAsCameras()
         abrirCamera()
