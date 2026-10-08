@@ -540,7 +540,7 @@ export function App(): React.JSX.Element {
       >
         {/* Só montada aberta: a camada fechada continua no DOM, e a câmera
             transmitindo escondida gastaria GPU e rede para ninguém. */}
-        {camada === 'camera' && <Camera />}
+        {camada === 'camera' && <Camera economizarVideo={hudLeve} />}
       </Camada>
 
       <Camada

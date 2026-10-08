@@ -171,3 +171,45 @@ test('o FPS do vídeo escolhido no painel vai à ponte, e só uma vez por valor'
     await falsa.encerrar()
   }
 })
+
+test('o painel escondido pausa o próprio vídeo: a ponte para de codificar e volta com quadro-chave', async () => {
+  const falsa = await ponteFalsa()
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    const espectador = painel()
+    const sair = ponte.assistir(espectador)
+    ponte.pedirQuadroChave()
+    await falsa.chegaram(1)
+
+    ponte.pausarVideo(espectador, true)
+    ponte.pausarVideo(espectador, true) // repetido: nada novo
+    assert.equal(ponte.semVideo, true)
+    await falsa.chegaram(2)
+
+    ponte.pausarVideo(espectador, false)
+    assert.equal(ponte.semVideo, false)
+    await falsa.chegaram(4)
+    assert.deepEqual(doVideo(falsa.recebidas), [false, true])
+    assert.equal(falsa.recebidas[falsa.recebidas.length - 1]?.tipo, 'quadro-chave')
+    sair()
+  } finally {
+    await falsa.encerrar()
+  }
+})
+
+test('um painel pausado e outro assistindo: o vídeo continua para quem assiste', async () => {
+  const falsa = await ponteFalsa()
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    const escondido = painel()
+    const sairDoEscondido = ponte.assistir(escondido)
+    const sairDoOutro = ponte.assistir(painel())
+    ponte.pausarVideo(escondido, true)
+    assert.equal(ponte.semVideo, false)
+    sairDoOutro()
+    assert.equal(ponte.semVideo, true)
+    sairDoEscondido()
+  } finally {
+    await falsa.encerrar()
+  }
+})

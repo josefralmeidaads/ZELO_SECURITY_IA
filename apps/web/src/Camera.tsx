@@ -38,7 +38,18 @@ import { useCameras } from './use-cameras.js'
  * Montado só com a camada aberta: fechar desmonta, o socket cai, e a ponte
  * devolve a câmera e a GPU depois de alguns segundos sem ninguém assistindo.
  */
-export function Camera(): React.JSX.Element {
+/** Sem toque nem tecla por isto, o vídeo do essencial para (spec E6). */
+const VIDEO_OCIOSO_MS = 3 * 60_000
+
+export function Camera({
+  economizarVideo = false,
+}: {
+  /**
+   * Perfil `essencial` (spec E6): o vídeo pausa com a janela escondida e
+   * depois de 3 min sem mexer. O estado, as zonas e os avisos continuam.
+   */
+  economizarVideo?: boolean
+} = {}): React.JSX.Element {
   const tela = useRef<HTMLCanvasElement>(null)
   const moldura = useRef<HTMLDivElement>(null)
   const socketRef = useRef<WebSocket | undefined>(undefined)
@@ -159,6 +170,55 @@ export function Camera(): React.JSX.Element {
     }
   }, [])
 
+  // Vídeo pausado (E6): a janela escondida (minimizada, outra aba, tela do
+  // celular apagada) ou ninguém mexendo há `VIDEO_OCIOSO_MS`. Sem o
+  // `economizarVideo`, nunca pausa — o painel de sempre.
+  const [escondido, setEscondido] = useState(
+    () => economizarVideo && document.visibilityState === 'hidden',
+  )
+  const [ocioso, setOcioso] = useState(false)
+  const videoPausado = economizarVideo && (escondido || ocioso)
+  const videoPausadoRef = useRef(videoPausado)
+  const ultimoToque = useRef(Date.now())
+
+  useEffect(() => {
+    if (!economizarVideo) return
+    const aoMudar = (): void => {
+      setEscondido(document.visibilityState === 'hidden')
+    }
+    const aoMexer = (): void => {
+      ultimoToque.current = Date.now()
+    }
+    const conferir = setInterval(() => {
+      if (Date.now() - ultimoToque.current >= VIDEO_OCIOSO_MS) setOcioso(true)
+    }, 15_000)
+    document.addEventListener('visibilitychange', aoMudar)
+    window.addEventListener('pointerdown', aoMexer)
+    window.addEventListener('keydown', aoMexer)
+    window.addEventListener('wheel', aoMexer, { passive: true })
+    return () => {
+      clearInterval(conferir)
+      document.removeEventListener('visibilitychange', aoMudar)
+      window.removeEventListener('pointerdown', aoMexer)
+      window.removeEventListener('keydown', aoMexer)
+      window.removeEventListener('wheel', aoMexer)
+    }
+  }, [economizarVideo])
+
+  // Avisa a API quando pausa ou volta. A conexão nova (troca de câmera,
+  // queda) já nasce pausada pelo `onopen` do socket, lá embaixo.
+  useEffect(() => {
+    videoPausadoRef.current = videoPausado
+    const socket = socketRef.current
+    if (socket?.readyState !== WebSocket.OPEN) return
+    socket.send(JSON.stringify({ tipo: 'video', ligar: !videoPausado }))
+  }, [videoPausado])
+
+  const continuarVideo = useCallback(() => {
+    ultimoToque.current = Date.now()
+    setOcioso(false)
+  }, [])
+
   const seguindo = estado.seguindo === true
   const alternarSeguir = useCallback(() => {
     const socket = socketRef.current
@@ -221,6 +281,13 @@ export function Camera(): React.JSX.Element {
     function pedirQuadroChave(): void {
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ tipo: 'quadro-chave' }))
+      }
+    }
+
+    // E6: a conexão que abre com o vídeo pausado já diz isso à API.
+    socket.onopen = () => {
+      if (videoPausadoRef.current) {
+        socket.send(JSON.stringify({ tipo: 'video', ligar: false }))
       }
     }
 
@@ -682,6 +749,26 @@ export function Camera(): React.JSX.Element {
               }}
             />
           </div>
+        )}
+
+        {aoVivo && videoPausado && (
+          <button
+            type="button"
+            onClick={(evento) => {
+              evento.stopPropagation()
+              continuarVideo()
+            }}
+            onPointerDown={(evento) => {
+              evento.stopPropagation()
+            }}
+            className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-2 bg-background/70 p-6 text-center"
+          >
+            <span className="rotulo-hud">vídeo pausado</span>
+            <span className="max-w-md text-xs text-muted-foreground">
+              Parado para poupar a máquina. A vigilância, as zonas e os avisos
+              continuam. Toque para ver de novo.
+            </span>
+          </button>
         )}
 
         {!aoVivo &&

@@ -101,6 +101,11 @@ export function registrarRotaDaCamera(
             ligar?: unknown
             fps?: unknown
           }
+          // O painel do essencial escondido ou parado pausa o próprio vídeo
+          // (spec E6); o estado e os eventos continuam chegando.
+          if (pedido.tipo === 'video' && typeof pedido.ligar === 'boolean') {
+            camera.pausarVideo(espectador, !pedido.ligar)
+          }
           // O seletor de FPS do vídeo (branch aux): só o encode e o desenho.
           if (
             pedido.tipo === 'fps_do_video' &&

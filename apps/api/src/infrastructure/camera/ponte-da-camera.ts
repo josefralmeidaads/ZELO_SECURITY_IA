@@ -225,7 +225,7 @@ export class PonteDaCamera implements ControleDaCamera {
   #ouvintes: OuvintesDaCamera | undefined
   readonly #espectadores = new Map<
     Espectador,
-    { precisaDeChave: boolean; soVideo: boolean }
+    { precisaDeChave: boolean; soVideo: boolean; pausado?: boolean }
   >()
   /**
    * Todos os que assistem pediram **só o vídeo** — os azulejos do mosaico
@@ -328,8 +328,9 @@ export class PonteDaCamera implements ControleDaCamera {
   #acertarVideo(): void {
     const semVideo =
       this.#espectadores.size > 0 &&
-      [...this.#espectadores.keys()].every((espectador) =>
-        NAO_ASSISTEM.has(espectador),
+      [...this.#espectadores.entries()].every(
+        ([espectador, estado]) =>
+          NAO_ASSISTEM.has(espectador) || estado.pausado === true,
       )
     if (semVideo === this.#semVideo) return
     this.#semVideo = semVideo
@@ -350,6 +351,21 @@ export class PonteDaCamera implements ControleDaCamera {
     if (estado === undefined) return
     estado.soVideo = !quer
     this.#acertarDeteccao()
+  }
+
+  /**
+   * O painel escondido ou parado há minutos pausa o próprio vídeo (spec E6,
+   * perfil essencial): ele continua recebendo o estado e os eventos, mas não
+   * conta como quem assiste — sem ninguém assistindo, a ponte para de
+   * codificar. Ao voltar, recomeça de um quadro-chave.
+   */
+  pausarVideo(espectador: Espectador, pausado: boolean): void {
+    const estado = this.#espectadores.get(espectador)
+    if (estado === undefined || (estado.pausado === true) === pausado) return
+    estado.pausado = pausado
+    if (!pausado) estado.precisaDeChave = true
+    this.#acertarVideo()
+    if (!pausado) this.#mandar({ tipo: 'quadro-chave' })
   }
 
   /** Abre a câmera mesmo sem ninguém assistindo, por `ms` — o reparo por voz. */
@@ -959,14 +975,16 @@ export class PonteDaCamera implements ControleDaCamera {
   #aoQuadro(quadro: Uint8Array): void {
     const flags = quadro[0] ?? 0
     if ((flags & AUDIO) !== 0) {
-      for (const espectador of this.#espectadores.keys()) {
-        espectador.audio(quadro)
+      for (const [espectador, estado] of this.#espectadores) {
+        if (estado.pausado !== true) espectador.audio(quadro)
       }
       return
     }
 
     const chave = (flags & QUADRO_CHAVE) !== 0
     for (const [espectador, estado] of this.#espectadores) {
+      // Pausado (painel escondido): nem vídeo, até voltar com quadro-chave.
+      if (estado.pausado === true) continue
       // Delta antes do primeiro IDR só produziria erro de decode do outro
       // lado. Espera o quadro-chave que já foi pedido.
       if (estado.precisaDeChave && !chave) continue

@@ -25,6 +25,23 @@ possível quando está. Medido em 2026-10-07: com o Canal 1 aberto no painel, o
    (decode HEVC → encode H.264), só para quem pediu, e volta ao secundário ao
    sair.
 
+## Implementado (branch `mr_despachante_essencial_v2`, 2026-10-08)
+
+- **Itens 2 e 3:** no perfil `essencial` (`hudLeve` no diagnóstico), o
+  `Camera.tsx` recebe `economizarVideo` e pausa o vídeo com a janela
+  escondida (`visibilitychange`) e depois de `VIDEO_OCIOSO_MS` (3 min) sem
+  toque, tecla ou roda do mouse — com o aviso "vídeo pausado… toque para ver
+  de novo". Manda `{tipo: 'video', ligar}` pela conexão da câmera; a conexão
+  nova já nasce pausada (`onopen`).
+- **API:** a rota `/camera` repassa para `PonteDaCamera.pausarVideo`. O
+  espectador pausado não recebe vídeo nem áudio, e não conta como quem
+  assiste: sem mais ninguém, a ponte para de codificar (`semVideo`). Ao
+  voltar, quadro-chave. Testes em `ponte-da-camera.test.ts`.
+- **Fora do `essencial`, nada muda:** `economizarVideo` é falso e o painel não
+  manda a mensagem.
+- **Não verificado aqui** (sem `node_modules` na nuvem): `pnpm verificar` e o
+  build do painel. Rodar no PC antes de qualquer teste.
+
 ## Não fazer
 
 - Mandar o HEVC direto ao navegador: o celular e alguns Edge não decodificam
