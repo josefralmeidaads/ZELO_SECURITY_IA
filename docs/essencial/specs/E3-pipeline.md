@@ -1,0 +1,103 @@
+# E3 — O caminho da câmera até o aviso
+
+**Objetivo:** 3 câmeras detectando pessoa e veículo com folga, sem perder
+detecção. Código em `integrations/camera/` (ponte) e no domínio da API para os
+rótulos.
+
+Cada item: o que muda, o que se espera, como provar. **Tudo atrás do perfil
+`essencial` ou de variável; desligado = hoje.**
+
+## 3.1 Threads do torch (H1)
+
+- **Muda:** com o YOLO no OpenVINO na placa, o torch usa 1 thread, e o pool
+  dele dorme (`OMP_WAIT_POLICY=PASSIVE`, `KMP_BLOCKTIME=0` no ambiente da
+  ponte). Hoje o perfil manda 5 (`avaliar-maquina.ts`, `threadsDoYolo`).
+- **Já na aux:** `CAMERA_TORCH_THREADS` (por cima do perfil), para o teste.
+- **Depois do sábado, se H1 confirmar:** o perfil grava `threadsDoYolo: 1`
+  quando `ondeDetecta` é a placa Intel, e o `dev.mjs` põe as duas variáveis do
+  OpenMP só na ponte.
+- **Prova:** CPU por programa (`ponte`) cai; det/s igual; `track` igual.
+- **Cuidado:** se o OpenVINO não subir e o YOLO cair no torch do processador,
+  1 thread deixa a detecção lenta. A regra só vale com `yolo_na == "placa"`.
+
+## 3.2 O quadro no tamanho do modelo
+
+- **Muda:** `quadro.reformat(width=640, height=360, format="bgr24")` em uma
+  passada (PyAV/swscale), no lugar de `to_ndarray("bgr24")` em 1280x720 e do
+  redimensionamento do ultralytics. O YOLO já vê 640x360 (+ bordas até
+  640x384): a entrada dele não muda.
+- **A foto continua cheia:** o quadro em tamanho original só é convertido
+  quando há foto pendente (`EsperaDaFoto`, candidato a foto do veículo).
+- **Esperado:** some a maior parte dos 9–26 ms do `bgr` e o redimensionamento
+  do pré-processamento, por detecção.
+- **Prova:** `bancada_etapas` antes/depois; A/B de contagem de pessoas e
+  veículos nos mesmos clipes da loja (tolerância: diferença ≤ 2%).
+
+## 3.3 Fonte da detecção: secundário do DVR (portão G1 + G3)
+
+- **Só se** o DVR der secundário em D1 (704x480) ou maior, a 10–15 fps, o
+  cliente aceitar a mudança, e a H3 mostrar que o decode contínuo do principal
+  pesa.
+- **Muda:** a detecção lê o secundário; o principal só abre no "HD" (E6). A
+  aux já tem o caminho (`CAMERA_DETECCAO_SUBSTREAM`): decode H.264, volta ao
+  principal se o secundário cair.
+- **Falta:** corrigir a proporção da foto (D1 é 4:3 de uma cena 16:9); repasse
+  do vídeo (E6).
+- **Prova:** A/B de contagem nos clipes gravados dos dois fluxos ao mesmo
+  tempo; CPU e memória da ponte com 3 câmeras.
+- **Em 352x240, não:** o YOLO veria menos que hoje.
+
+## 3.4 Agenda adaptativa
+
+- **Já na aux:** `CAMERA_DETECCAO_ADAPTATIVA` — 3/s na câmera sem ninguém,
+  até 8/s na câmera com gente, folga de 5 s; o que sobra do teto não é gasto.
+  Corrigida em 2026-10-08: caixa fraca não conta como atividade.
+- **Falta:** o expositor do Canal 3 ("Pessoa 67%") deixa a câmera ativa para
+  sempre → zona de ignorar (3.6).
+- **Depois:** ligada por padrão no `essencial`, teto total recalculado para 3
+  câmeras pela medição.
+- **Prova:** linha de métricas com "teto N/s adaptativo"; campainha e chegada
+  iguais na E7; CPU e placa menores com a loja vazia.
+
+## 3.5 Um YOLO para todas as câmeras
+
+- **Hoje na aux** (`CAMERA_YOLO_COMPARTILHADO`): um modelo, o rastreador de
+  cada câmera trocado no preditor — mas a trava cobre o `track` inteiro e
+  serializa o pré e o pós-processamento das câmeras. **Não usar.**
+- **Refazer:** um modelo compilado por forma de imagem; cada câmera com o
+  próprio preditor e rastreador; a trava **só na inferência** (o `forward` do
+  backend compartilhado). Se o ultralytics não permitir sem mexer em
+  internals frágeis, fica um modelo por câmera.
+- **Prova:** RAM e memória de placa por câmera a mais (bancada); det/s não cai
+  com 3 câmeras.
+
+## 3.6 Falsos positivos fixos
+
+- **Veículo parado** (aux, `CAMERA_VEICULO_EXIGE_MOVIMENTO`): veículo que
+  nunca andou não vira passagem. Corrigido em 2026-10-08 para o carro vindo de
+  frente. Ligado por padrão no `essencial` depois do sábado.
+- **Zona de ignorar** (novo): por câmera, desenhada no Config. Câmera como as
+  outras zonas. Caixa com a base dentro dela não conta para nada (nem aviso,
+  nem atividade, nem overlay). É o caminho para o expositor e qualquer objeto
+  fixo que o modelo confunda. Para **pessoa** não existe filtro automático de
+  parado: atendente atrás do balcão também fica parado.
+- **Prova:** a caixa da Garagem e o expositor sem aviso por 1 h; uma pessoa
+  passando pela zona de ignorar no caminho da porta ainda é avisada se pisar
+  fora dela.
+
+## 3.7 Rótulos do veículo
+
+`carro`, `moto`, `veículo` (caminhão e ônibus). "Caminhão" só como opção por
+câmera (`BRIEFING.md` §6.4). As frases, o overlay e o push usam o rótulo.
+
+## 3.8 Âncora da zona só com PTZ
+
+A âncora (`AncoraDaZona.observar`, a cada 0,5 s) existe para câmera que gira.
+Câmera do DVR é fixa: sem PTZ, a âncora não roda. Ganho pequeno, risco zero.
+
+## Não fazer
+
+- YOLO26n, imgsz abaixo de 640, INT8 sem bancada, detecção de movimento,
+  ROI por desempenho, multiprocessing, trocar o rastreador.
+- Tirar o torch ou o ultralytics.
+- Carregar qualquer modelo de rosto, roupa, placa ou cor no `essencial`.

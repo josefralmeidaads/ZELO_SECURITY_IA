@@ -7,20 +7,39 @@ com uma linha no `.env`, e desliga apagando a linha.
 
 ## O que entrou
 
-| Variável no `.env`                               | O que faz                                                                                                     | Prompt  |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------- |
-| `CAMERA_VEICULO_EXIGE_MOVIMENTO=ligado`          | Veículo que nunca andou não vira passagem: a caixa da Garagem ("Veículo 50%", avisando toda hora).            | §10     |
-| `CAMERA_DETECCAO_ADAPTATIVA=ligada`              | O teto global (12/s) por atividade: 3/s na câmera parada, até 8/s na câmera com alguém em cena, folga de 5 s. | §21, 69 |
-| `CAMERA_VIDEO_FPS=10`                            | Vídeo do painel a 10/s (ou 15). O painel tem o seletor `fps` ao lado de "reiniciar". A detecção não muda.     | §41     |
-| `CAMERA_YOLO_COMPARTILHADO=ligado`               | Um YOLO para todas as câmeras de mesma forma de imagem; o rastreador continua sendo de cada câmera.           | §31     |
-| `CAMERA_OPENCV_THREADS`, `CAMERA_DECODE_THREADS` | Threads do OpenCV e do decode em software. Vazias = como hoje.                                                | §36     |
-| `CAMERA_DETECCAO_SUBSTREAM=ligado`               | Só no `essencial`: detecta pelo secundário do DVR; o principal só é decodificado com alguém assistindo.       | §35     |
-| `VOICE_CARGA_PREGUICOSA=ligada`                  | O Piper só carrega na primeira fala.                                                                          | §31     |
-| `VOICE_DESCARREGAR_APOS_S=600`                   | E solta a memória depois de 10 min calado.                                                                    | §31     |
+| Variável no `.env`                                                        | O que faz                                                                                                         | Prompt  |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------- |
+| `CAMERA_VEICULO_EXIGE_MOVIMENTO=ligado`                                   | Veículo que nunca andou não vira passagem: a caixa da Garagem ("Veículo 50%", avisando toda hora).                | §10     |
+| `CAMERA_DETECCAO_ADAPTATIVA=ligada`                                       | O teto global (12/s) por atividade: 3/s na câmera parada, até 8/s na câmera com alguém em cena, folga de 5 s.     | §21, 69 |
+| `CAMERA_VIDEO_FPS=10`                                                     | Vídeo do painel a 10/s (ou 15). O painel tem o seletor `fps` ao lado de "reiniciar". A detecção não muda.         | §41     |
+| `CAMERA_YOLO_COMPARTILHADO=ligado`                                        | Um YOLO para todas as câmeras de mesma forma de imagem; o rastreador continua sendo de cada câmera.               | §31     |
+| `CAMERA_TORCH_THREADS=1` (+ `OMP_WAIT_POLICY=PASSIVE`, `KMP_BLOCKTIME=0`) | Threads do torch por cima do perfil (que manda 5). Teste da hipótese H1 do `docs/essencial/BRIEFING.md`.          | §36     |
+| `CAMERA_DETECCAO_SUBSTREAM=ligado`                                        | Só no `essencial` e **só com o secundário do DVR em D1 (704x480) ou maior**: em 352x240 o YOLO vê menos que hoje. | §35     |
+| `VOICE_CARGA_PREGUICOSA=ligada`                                           | O Piper só carrega na primeira fala.                                                                              | §31     |
+| `VOICE_DESCARREGAR_APOS_S=600`                                            | E solta a memória depois de 10 min calado.                                                                        | §31     |
 
 Código: `integrations/camera/desempenho.py`, `objetos_parados.py`,
 `transmissao.py`, `fonte_rtsp.py`, `ponte.py`; `voice/tts/engines/piper.py`;
 `apps/api/.../ponte-da-camera.ts` e `rotas/camera.ts`; `apps/web/src/Camera.tsx`.
+
+## Correções de 2026-10-08 (revisão rigorosa)
+
+- **Adaptativa:** caixas fracas não contam mais como atividade. A caixa da
+  Garagem oscilando em volta de 0,45 deixaria a câmera "ativa" o dia todo.
+- **Veículo parado:** o carro vindo de frente para a câmera (centro parado,
+  caixa crescendo) agora conta como andar; caixa encolhendo aos poucos (alguém
+  entrando na frente) não conta.
+- **Saíram** `CAMERA_OPENCV_THREADS` e `CAMERA_DECODE_THREADS`: não faziam
+  nada aqui (o ultralytics já põe o OpenCV numa thread; o decode é na placa).
+- **Voz:** sem `VOICE_CARGA_PREGUICOSA`, o Piper é exatamente o de antes (sem
+  trava nova).
+- **Novo:** `CAMERA_TORCH_THREADS` e a CPU por programa no
+  `infra\medir-notebook.ps1` (colunas `cpu_por_processo` e `memoria_do_zelo`).
+- **YOLO compartilhado:** a trava cobre o `track` inteiro e serializa o
+  processador das câmeras. **Não testar no sábado**; vai ser refeito (E3 do
+  briefing).
+
+O roteiro do teste no cliente agora é `docs/essencial/SABADO-2026-10-10.md`.
 
 ## O que foi e o que não foi provado
 

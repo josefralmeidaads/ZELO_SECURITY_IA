@@ -16,6 +16,10 @@ Uso, no PowerShell, na pasta do projeto:
   powershell -ExecutionPolicy Bypass -File infra\medir-notebook.ps1 vigiar -Minutos 10 -Rotulo com-painel
 
 Tudo vai para docs\performance\medicoes\<data>-<modo>[-rotulo]\.
+
+Desde 2026-10-08 cada amostra traz tambem a CPU por programa (em % da maquina
+inteira) e a memoria dos programas do Zelo, com os Pythons separados: ponte
+(cameras), voz e casa (Tuya).
 #>
 param(
   [Parameter(Mandatory = $true)][ValidateSet('isolado', 'vigiar')][string]$Modo,
@@ -44,6 +48,11 @@ function Foto-DaMaquina([string]$momento) {
   $linhas += Get-Process | Group-Object ProcessName | ForEach-Object {
     [pscustomobject]@{ n = $_.Name; mb = ($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB }
   } | Sort-Object mb -Descending | Select-Object -First 10 | ForEach-Object { '  {0,-24} {1,6:N0} MB' -f $_.n, $_.mb }
+  # Os Pythons do Zelo separados (ponte, voz, casa): no Get-Process sao todos
+  # "python", e a camera fechada so aparece olhando a ponte sozinha.
+  $porProcesso = Uso-PorProcesso
+  if ($porProcesso[1]) { $linhas += "  zelo: $($porProcesso[1])" }
+  if ($porProcesso[0]) { $linhas += "  cpu: $($porProcesso[0])" }
   # UTF-8 dito com todas as letras: o Tee-Object do PowerShell 5.1 grava UTF-16.
   $linhas | Add-Content (Join-Path $saida 'maquina.txt') -Encoding UTF8
   $linhas | Write-Host
@@ -61,6 +70,45 @@ function Uso-DaPlaca {
     $porPrograma[$chave] = [math]::Round(($porPrograma[$chave] + $a.CookedValue), 1)
   }
   ($porPrograma.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { "$($_.Key)=$($_.Value)%" }) -join ' '
+}
+
+$nucleos = [Environment]::ProcessorCount
+
+function Rotulo-DoPython([int]$id) {
+  # Os Pythons do Zelo pelo que rodam: a ponte das cameras, a voz, a casa.
+  $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue).CommandLine
+  if ($cmd -match 'integrations\.camera\.ponte') { return 'ponte' }
+  if ($cmd -match 'voice\.principal') { return 'voz' }
+  if ($cmd -match 'integrations\.tuya\.ponte') { return 'casa' }
+  if ($cmd -match 'ponte_xtts') { return 'vozp' }
+  return 'python'
+}
+
+function Uso-PorProcesso {
+  # CPU em % da maquina inteira e memoria privada, por programa (2026-10-08).
+  # Sem isto nao da para saber quem enche o processador. Pelo CIM, e nao pelo
+  # Get-Counter: o nome da classe nao muda com o idioma do Windows.
+  try {
+    $lista = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop |
+      Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' }
+    $cpuDe = @{}
+    $memDe = @{}
+    foreach ($p in $lista) {
+      $nome = $p.Name -replace '#\d+$', ''
+      if ($nome -eq 'python' -or $nome -eq 'pythonw') { $nome = Rotulo-DoPython ([int]$p.IDProcess) }
+      $cpuDe[$nome] = $cpuDe[$nome] + ([double]$p.PercentProcessorTime / $nucleos)
+      $memDe[$nome] = $memDe[$nome] + ([double]$p.WorkingSetPrivate / 1MB)
+    }
+    $topo = $cpuDe.GetEnumerator() | Where-Object { $_.Value -ge 1 } |
+      Sort-Object Value -Descending | Select-Object -First 8 |
+      ForEach-Object { '{0}={1:0}%' -f $_.Key, $_.Value }
+    $zelo = @('ponte', 'voz', 'casa', 'node', 'chrome', 'msedge') |
+      Where-Object { $memDe.ContainsKey($_) } |
+      ForEach-Object { '{0}={1:0}MB' -f $_, $memDe[$_] }
+    return @(($topo -join ' '), ($zelo -join ' '))
+  } catch {
+    return @('', '')
+  }
 }
 
 if ($Modo -eq 'isolado') {
@@ -88,7 +136,7 @@ if ($Modo -eq 'isolado') {
   $linhasAntes = if (Test-Path $registro) { (Get-Content $registro -Encoding UTF8).Count } else { 0 }
   Foto-DaMaquina 'inicio'
   $csv = Join-Path $saida 'amostras.csv'
-  'hora;ram_livre_mb;pagefile_mb;cpu_pct;paginas_s;cpu_mhz;limite_pct;placa' | Set-Content $csv -Encoding UTF8
+  'hora;ram_livre_mb;pagefile_mb;cpu_pct;paginas_s;cpu_mhz;limite_pct;placa;cpu_por_processo;memoria_do_zelo' | Set-Content $csv -Encoding UTF8
   $fim = (Get-Date).AddMinutes($Minutos)
   Write-Host "Gravando por $Minutos min (Ctrl+C para parar antes)..." -ForegroundColor Cyan
   while ((Get-Date) -lt $fim) {
@@ -100,7 +148,8 @@ if ($Modo -eq 'isolado') {
     # i5-1235U divide 15 W entre os núcleos e a Iris.
     $pi = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'"
     $mhz = [math]::Round($pi.ProcessorFrequency * $pi.PercentProcessorPerformance / 100)
-    $linha = '{0};{1:N0};{2};{3};{4};{5};{6};{7}' -f (Get-Date -Format 'HH:mm:ss'), ($os.FreePhysicalMemory / 1KB), $pf, $cpu, $pag, $mhz, $pi.PercentPerformanceLimit, (Uso-DaPlaca)
+    $porProcesso = Uso-PorProcesso
+    $linha = '{0};{1:N0};{2};{3};{4};{5};{6};{7};{8};{9}' -f (Get-Date -Format 'HH:mm:ss'), ($os.FreePhysicalMemory / 1KB), $pf, $cpu, $pag, $mhz, $pi.PercentPerformanceLimit, (Uso-DaPlaca), $porProcesso[0], $porProcesso[1]
     Add-Content $csv $linha -Encoding UTF8
     Write-Host $linha
     Start-Sleep -Seconds 8

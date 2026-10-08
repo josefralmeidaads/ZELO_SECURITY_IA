@@ -72,3 +72,13 @@ Estado de dispositivo e transcrição em andamento chegam por **WebSocket**, nã
 ## UI
 
 Componentes shadcn vivem em `packages/ui` e são consumidos daqui. **Não instale shadcn dentro de `apps/web`.**
+
+---
+
+## Console do perfil essencial (2026-10-08)
+
+No `essencial` (o notebook do cliente MR Despachante) o painel vira um
+**console**: segunda entrada do Vite no mesmo build, sem nada de
+`packages/ui/src/hud/`, sem animação em repouso, vídeo só sob demanda e
+mosaico de fotos. Spec: `docs/essencial/specs/E5-console.md` e `E6-video.md`.
+Os outros perfis continuam com o painel de sempre.

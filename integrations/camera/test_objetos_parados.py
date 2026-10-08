@@ -110,3 +110,26 @@ def test_ombro_cobrindo_um_quinto_da_caixa_grande_nao_conta() -> None:
             caixa = _caixa(0.2, 0.4, w=0.6, h=0.5)
         soltos += filtro.filtrar([caixa], passo * 0.2)
     assert soltos == []
+
+
+def test_carro_vindo_de_frente_passa() -> None:
+    filtro = FiltroDeVeiculoParado()
+    soltos = []
+    # O centro fica em (0,5; 0,55); a caixa cresce 12% de área por quadro.
+    lado = 0.12
+    for passo in range(12):
+        caixa = _caixa(0.5 - lado / 2, 0.55 - lado / 2, w=lado, h=lado)
+        soltos += filtro.filtrar([caixa], passo * 0.2)
+        lado *= 1.06
+    assert soltos, "o carro de frente cresceu e não passou"
+
+
+def test_caixa_encolhendo_aos_poucos_continua_retida() -> None:
+    filtro = FiltroDeVeiculoParado()
+    soltos = []
+    largura = 0.4
+    for passo in range(12):
+        # Alguém entrando devagar na frente, pela direita.
+        soltos += filtro.filtrar([_caixa(0.4, 0.4, w=largura, h=0.4)], passo * 0.2)
+        largura *= 0.95
+    assert soltos == []

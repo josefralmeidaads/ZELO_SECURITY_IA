@@ -260,9 +260,9 @@ intervalo, com que atraso e com que palavras
   `CAMERA_SEM_PLACA`/`CAMERA_NUCLEOS` (`_aplicar_emulacao` na ponte, antes do
   torch). Quem define é o `infra/dev.mjs`; sem perfil, tudo como antes. O
   estado da câmera publica `deteccoesPorSegundo` e `yoloNa`.
-- **A foto espera o rosto assentar** (`EscolhaDoRosto`, 2026-10-03, MELHORIA_3.mp4):
+- **A foto espera o rosto assentar** (`EscolhaDoRosto`, 2026-10-03, MELHORIA*3.mp4):
   com a pessoa inteira no quadro, até 2 s escolhendo o quadro de maior
-  _qualidade × firmeza_ — firmeza é o rosto parado **e** igual ao do quadro
+  \_qualidade × firmeza* — firmeza é o rosto parado **e** igual ao do quadro
   anterior. O primeiro quadro é o pior (andando, a compressão estraga o
   rosto), e a `qualidade` sozinha se engana: bloco de compressão é "nítido".
   Sem rosto nenhum em 0,5 s, fotografa como antes.
@@ -330,3 +330,25 @@ pela conexão da câmera e a ponte deixa de codificar (`Transmissao.querer_video
 `_alguem_assiste`). O decode continua, porque é dele que a detecção vive.
 Conexão que não diz nada recebe vídeo, como sempre — a bancada e a depuração
 não mudam. Medição pendente: `docs/performance/auditoria-notebook.md`.
+
+---
+
+## Perfil essencial v2 (2026-10-08)
+
+Plano em `docs/essencial/BRIEFING.md`; o caminho da câmera em
+`docs/essencial/specs/E3-pipeline.md` e a memória da câmera fechada em
+`E4-cameras-fechadas.md`. Regras de quem mexe na ponte para o `essencial`:
+
+- **Desligado = hoje.** Variáveis `CAMERA_*` novas ficam na tabela de
+  `camera/desempenho.py` e no `.env.example`.
+- **Lógica pura em módulo só com stdlib**, com teste (`desempenho.py`,
+  `objetos_parados.py`); a `Transmissao` se testa com o PyAV de mentira
+  (`test_aux_transmissao.py`).
+- **Nada de reconhecimento no `essencial`:** `Rostos`, `LeitorDePlacas`, cor
+  e ampliada não carregam.
+- **O YOLO no OpenVINO não precisa das threads do torch** (hipótese H1):
+  `CAMERA_TORCH_THREADS` passa por cima do perfil para o teste.
+- **Veículo que nunca andou não avisa** (`CAMERA_VEICULO_EXIGE_MOVIMENTO`,
+  `objetos_parados.py`): a caixa de papelão da Garagem era "Veículo 50%".
+- **A reserva de YOLOs** (`_RESERVA_DE_YOLOS`) é o que segura memória de
+  câmera fechada; mexer nela só pelo protocolo da E4, testado na RTX primeiro.

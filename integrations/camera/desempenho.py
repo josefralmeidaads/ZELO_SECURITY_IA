@@ -14,7 +14,8 @@ Só stdlib: este módulo é testado sem PyAV, torch nem OpenCV
 | `CAMERA_DETECCAO_ATIVA`         | 8          | teto da câmera com alguém em cena            |
 | `CAMERA_DETECCAO_FOLGA_S`       | 5          | quanto a câmera segue "ativa" depois do alvo |
 | `CAMERA_YOLO_COMPARTILHADO`     | desligado  | um YOLO para todas as câmeras (§31)          |
-| `CAMERA_OPENCV_THREADS`         | 0 (padrão) | `cv2.setNumThreads` na ponte (§36)           |
+| `CAMERA_TORCH_THREADS`          | 0 (perfil) | threads do torch por cima do perfil (H1)     |
+| `CAMERA_VEICULO_EXIGE_MOVIMENTO`| desligado  | veículo que nunca andou não avisa            |
 | `CAMERA_VIDEO_FPS`              | 0 (todos)  | quadros/s do vídeo para quem assiste (§41)   |
 | `CAMERA_DETECCAO_SUBSTREAM`     | desligado  | detecção pelo secundário do DVR (§35)        |
 """

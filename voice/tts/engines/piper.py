@@ -131,6 +131,12 @@ class SintetizadorPiper:
         desperdício mesmo aqui, e é o que impediria a voz privada de aproveitar
         os 151ms que D22 mediu.
         """
+        if self._taxa is None:
+            # Sem preguiça: exatamente como sempre foi — sem trava, o modelo
+            # já carregado no construtor.
+            for pedaco in self._voz.synthesize(texto):
+                yield np.asarray(pedaco.audio_int16_array, dtype=np.int16)
+            return
         with self._trava:  # quem solta a voz ociosa espera a frase acabar
             voz = self._carregar()
             self._ultima_fala = time.monotonic()

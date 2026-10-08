@@ -248,24 +248,14 @@ FPS_DO_VIDEO = fps_valido(int(numero("CAMERA_VIDEO_FPS", 0))) or 0
 DETECCAO_PELO_SUBSTREAM = ligado("CAMERA_DETECCAO_SUBSTREAM") and not RECONHECIMENTO
 # Veículo que nunca andou não vira passagem (a caixa da Garagem, 2026-10-07).
 VEICULO_EXIGE_MOVIMENTO = ligado("CAMERA_VEICULO_EXIGE_MOVIMENTO")
-# Threads do decode em software (o `hevc`/`h264` sem placa); 0 = o do FFmpeg,
-# que usa todos os núcleos.
-THREADS_DO_DECODE = int(numero("CAMERA_DECODE_THREADS", 0))
-# Threads do OpenCV na ponte; 0 = como o ultralytics deixa (ele chama
-# `cv2.setNumThreads(0)` ao ser importado: o OpenCV já roda numa thread só).
-THREADS_DO_OPENCV = int(numero("CAMERA_OPENCV_THREADS", 0))
-
-
-def aplicar_threads_do_opencv() -> None:
-    """Reaplica o `CAMERA_OPENCV_THREADS` — o import do ultralytics o desfaz."""
-    if THREADS_DO_OPENCV <= 0:
-        return
-    try:
-        import cv2
-
-        cv2.setNumThreads(THREADS_DO_OPENCV)
-    except Exception as erro:  # noqa: BLE001 — sem OpenCV, nada a limitar
-        print(f"[camera] não consegui limitar as threads do OpenCV: {erro}")
+# Threads do torch **por cima do perfil** (o perfil grava `CAMERA_YOLO_THREADS`
+# e ganha do `.env`). No notebook o perfil manda 5 — metade das 12 menos 1 —,
+# pensando no YOLO no processador. Com o YOLO no OpenVINO, o torch só faz contas
+# pequenas do pré e do pós-processamento, e o pool dele pode ficar girando à
+# espera de trabalho entre uma detecção e outra (hipótese H1 do
+# `docs/essencial/BRIEFING.md`: uma câmera ocupou 9,1 núcleos na bancada).
+# 0 = o do perfil, como sempre. O teste de sábado (2026-10-10) usa 1.
+TORCH_THREADS = int(numero("CAMERA_TORCH_THREADS", 0))
 
 # Exceções seguidas, sem nenhum quadro ainda, para desistir de um
 # decodificador. Sem NVIDIA, o `hevc_cuvid` é criado sem erro e só falha ao
@@ -326,7 +316,6 @@ class _YoloEmprestado:
     ) -> None:
         from ultralytics import YOLO  # importa torch: segundos, só aqui
 
-        aplicar_threads_do_opencv()
         # Compartilhado (`CAMERA_YOLO_COMPARTILHADO`): uma inferência por vez,
         # e quantas câmeras o usam agora.
         self.trava = threading.Lock()
@@ -695,8 +684,6 @@ def _criar_decodificador(
                 )
             else:
                 contexto = av.CodecContext.create(nome, "r")
-                if nome in ("hevc", "h264") and THREADS_DO_DECODE > 0:
-                    contexto.thread_count = THREADS_DO_DECODE
         except Exception:  # noqa: BLE001 — próximo candidato
             continue
         # Sem LOW_DELAY o cuvid segura até 4 quadros antes de entregar o
@@ -1885,8 +1872,11 @@ class Transmissao:
         try:
             import torch
 
-            if THREADS_DO_YOLO > 0:
-                torch.set_num_threads(THREADS_DO_YOLO)
+            threads = TORCH_THREADS or THREADS_DO_YOLO
+            if threads > 0:
+                torch.set_num_threads(threads)
+            if TORCH_THREADS:
+                print(f"[camera] torch com {threads} thread(s) (CAMERA_TORCH_THREADS)")
             if pelo_openvino:
                 na_placa = (emprestado.aparelho or "").startswith("GPU")
             else:
@@ -1960,10 +1950,11 @@ class Transmissao:
                 if self._parados is not None and self._veiculos:
                     self._veiculos = self._filtrar_parados(self._veiculos)
                 if DETECCAO_ADAPTATIVA:
+                    # Só o que passou pelos pisos e pelo filtro do parado. As
+                    # caixas fracas ficam de fora: a caixa da Garagem, oscilando
+                    # em volta de 0,45, deixaria a câmera "ativa" o dia todo.
                     _AGENDA.observar(
-                        self,
-                        bool(self._pessoas or self._veiculos or self._fracos),
-                        time.monotonic(),
+                        self, bool(self._pessoas or self._veiculos), time.monotonic()
                     )
 
                 agora = time.monotonic()

@@ -1,3 +1,8 @@
+> **Substituído em 2026-10-08** para o perfil `essencial` por
+> [`docs/essencial/BRIEFING.md`](../../essencial/BRIEFING.md). Fica aqui como
+> histórico: o que dele continua valendo está listado no briefing (§9), e o
+> resto foi descartado por medição ou por decisão do Jose.
+
 # ZELO_SECURITY_IA —
 
 > **Nome oficial do projeto:** ZELO_SECURITY_IA SUPER PROMPT DE AUDITORIA E OTIMIZAÇÃO PARA NOTEBOOK INTEL

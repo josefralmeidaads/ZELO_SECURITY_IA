@@ -17,6 +17,10 @@ desde a âncora. A âncora volta para a caixa atual a cada passo **brusco** —
 a caixa que muda de tamanho (`proporcao`) ou de formato (`formato`) de uma vez:
 é a pessoa passando na frente da caixa de papelão, que corta um pedaço dela e
 devolve no quadro seguinte. Carro andando muda de tamanho aos poucos.
+
+**Vindo de frente** (2026-10-08): o carro que entra direto na direção da
+câmera mal desloca o centro, mas cresce. Crescer `crescimento` vezes (área)
+desde a âncora, aos poucos, também é andar. Encolher não conta.
 Tremida do detector não soma: a conta é do deslocamento líquido, não do
 caminho percorrido.
 
@@ -79,8 +83,10 @@ class FiltroDeVeiculoParado:
         formato: tuple[float, float] = (0.85, 1.18),
         esquecer_s: float = 30.0,
         sobreposicao: float = 0.5,
+        crescimento: float = 1.5,
     ) -> None:
         self._deslocamento = deslocamento
+        self._crescimento = crescimento
         self._proporcao = proporcao
         self._formato = formato
         self._esquecer_s = esquecer_s
@@ -152,7 +158,17 @@ class FiltroDeVeiculoParado:
             # detector pegou só um pedaço. Não é andar — recomeça a conta daqui.
             visto.ancora = veiculo
             return
+        if _area(veiculo) / _area(visto.ancora) < self._proporcao[0]:
+            # Encolheu aos poucos desde a âncora: alguém entrando devagar na
+            # frente. O centro anda junto, e isso não é o objeto andar.
+            visto.ancora = veiculo
+            return
         cx, cy = _centro(veiculo)
         ax, ay = _centro(visto.ancora)
         if ((cx - ax) ** 2 + (cy - ay) ** 2) ** 0.5 >= self._deslocamento:
+            visto.andou = True
+        elif _area(veiculo) / _area(visto.ancora) >= self._crescimento:
+            # Vindo de frente para a câmera: o centro quase não anda, mas a
+            # caixa cresce aos poucos. Só crescer conta — encolher aos poucos
+            # é o mais comum de uma pessoa entrando na frente da caixa.
             visto.andou = True

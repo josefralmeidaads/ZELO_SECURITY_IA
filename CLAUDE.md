@@ -4,17 +4,18 @@ Contexto central do **ZELO_SECURITY_IA** — agente pessoal de voz com personali
 
 Regras específicas ficam nos `CLAUDE.md` das subpastas — o Claude Code os carrega ao trabalhar nelas.
 
-| Área                            | Arquivo                  |
-| ------------------------------- | ------------------------ |
-| Painel web                      | `apps/web/CLAUDE.md`     |
-| Orquestrador e domínio          | `apps/api/CLAUDE.md`     |
-| Design system                   | `packages/ui/CLAUDE.md`  |
-| Voz (wake word, STT, TTS)       | `voice/CLAUDE.md`        |
-| Integrações de casa             | `integrations/CLAUDE.md` |
-| Infra e deploy                  | `infra/CLAUDE.md`        |
-| Plano completo e justificativas | `docs/planejamento.md`   |
-| Direção de UI/UX                | `docs/ui-referencia.md`  |
-| Itens abertos fora do roadmap   | `docs/pendencias.md`     |
+| Área                            | Arquivo                      |
+| ------------------------------- | ---------------------------- |
+| Painel web                      | `apps/web/CLAUDE.md`         |
+| Orquestrador e domínio          | `apps/api/CLAUDE.md`         |
+| Design system                   | `packages/ui/CLAUDE.md`      |
+| Voz (wake word, STT, TTS)       | `voice/CLAUDE.md`            |
+| Integrações de casa             | `integrations/CLAUDE.md`     |
+| Infra e deploy                  | `infra/CLAUDE.md`            |
+| Plano completo e justificativas | `docs/planejamento.md`       |
+| Direção de UI/UX                | `docs/ui-referencia.md`      |
+| Itens abertos fora do roadmap   | `docs/pendencias.md`         |
+| **Perfil essencial (cliente)**  | `docs/essencial/BRIEFING.md` |
 
 ---
 
@@ -137,6 +138,28 @@ Revisado em `docs/decisoes.md`. A ordem prioriza **ver o agente conversando ante
 
 - Verifique a fase do roadmap. Pular fases gera retrabalho.
 - Leia o `CLAUDE.md` da subpasta onde vai trabalhar.
+
+## Perfil `essencial` — o Zelo do cliente (2026-10-08)
+
+O `essencial` roda no notebook do **MR Despachante** (i5-1235U, Iris Xe, 8 GB),
+não na RTX daqui. O plano é `docs/essencial/BRIEFING.md`; as frentes,
+`docs/essencial/specs/`; o `ANALISE_PERFORMANCE.md` antigo foi para
+`docs/performance/historico/` e não vale mais para o `essencial`.
+
+- **Branch:** o cliente roda a `mr_despachante_teste_performance`. Trabalho
+  novo nasce na `mr_despachante_teste_performance_aux` (ou a partir dela) e só
+  vai para a do cliente depois de medido lá.
+- **Desligado = hoje:** toda mudança do `essencial` fica atrás do perfil ou de
+  uma variável; sem ela, nada muda — nem nos outros perfis.
+- **Escopo:** pessoa e veículo (carro, moto, veículo), campainha, invasão,
+  push, WhatsApp e Alarme Intelbras. **Sem** rosto, roupa, biometria, placa,
+  cor, voz (Piper, Whisper, wake word, XTTS), Ollama, Tuya e Alexa.
+- **Fixo por decisão:** a biblioteca do WhatsApp (`whatsapp-web.js`) não
+  muda; torch e ultralytics ficam.
+- **Câmera fechada não ocupa memória**, em nenhum perfil (spec E4).
+- **Medir antes e depois** (`infra\medir-notebook.ps1`); sem ganho, sai.
+- Agents `essencial-*` em `.claude/agents/`; skills `perfil-essencial`,
+  `medir-no-notebook` e `teste-no-cliente` em `.claude/skills/`.
 
 ## Não faça sem pedido explícito
 

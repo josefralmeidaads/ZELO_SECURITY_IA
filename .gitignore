@@ -88,7 +88,11 @@ venv/
 
 # === Ferramentas ===
 # Reinstalável: npx ui-ux-pro-max-cli init --ai claude
-.claude/skills/
+# As skills do próprio projeto (perfil essencial, 2026-10-08) entram no Git.
+.claude/skills/*
+!.claude/skills/perfil-essencial/
+!.claude/skills/medir-no-notebook/
+!.claude/skills/teste-no-cliente/
 .claude/settings.local.json
 .vscode/
 .idea/

@@ -131,3 +131,14 @@ orçamento fora.
 A execução no dispositivo fica **fora** do caminho crítico — o agente fala antes de a luz responder.
 
 Acima disso o agente "parece travado" e a experiência degrada rápido. Prefira modelo menor com resposta rápida a modelo grande com resposta lenta — em assistente de voz, latência pesa mais que qualidade.
+
+---
+
+## Perfil essencial (2026-10-08)
+
+Decisão do Jose: no `essencial` o pipeline de voz **deixa de subir** — nem
+escuta, nem Piper — e a campainha e a sirene tocam no console do painel. **A
+implementar** (hoje o `essencial` ainda sobe a voz em modo só avisos). Spec:
+`docs/essencial/specs/E2-servicos.md`. `VOICE_CARGA_PREGUICOSA` e
+`VOICE_DESCARREGAR_APOS_S` (Piper só na primeira fala) ficam para o perfil
+`baixo`.

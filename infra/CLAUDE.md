@@ -145,3 +145,17 @@ Isso não é organização — é a proteção que impede material privado e dad
 - **taxa de desambiguação** — se sobe, o problema costuma estar na nomeação dos dispositivos
 - **falhas de dispositivo** — distingue problema de rede de problema de integração
 - **saídas de dado pessoal para nuvem** — quantas, quais fatos, autorizadas ou negadas
+
+---
+
+## Perfil essencial enxuto (2026-10-08)
+
+**A implementar (frente E2):** no `essencial`, o `dev.mjs` vai subir só a
+ponte das câmeras, a API e o console — **sem** casa (Tuya), voz e XTTS, sem
+conferir Ollama e sem cobrar `voice/.venv`, `casa.json` nem a voz do Piper.
+Até lá, o `essencial` ainda sobe a casa e a voz (só avisos). Spec:
+`docs/essencial/specs/E2-servicos.md`.
+
+`medir-notebook.ps1` grava, desde 2026-10-08, a CPU e a memória por programa
+(com os Pythons do Zelo separados: ponte, voz, casa). Como medir: skill
+`.claude/skills/medir-no-notebook/`.
