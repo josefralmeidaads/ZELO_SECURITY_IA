@@ -4,10 +4,11 @@ Atualizado em 2026-10-08. Zelo (ZELO_SECURITY_IA) no notebook do cliente MR Desp
 
 ## Branches
 
-| Branch                                 | Situação                                              |
-| -------------------------------------- | ----------------------------------------------------- |
-| `mr_despachante_teste_performance`     | A do cliente, rodando (`5dffc6c`). **Não é tocada.**  |
-| `mr_despachante_teste_performance_aux` | Testes e o `essencial` v2. Tudo desligado por padrão. |
+| Branch                                 | Situação                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `mr_despachante_teste_performance`     | A do cliente, rodando (`5dffc6c`). **Não é tocada.**                       |
+| `mr_despachante_teste_performance_aux` | Testes e o `essencial` v2. Tudo desligado por padrão.                      |
+| `mr_despachante_essencial_v2`          | A aux + E2, E3.2, E3.6, E4, E5, E6 (`0c828d8`). Não verificada com `pnpm`. |
 
 ## Decisões do Jose (2026-10-08)
 
@@ -60,10 +61,21 @@ Fases: **F0 sábado 2026-10-10** (coleta) → F1 (E1, E2, E3, E4) → F2 (E5, E6
 - `integrations.camera.gravar_fluxo`: diz o que o DVR manda e grava clipes.
 - Agents `essencial-medidor`, `essencial-ponte`, `essencial-console`, `essencial-revisor`; skills `perfil-essencial`, `medir-no-notebook`, `teste-no-cliente`; regras novas nos `CLAUDE.md`.
 
-## Pendências fora do `essencial`
+## Na branch `mr_despachante_essencial_v2` (2026-10-08)
 
-- `voice/principal.py`, linha 233: `ditando` não está definido (achado no lint de 2026-10-08).
+Como testar, passo a passo: `docs/essencial/V2-COMO-TESTAR.md`.
+
+- **E4** `CAMERA_YOLO_RESERVA_S`: YOLO de câmera fechada sai após o prazo (só OpenVINO; torch com `CAMERA_YOLO_RESERVA_TORCH`). Carga e soltura sob a mesma trava. **Não vai ao cliente** antes das provas na RTX e na Iris.
+- **E3.2** `CAMERA_DETECCAO_NO_TAMANHO_DO_MODELO`: a detecção converte direto em 640x360; a foto continua cheia; o decodificador espera o quadro guardado.
+- **E6:** vídeo do painel pausa escondido ou 3 min parado; sem mosaico de vídeo no `essencial`.
+- **E2:** sem casa (Tuya) e sem Alexa no `essencial`; `casa.json` não é cobrado.
+- **E3.6:** zona de ignorar por câmera (cinza), em todos os perfis; caixa quase inteira dentro some.
+- **E5:** console do `essencial` (`apps/web/src/essencial/`), escolhido pelo perfil; `?painel=completo` volta ao de sempre. Mosaico de **fotos** por `/camera/miniatura/:id`.
+- Voz: o `--so-ouvir` não dá mais `NameError` (era a pendência fora do `essencial`).
+- Revisão independente feita: corrigidos lint (import sem uso, `Date.now()` no render), quadro da E3.2 sobrevivendo ao decodificador, trava da E4, zona de ignorar com PTZ seguindo, push ouvido desde a abertura.
 
 ## Próximo passo
 
-Sábado, 2026-10-10, no cliente: roteiro `docs/essencial/SABADO-2026-10-10.md` (também exportado como arquivo). Depois, mandar as medições, as fotos e as anotações para comparar.
+1. Sexta, no PC: bloco 1 do `V2-COMO-TESTAR.md` (`pnpm verificar`, build, pytest, console com `?painel=console`).
+2. Sábado, 2026-10-10, no cliente: roteiro `docs/essencial/SABADO-2026-10-10.md` na aux; a v2 só no bloco 10b (B), se o passo 1 estiver verde.
+3. Depois, mandar as medições, as fotos e as anotações para comparar.
