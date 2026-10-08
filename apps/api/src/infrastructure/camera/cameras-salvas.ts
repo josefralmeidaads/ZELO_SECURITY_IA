@@ -31,6 +31,8 @@ export type FonteDaCamera = (
   id: string
   zonaDaPorta?: string
   zonaDeInvasao?: string
+  /** Vazia ou ausente: a ponte não ignora nada. */
+  zonaDeIgnorar?: string
   abaixar?: boolean
   /** Só quando `false`: ausente, a ponte vigia. */
   vigiarPessoas?: boolean
@@ -134,6 +136,12 @@ export class CamerasSalvas {
         camera.zonaDeInvasaoDesligada === true
           ? ''
           : (camera.zonaDeInvasao ?? ''),
+      // Sempre presente, como a de invasão: o `definirZona` da ponte troca o
+      // campo no lugar, e a fonte seguinte compara igual (spec E3.6).
+      zonaDeIgnorar:
+        camera.zonaDeIgnorarDesligada === true
+          ? ''
+          : (camera.zonaDeIgnorar ?? ''),
       ...(camera.abaixar === true ? { abaixar: true } : {}),
       ...(camera.vigiarPessoas === false ? { vigiarPessoas: false } : {}),
       ...(camera.vigiarVeiculos === false ? { vigiarVeiculos: false } : {}),

@@ -684,6 +684,28 @@ def encosta(pessoa: Pessoa, zona: tuple[Ponto, ...]) -> bool:
     )
 
 
+# Quanto da caixa precisa estar dentro da zona de ignorar para ela sumir: 24
+# dos 30 pontos do `PONTOS_DO_CORPO` (uma coluna inteira da grade pode ficar
+# de fora — a caixa do YOLO raramente coincide com o desenho).
+FRACAO_PARA_IGNORAR = 0.8
+
+
+def coberta(caixa: Pessoa, zona: tuple[Ponto, ...], fracao: float = FRACAO_PARA_IGNORAR) -> bool:
+    """A caixa está (quase) inteira dentro da zona de ignorar (spec E3.6).
+
+    O contrário do `encosta`: lá, qualquer parte do corpo na zona conta; aqui,
+    só some o que está quase todo dentro dela. É o expositor do Canal 3
+    ("Pessoa 67%") ou a caixa de papelão da Garagem, desenhados com folga em
+    volta. Quem passa na frente deles é maior que o desenho, ou sai dele, e
+    continua contando.
+    """
+    pontos = sum(
+        dentro((caixa.x + caixa.w * fx, caixa.y + caixa.h * fy), zona)
+        for fx, fy in PONTOS_DO_CORPO
+    )
+    return pontos >= fracao * len(PONTOS_DO_CORPO)
+
+
 @dataclass(frozen=True, slots=True)
 class NaPorta:
     """Alguém chegou à porta. `motivo`: `entrou` (passou pela grade) ou `parada`."""

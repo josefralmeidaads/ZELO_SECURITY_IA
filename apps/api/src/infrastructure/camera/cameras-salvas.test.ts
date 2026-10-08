@@ -33,6 +33,7 @@ test('sem nada salvo, a Entrada pela Yoosee é a ativa', () => {
     id: 'entrada',
     // Sem desenho, a Entrada fica com a zona da porta do `.env` (ausente).
     zonaDeInvasao: '',
+    zonaDeIgnorar: '',
   })
 })
 
@@ -65,6 +66,7 @@ test('a senha fica guardada, nunca vai ao painel, e edição vazia a mantém', (
     // usar a do `.env`.
     zonaDaPorta: '',
     zonaDeInvasao: '',
+    zonaDeIgnorar: '',
   })
 })
 
@@ -104,6 +106,24 @@ test('zona apagada vai vazia à ponte; desligada também, mas o desenho fica sal
   assert.equal(fonte.zonaDeInvasao, '')
   const salva = cameras.listar().find((camera) => camera.id === quintal.id)
   assert.equal(salva?.zonaDeInvasao, '0.5,0.5;0.6,0.5;0.6,0.6')
+})
+
+test('a zona de ignorar vai à ponte; desligada vai vazia e o desenho fica salvo', () => {
+  const cameras = new CamerasSalvas(memoria())
+  const canal3 = cameras.salvar({
+    nome: 'Canal 3',
+    tipo: 'rtsp',
+    ip: '10.0.0.30',
+    zonaDeIgnorar: '0.05,0.2;0.3,0.2;0.3,0.8;0.05,0.8',
+  })
+  assert.equal(
+    cameras.fonte(cameras.ativar(canal3.id)).zonaDeIgnorar,
+    '0.05,0.2;0.3,0.2;0.3,0.8;0.05,0.8',
+  )
+  cameras.trocar({ ...canal3, zonaDeIgnorarDesligada: true })
+  const desligada = cameras.listar().find((camera) => camera.id === canal3.id)
+  assert.equal(desligada && cameras.fonte(desligada).zonaDeIgnorar, '')
+  assert.equal(desligada?.zonaDeIgnorar, '0.05,0.2;0.3,0.2;0.3,0.8;0.05,0.8')
 })
 
 test('a câmera ativa não pode ser removida', () => {

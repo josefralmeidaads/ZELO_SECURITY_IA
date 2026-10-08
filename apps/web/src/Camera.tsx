@@ -5,6 +5,7 @@ import {
   AMBAR,
   AUDIO,
   AZUL,
+  CINZA,
   QUADRO_CHAVE,
   ROTULO_DO_VEICULO,
   VERDE,
@@ -121,7 +122,8 @@ export function Camera({
   // lê pelo ref — ele não re-renderiza o React a cada quadro.
   const [rascunho, setRascunho] = useState<[number, number][] | undefined>()
   const rascunhoRef = useRef(rascunho)
-  // Qual zona: a da campainha (âmbar) ou a de invasão (vermelha, sirene).
+  // Qual zona: a da campainha (âmbar), a de invasão (vermelha, sirene) ou a
+  // de ignorar (cinza: o que fica dentro dela não conta — spec E3.6).
   const [tipoDaZona, setTipoDaZona] = useState<TipoDeZona>('porta')
   const tipoDaZonaRef = useRef(tipoDaZona)
   // Como desenhar (2026-10-02): **retas** — cada clique é um canto, e a
@@ -265,6 +267,7 @@ export function Camera({
     // A zona da porta e se a câmera está na posição dela — chegam no `estado`.
     let zona: readonly (readonly number[])[] | null = null
     let zonaDeInvasao: readonly (readonly number[])[] | null = null
+    let zonaDeIgnorar: readonly (readonly number[])[] | null = null
     let zonaNoLugar: boolean | null = null
     let deslocamento: readonly number[] = [0, 0]
 
@@ -336,6 +339,18 @@ export function Camera({
             },
           )
         }
+        if (zonaDeIgnorar !== null) {
+          desenharZona(
+            contexto,
+            noChao(zonaDeIgnorar),
+            largura,
+            altura,
+            cores,
+            {
+              tipo: 'ignorar',
+            },
+          )
+        }
       }
       desenharPessoas(contexto, daqui, largura, altura, cores)
 
@@ -403,6 +418,7 @@ export function Camera({
         if (evento.tipo === 'estado') {
           zona = evento.zonaDaPorta ?? null
           zonaDeInvasao = evento.zonaDeInvasao ?? null
+          zonaDeIgnorar = evento.zonaDeIgnorar ?? null
           zonaNoLugar = evento.zonaNoLugar ?? null
           deslocamento = evento.zonaDeslocamento ?? [0, 0]
           setEstado(evento)
@@ -672,6 +688,14 @@ export function Camera({
                 setTipoDaZona('invasao')
               }}
             />
+            <Controle
+              rotulo="ignorar"
+              titulo="Zona de ignorar (cinza): o que fica inteiro dentro dela não avisa — desenhe com folga em volta do objeto, fora do caminho das pessoas"
+              ativo={tipoDaZona === 'ignorar'}
+              aoClicar={() => {
+                setTipoDaZona('ignorar')
+              }}
+            />
             <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
             <Controle
               rotulo="retas"
@@ -718,18 +742,14 @@ export function Camera({
             />
             <Controle
               rotulo="apagar"
-              titulo={
-                tipoDaZona === 'invasao'
-                  ? 'Apagar a zona de invasão desta câmera'
-                  : 'Apagar a zona da porta desta câmera'
-              }
+              titulo={`Apagar a zona ${NOME_DA_ZONA[tipoDaZona]} desta câmera`}
               aoClicar={() => {
                 salvarZona([])
               }}
             />
             <Controle
               rotulo="apagar todas"
-              titulo="Apagar a zona da porta e a de invasão desta câmera"
+              titulo="Apagar todas as zonas desta câmera: porta, invasão e ignorar"
               aoClicar={() => {
                 if (ativa === undefined) return
                 pedirAsCameras({
@@ -893,17 +913,22 @@ export function Camera({
           <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
           <Controle
             rotulo="zona"
-            titulo="Desenhar uma zona: a da campainha (âmbar) ou a de invasão (vermelha, sirene)"
+            titulo="Desenhar uma zona: a da campainha (âmbar), a de invasão (vermelha, sirene) ou a de ignorar (cinza)"
             ativo={rascunho !== undefined}
             aoClicar={() => {
               setRascunho((atual) => (atual === undefined ? [] : undefined))
             }}
           />
           {/* Cada zona desenhada liga e desliga sem perder o desenho: vigiar
-              só a porta, só a invasão, ou as duas (2026-10-02). */}
-          {(['porta', 'invasao'] as const).map((qual) => {
+              só a porta, só a invasão, ou as duas (2026-10-02); e a de
+              ignorar (spec E3.6). */}
+          {(['porta', 'invasao', 'ignorar'] as const).map((qual) => {
             const desenho =
-              qual === 'porta' ? ativa?.zonaDaPorta : ativa?.zonaDeInvasao
+              qual === 'porta'
+                ? ativa?.zonaDaPorta
+                : qual === 'invasao'
+                  ? ativa?.zonaDeInvasao
+                  : ativa?.zonaDeIgnorar
             if (
               ativa === undefined ||
               desenho === undefined ||
@@ -914,16 +939,18 @@ export function Camera({
             const ligada =
               qual === 'porta'
                 ? ativa.zonaDaPortaDesligada !== true
-                : ativa.zonaDeInvasaoDesligada !== true
-            const nome = qual === 'porta' ? 'porta' : 'invasão'
+                : qual === 'invasao'
+                  ? ativa.zonaDeInvasaoDesligada !== true
+                  : ativa.zonaDeIgnorarDesligada !== true
+            const nome = ROTULO_DA_ZONA[qual]
             return (
               <Controle
                 key={qual}
                 rotulo={nome}
                 titulo={
                   ligada
-                    ? `Desligar a zona ${qual === 'porta' ? 'da porta' : 'de invasão'} (o desenho fica salvo)`
-                    : `Ligar a zona ${qual === 'porta' ? 'da porta' : 'de invasão'}`
+                    ? `Desligar a zona ${NOME_DA_ZONA[qual]} (o desenho fica salvo)`
+                    : `Ligar a zona ${NOME_DA_ZONA[qual]}`
                 }
                 ativo={ligada}
                 aoClicar={() => {
@@ -1490,7 +1517,27 @@ function Controle({
 
 // --- Protocolo e desenho --------------------------------------------------
 
-type TipoDeZona = 'porta' | 'invasao'
+type TipoDeZona = 'porta' | 'invasao' | 'ignorar'
+
+/** "a zona …" — nos títulos dos botões. */
+const NOME_DA_ZONA: Record<TipoDeZona, string> = {
+  porta: 'da porta',
+  invasao: 'de invasão',
+  ignorar: 'de ignorar',
+}
+
+/** O rótulo curto: no botão de ligar e por cima do desenho. */
+const ROTULO_DA_ZONA: Record<TipoDeZona, string> = {
+  porta: 'porta',
+  invasao: 'invasão',
+  ignorar: 'ignorar',
+}
+
+const COR_DA_ZONA: Record<TipoDeZona, string> = {
+  porta: AMBAR,
+  invasao: VERMELHO,
+  ignorar: CINZA,
+}
 type Ferramenta = 'retas' | 'retangulo'
 
 /** Distância (de 0 a 1) do primeiro canto em que o clique fecha a zona. */
@@ -1623,7 +1670,7 @@ function desenharZona(
   },
 ): void {
   const escala = altura / 540
-  const cor = tipo === 'invasao' ? VERMELHO : AMBAR
+  const cor = COR_DA_ZONA[tipo]
   contexto.save()
   contexto.strokeStyle = cor
   contexto.fillStyle = cor
@@ -1636,8 +1683,9 @@ function desenharZona(
   })
   if (!rascunho || zona.length >= 3) contexto.closePath()
   contexto.stroke()
-  if (!rascunho && tipo === 'invasao') {
-    // Um véu vermelho por dentro: a de invasão se vê de longe.
+  if (!rascunho && tipo !== 'porta') {
+    // Um véu por dentro: a de invasão se vê de longe; a de ignorar mostra
+    // a área em que nada conta.
     contexto.globalAlpha = 0.12
     contexto.fill()
     contexto.globalAlpha = 1
@@ -1675,7 +1723,7 @@ function desenharZona(
   contexto.font = `600 ${String(Math.round(13 * escala))}px ${cores.fonte}`
   contexto.textBaseline = 'bottom'
   contexto.fillText(
-    tipo === 'invasao' ? 'invasão' : 'porta',
+    ROTULO_DA_ZONA[tipo],
     x * largura + 4 * escala,
     y * altura - 3 * escala,
   )

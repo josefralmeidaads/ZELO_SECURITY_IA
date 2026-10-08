@@ -18,7 +18,9 @@ sozinho dentro dela) quanto para um vídeo da câmera direto.
     py -V:3.12 -m integrations.camera.depurar_video ERRO_2.mp4 --camera Quintal
 
 A zona e a referência da âncora vêm do que está salvo para a câmera (o banco
-em `apps/api/dados/`). Sem `--camera`, use `--zona "x,y;x,y;…"`.
+em `apps/api/dados/`). Sem `--camera`, use `--zona "x,y;x,y;…"`. A zona de
+ignorar (`--ignorar`, ou a salva) tira a pessoa quase inteira dentro dela,
+como a ponte: ela aparece cinza e não toca nada.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ import cv2
 import numpy as np
 
 from .ancora import AncoraDaZona, comparar, miniatura
-from .protocolo import PONTOS_DO_CORPO, VigiaDaPorta, dentro, encosta, ler_zona
+from .protocolo import PONTOS_DO_CORPO, VigiaDaPorta, coberta, dentro, encosta, ler_zona
 
 RAIZ = Path(__file__).resolve().parents[2]
 DADOS = RAIZ / "apps" / "api" / "dados"
@@ -47,6 +49,7 @@ VERMELHO = (38, 38, 220)
 AZUL = (235, 99, 37)
 VERDE = (74, 163, 22)
 BRANCO = (255, 255, 255)
+CINZA = (160, 160, 160)
 
 
 @dataclass
@@ -54,6 +57,7 @@ class Camera:
     nome: str
     zona: tuple | None = None
     invasao: tuple | None = None
+    ignorar: tuple | None = None
     referencia: Path | None = None
 
 
@@ -82,6 +86,7 @@ def camera_salva(nome: str) -> Camera:
                 nome=salva["nome"],
                 zona=ler_zona(salva.get("zonaDaPorta", "")),
                 invasao=ler_zona(salva.get("zonaDeInvasao", "")),
+                ignorar=ler_zona(salva.get("zonaDeIgnorar", "")),
                 referencia=referencia if referencia.is_file() else None,
             )
     raise SystemExit(f"nenhuma câmera salva com o nome {nome!r}")
@@ -146,18 +151,21 @@ def anotar(bgr: np.ndarray, quadro: Quadro, camera: Camera, indice: int) -> np.n
         _poligono(imagem, camera.zona, AMBAR, "porta")
     if camera.invasao and no_lugar:
         _poligono(imagem, camera.invasao, VERMELHO, "invasao")
+    if camera.ignorar and no_lugar:
+        _poligono(imagem, camera.ignorar, CINZA, "ignorar")
     for pessoa in quadro.pessoas:
         x1, y1 = int(pessoa["x"] * largura), int(pessoa["y"] * altura)
         x2 = int((pessoa["x"] + pessoa["w"]) * largura)
         y2 = int((pessoa["y"] + pessoa["h"]) * altura)
-        cv2.rectangle(imagem, (x1, y1), (x2, y2), AZUL, 3)
+        cor = CINZA if pessoa.get("ignorada") else AZUL
+        cv2.rectangle(imagem, (x1, y1), (x2, y2), cor, 3)
         cv2.putText(
             imagem,
-            f"#{pessoa['id']} {pessoa['c']:.0%}",
+            f"#{pessoa['id']} {pessoa['c']:.0%}" + (" ignorada" if pessoa.get("ignorada") else ""),
             (x1 + 4, y1 + 34),
             cv2.FONT_HERSHEY_SIMPLEX,
             1.1,
-            AZUL,
+            cor,
             3,
         )
         # Os pontos do corpo que a campainha testa: verde = dentro de alguma zona.
@@ -243,6 +251,11 @@ def depurar(
         bgr = cv2.resize(bgr, (1920, 1080))
         # Pessoas e veículos desde 2026-10-02; aqui, só as pessoas.
         pessoas, _ = T.Transmissao._inferir(_SoMedida(), modelo, bgr)  # noqa: SLF001
+        # A zona de ignorar, como na ponte: some antes de qualquer vigia. Aqui
+        # ela fica no quadro, marcada, para ver o que a ponte jogou fora.
+        ignoradas = {
+            id(p) for p in pessoas if camera.ignorar and coberta(p, camera.ignorar)
+        }
         quadro = Quadro(
             t=round(t, 3),
             pessoas=[
@@ -255,10 +268,12 @@ def depurar(
                     "id": p.id,
                     "na_porta": bool(camera.zona and encosta(p, camera.zona)),
                     "na_invasao": bool(camera.invasao and encosta(p, camera.invasao)),
+                    "ignorada": id(p) in ignoradas,
                 }
                 for p in pessoas
             ],
         )
+        pessoas = [p for p in pessoas if id(p) not in ignoradas]
         if ancora.referencia is not None and t - ultima_ancora >= 0.5:
             ultima_ancora = t
             medida = comparar(ancora.referencia, miniatura(bgr))
@@ -314,6 +329,7 @@ def main() -> None:
     argumentos.add_argument("--camera", help="nome da câmera salva (zona e âncora)")
     argumentos.add_argument("--zona", default="", help='"x,y;x,y;…" da campainha')
     argumentos.add_argument("--invasao", default="", help='"x,y;x,y;…" da invasão')
+    argumentos.add_argument("--ignorar", default="", help='"x,y;x,y;…" da zona de ignorar')
     argumentos.add_argument("--recorte", help="x,y,largura,altura do vídeo na gravação")
     argumentos.add_argument("--fps", type=float, default=15.0, help="a taxa da ponte")
     argumentos.add_argument("--saida", type=Path, help="pasta de saída")
@@ -331,6 +347,8 @@ def main() -> None:
         camera.zona = ler_zona(args.zona)
     if args.invasao:
         camera.invasao = ler_zona(args.invasao)
+    if args.ignorar:
+        camera.ignorar = ler_zona(args.ignorar)
     recorte = tuple(int(v) for v in args.recorte.split(",")) if args.recorte else None
     saida = args.saida or SAIDA_PADRAO / args.video.stem
     print(f"[depurar] {args.video.name} → {saida}")

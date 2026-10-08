@@ -123,6 +123,8 @@ class Fonte:
     abaixar: bool = False
     # A zona de invasão ("x,y;x,y;…"); vazia = nenhuma.
     zona_de_invasao: str = ""
+    # A zona de ignorar (spec E3.6), no mesmo formato; vazia = nenhuma.
+    zona_de_ignorar: str = ""
     # O que esta câmera vigia (2026-10-02): pessoas, veículos, ou os dois.
     # Fora da comparação: mudar o que se vigia não reabre a câmera — a
     # transmissão aberta troca na hora (`definir_alvos`).
@@ -134,11 +136,13 @@ class Fonte:
         nome = str(pedido.get("nome") or NOME)[:40]
         zona = pedido.get("zonaDaPorta")
         invasao = pedido.get("zonaDeInvasao")
+        ignorar = pedido.get("zonaDeIgnorar")
         extras = {
             "id": str(pedido.get("id") or "padrao")[:64],
             "zona": zona if isinstance(zona, str) else None,
             "abaixar": pedido.get("abaixar") is True,
             "zona_de_invasao": invasao if isinstance(invasao, str) else "",
+            "zona_de_ignorar": ignorar if isinstance(ignorar, str) else "",
             "pessoas": pedido.get("vigiarPessoas") is not False,
             "veiculos": pedido.get("vigiarVeiculos") is not False,
         }
@@ -236,6 +240,7 @@ class Gerente:
                     pessoas=fonte.pessoas,
                     veiculos=fonte.veiculos,
                     rtsp_transporte=fonte.transporte,
+                    zona_de_ignorar=fonte.zona_de_ignorar,
                 )
                 vaga.transmissao.iniciar()
             else:
@@ -358,7 +363,8 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                     else:
                         transmissao.mover(str(pedido["direcao"]))
                 elif pedido.get("tipo") == "zona" and isinstance(pedido.get("zona"), str):
-                    qual = "invasao" if pedido.get("qual") == "invasao" else "porta"
+                    qual = pedido.get("qual")
+                    qual = qual if qual in ("invasao", "ignorar") else "porta"
                     transmissao.definir_zona(pedido["zona"], qual)
                 elif pedido.get("tipo") == "alvos":
                     transmissao.definir_alvos(

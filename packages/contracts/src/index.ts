@@ -1246,9 +1246,15 @@ export const CameraConfiguradaSchema = z.object({
   zonaDaPorta: z.string().optional(),
   /** A zona de invasão, no mesmo formato: quem pisa nela dispara a sirene. */
   zonaDeInvasao: z.string().optional(),
+  /**
+   * A zona de ignorar (spec E3.6), no mesmo formato: o que fica quase inteiro
+   * dentro dela não conta — o expositor, a caixa de papelão.
+   */
+  zonaDeIgnorar: z.string().optional(),
   /** Desenhada e guardada, mas fora da vigia — o dono desligou. */
   zonaDaPortaDesligada: z.boolean().optional(),
   zonaDeInvasaoDesligada: z.boolean().optional(),
+  zonaDeIgnorarDesligada: z.boolean().optional(),
   /** Abaixar a câmera até o fim ao abrir, para a zona cair sempre no mesmo chão. */
   abaixar: z.boolean().optional(),
   /** O que esta câmera vigia. Ausente: vigia (pessoas e veículos). */
@@ -1463,19 +1469,19 @@ export const PedidoDeCamerasSchema = z.discriminatedUnion('tipo', [
   }),
   /**
    * A zona desenhada no vídeo. `qual`: a da campainha (`porta`, o padrão), a
-   * de invasão, ou `todas` (só para apagar). Vazia: a zona some.
+   * de invasão, a de ignorar, ou `todas` (só para apagar). Vazia: a zona some.
    */
   z.object({
     tipo: z.literal('zona'),
     id: z.string(),
     zonaDaPorta: z.string(),
-    qual: z.enum(['porta', 'invasao', 'todas']).optional(),
+    qual: z.enum(['porta', 'invasao', 'ignorar', 'todas']).optional(),
   }),
   /** Ligar ou desligar uma zona sem apagar o desenho. */
   z.object({
     tipo: z.literal('zonaLigada'),
     id: z.string(),
-    qual: z.enum(['porta', 'invasao']),
+    qual: z.enum(['porta', 'invasao', 'ignorar']),
     ligada: z.boolean(),
   }),
   /**

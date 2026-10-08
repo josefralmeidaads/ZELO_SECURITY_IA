@@ -80,6 +80,29 @@ const ESPERA_MAXIMA_DA_PROCURA_MS = 60 * 60_000
 /** Onde a última busca do dono fica guardada, ao lado das câmeras salvas. */
 const ULTIMA_BUSCA = 'camera.busca'
 
+/**
+ * As zonas que o dono desenha numa câmera: onde o desenho fica salvo, a marca
+ * de desligada, e como a resposta a chama.
+ */
+const ZONAS = {
+  porta: {
+    campo: 'zonaDaPorta',
+    desligada: 'zonaDaPortaDesligada',
+    nome: 'da porta',
+  },
+  invasao: {
+    campo: 'zonaDeInvasao',
+    desligada: 'zonaDeInvasaoDesligada',
+    nome: 'de invasão',
+  },
+  // Spec E3.6: o que fica quase inteiro dentro dela não conta.
+  ignorar: {
+    campo: 'zonaDeIgnorar',
+    desligada: 'zonaDeIgnorarDesligada',
+    nome: 'de ignorar',
+  },
+} as const
+
 interface Guardado {
   ler(chave: string): string | null
   gravar(chave: string, valor: string): void
@@ -819,24 +842,29 @@ export function registrarRotasDeCameras(
         if (salva === undefined) return
         const qual = pedido.qual ?? 'porta'
         if (qual === 'todas') {
-          // As duas de uma vez — e desenhar de novo começa ligada.
+          // Todas de uma vez — e desenhar de novo começa ligada.
           const {
             zonaDaPortaDesligada: _p,
             zonaDeInvasaoDesligada: _i,
+            zonaDeIgnorarDesligada: _g,
             ...resto
           } = salva
-          cameras.trocar({ ...resto, zonaDaPorta: '', zonaDeInvasao: '' })
+          cameras.trocar({
+            ...resto,
+            zonaDaPorta: '',
+            zonaDeInvasao: '',
+            zonaDeIgnorar: '',
+          })
           aoVivo.ponte(salva.id)?.definirZona('', 'porta')
           aoVivo.ponte(salva.id)?.definirZona('', 'invasao')
+          aoVivo.ponte(salva.id)?.definirZona('', 'ignorar')
           responder(
             true,
-            `Zonas da ${salva.nome} apagadas: nada de campainha nem sirene nela.`,
+            `Zonas da ${salva.nome} apagadas: nada de campainha, sirene nem área ignorada nela.`,
           )
           break
         }
-        const campo = qual === 'invasao' ? 'zonaDeInvasao' : 'zonaDaPorta'
-        const desligada =
-          qual === 'invasao' ? 'zonaDeInvasaoDesligada' : 'zonaDaPortaDesligada'
+        const { campo, desligada, nome } = ZONAS[qual]
         // Vazia fica salva **vazia**: ausente, a ponte usava a do `.env`, e a
         // zona apagada voltava (2026-10-02). Desenhada de novo, nasce ligada.
         const { [desligada]: _desligada, ...resto } = salva
@@ -845,30 +873,25 @@ export function registrarRotasDeCameras(
         responder(
           true,
           pedido.zonaDaPorta === ''
-            ? `Zona ${qual === 'invasao' ? 'de invasão' : 'da porta'} da ${salva.nome} apagada.`
+            ? `Zona ${nome} da ${salva.nome} apagada.`
             : qual === 'invasao'
               ? `Zona de invasão da ${salva.nome} salva: quem pisar nela dispara a sirene.`
-              : `Zona da porta da ${salva.nome} salva.`,
+              : qual === 'ignorar'
+                ? `Zona de ignorar da ${salva.nome} salva: o que ficar inteiro dentro dela não avisa.`
+                : `Zona da porta da ${salva.nome} salva.`,
         )
         break
       }
       case 'zonaLigada': {
         const salva = cameras.listar().find((item) => item.id === pedido.id)
         if (salva === undefined) return
-        const campo =
-          pedido.qual === 'invasao'
-            ? 'zonaDeInvasaoDesligada'
-            : 'zonaDaPortaDesligada'
+        const { campo: desenhada, desligada: campo, nome } = ZONAS[pedido.qual]
         const { [campo]: _antiga, ...resto } = salva
         cameras.trocar(pedido.ligada ? resto : { ...resto, [campo]: true })
-        const desenho =
-          (pedido.qual === 'invasao'
-            ? salva.zonaDeInvasao
-            : salva.zonaDaPorta) ?? ''
+        const desenho = salva[desenhada] ?? ''
         aoVivo
           .ponte(salva.id)
           ?.definirZona(pedido.ligada ? desenho : '', pedido.qual)
-        const nome = pedido.qual === 'invasao' ? 'de invasão' : 'da porta'
         responder(
           true,
           pedido.ligada

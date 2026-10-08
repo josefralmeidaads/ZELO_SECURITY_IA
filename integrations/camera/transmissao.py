@@ -58,6 +58,7 @@ from .protocolo import (
     Seguidor,
     VigiaDaPorta,
     VigiaDePessoa,
+    coberta,
     herdar_identidade,
     ler_zona,
     encosta,
@@ -980,6 +981,7 @@ class Transmissao:
         pessoas: bool = True,
         veiculos: bool = True,
         rtsp_transporte: str = "",
+        zona_de_ignorar: str = "",
     ) -> None:
         self._obter_credencial = obter_credencial
         # "udp" ou "tcp", o desta câmera; vazio = o do `.env` (`fonte_rtsp`).
@@ -1056,6 +1058,10 @@ class Transmissao:
             if zona_invadida
             else None
         )
+        # A zona de ignorar (spec E3.6): caixa quase inteira dentro dela some
+        # da detecção — nem aviso, nem atividade, nem overlay. Sem desenho, nada.
+        self._ignorar = ler_zona(zona_de_ignorar) if zona_de_ignorar else None
+        self._ignoradas = 0
         self._abaixar = abaixar
         # A detecção pelo secundário do DVR (`CAMERA_DETECCAO_SUBSTREAM`): o
         # endereço dele, se esta câmera tiver um; e se ele já está entregando
@@ -1073,7 +1079,7 @@ class Transmissao:
         self._ancora = AncoraDaZona(PASTA_DE_ZONAS / f"{_seguro(chave)}{sufixo}.png")
         self._fixar_em: float | None = None
         self._ultima_ancora = 0.0
-        if (self._porta or self._invasao) is not None and self._ancora.referencia is None:
+        if self._tem_zona() and self._ancora.referencia is None:
             # Sem referência ainda: tira quando a câmera assentar — depois de
             # abaixar até o fim, se for o caso.
             espera = ASSENTAR_S + (PASSOS_PARA_ABAIXAR * INTERVALO_DO_GIRO_S if abaixar else 0)
@@ -1419,29 +1425,52 @@ class Transmissao:
         """A zona desenhada no painel, na hora. Vazia: a zona deixa de existir
         — as duas. (A da porta voltava à do `.env`, e apagar não apagava.)
 
-        Desenhada agora, sobre o vídeo de agora: esta é a posição dela — das
-        duas, que dividem a mesma câmera. A referência sai do próximo quadro.
+        Desenhada agora, sobre o vídeo de agora: esta é a posição dela — de
+        todas, que dividem a mesma câmera. A referência sai do próximo quadro.
+        `qual`: `porta`, `invasao` ou `ignorar` (spec E3.6).
         """
+        zona = ler_zona(texto) if texto else None
         if qual == "invasao":
-            zona = ler_zona(texto) if texto else None
             self._invasao = (
                 VigiaDaPorta(zona, intervalo_s=INTERVALO_DA_INVASAO_S)
                 if zona
                 else None
             )
+        elif qual == "ignorar":
+            self._ignorar = zona
         else:
-            zona = ler_zona(texto) if texto else None
             self._porta = VigiaDaPorta(zona) if zona else None
         self._ancora.esquecer()
-        alguma = (self._porta or self._invasao) is not None
-        self._fixar_em = time.monotonic() if alguma else None
-        print(f"[camera] zona {'de invasão' if qual == 'invasao' else 'da porta'}: "
-              f"{len(zona) if zona else 0} pontos")
+        self._fixar_em = time.monotonic() if self._tem_zona() else None
+        nome = {"invasao": "de invasão", "ignorar": "de ignorar"}.get(qual, "da porta")
+        print(f"[camera] zona {nome}: {len(zona) if zona else 0} pontos")
         self._publicar_estado()
+
+    def _tem_zona(self) -> bool:
+        """Alguma zona desenhada — é o que liga a âncora."""
+        return any(z is not None for z in (self._porta, self._invasao, self._ignorar))
+
+    def _tirar_ignorados(self, caixas: list[Pessoa]) -> list[Pessoa]:
+        """Tira o que está quase inteiro na zona de ignorar (spec E3.6).
+
+        Com a câmera girada a zona não vale, como as outras: nada some. No
+        lugar, com o pequeno desvio do motor, a caixa volta ao chão do desenho.
+        """
+        zona = self._ignorar  # lida uma vez: o painel pode trocá-la agora
+        if zona is None or not caixas:
+            return caixas
+        if self._ancora.referencia is not None and not self._ancora.alinhada:
+            return caixas
+        dx, dy = self._ancora.dx, self._ancora.dy
+
+        def no_chao(caixa: Pessoa) -> Pessoa:
+            return replace(caixa, x=caixa.x - dx, y=caixa.y - dy) if dx or dy else caixa
+
+        return [caixa for caixa in caixas if not coberta(no_chao(caixa), zona)]
 
     def _conferir_posicao(self, bgr, agora: float) -> None:  # noqa: ANN001
         """A câmera está onde a zona foi desenhada? Meio em meio segundo."""
-        if self._porta is None and self._invasao is None:
+        if not self._tem_zona():
             return
         if self._fixar_em is not None:
             if agora >= self._fixar_em and self._ancora.fixar(bgr):
@@ -1723,6 +1752,8 @@ class Transmissao:
             "zonaDeInvasao": (
                 [list(p) for p in self._invasao.zona] if self._invasao else None
             ),
+            # Cinza: o que fica quase inteiro dentro dela não conta (E3.6).
+            "zonaDeIgnorar": [list(p) for p in self._ignorar] if self._ignorar else None,
             # A câmera está na posição em que a zona foi desenhada? `None`
             # enquanto não há referência. O deslocamento é quanto a cena andou
             # — o painel desenha a zona acompanhando.
@@ -2124,15 +2155,27 @@ class Transmissao:
                     # GPU sai agora, na thread em que o decodificador vive.
                     quadro = None
                     marca = self._metricas.anotar("bgr", marca)
-                    self._pessoas, self._veiculos = self._inferir(modelo, bgr)
+                    pessoas, veiculos = self._inferir(modelo, bgr)
                     self._metricas.anotar("track", marca)
                     self._deteccoes.append(time.monotonic())
                 except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
                     print(f"[camera] detecção falhou num quadro: {erro}")
                     self._soltar_quadro_da_foto()
                     continue
-                if self._parados is not None and self._veiculos:
-                    self._veiculos = self._filtrar_parados(self._veiculos)
+                # Os filtros antes de publicar: a thread do encode desenha o
+                # que estiver em `_pessoas`/`_veiculos`, e não pode ver a caixa
+                # que vai sumir.
+                if self._ignorar is not None:
+                    vistas = len(pessoas) + len(veiculos)
+                    pessoas = self._tirar_ignorados(pessoas)
+                    veiculos = self._tirar_ignorados(veiculos)
+                    self._fracos = self._tirar_ignorados(self._fracos)
+                    self._ignoradas = vistas - len(pessoas) - len(veiculos)
+                else:
+                    self._ignoradas = 0
+                if self._parados is not None and veiculos:
+                    veiculos = self._filtrar_parados(veiculos)
+                self._pessoas, self._veiculos = pessoas, veiculos
                 if DETECCAO_ADAPTATIVA:
                     # Só o que passou pelos pisos e pelo filtro do parado. As
                     # caixas fracas ficam de fora: a caixa da Garagem, oscilando
@@ -2178,6 +2221,11 @@ class Transmissao:
                         *(
                             [f"{self._parados.retidos} parado(s) ignorado(s)"]
                             if self._parados is not None and self._parados.retidos
+                            else []
+                        ),
+                        *(
+                            [f"{self._ignoradas} na zona de ignorar"]
+                            if self._ignoradas
                             else []
                         ),
                     ]

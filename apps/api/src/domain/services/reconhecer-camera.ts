@@ -21,11 +21,17 @@ export interface CameraSalva {
   /** A zona de invasão: quem pisa nela dispara a sirene (2026-10-02). */
   readonly zonaDeInvasao?: string
   /**
+   * A zona de ignorar (spec E3.6): o que fica quase inteiro dentro dela não
+   * conta — o expositor do Canal 3, a caixa de papelão da Garagem.
+   */
+  readonly zonaDeIgnorar?: string
+  /**
    * Zona desenhada, mas desligada (2026-10-02): fica salva e some da ponte —
    * vigiar só com a da porta, só com a de invasão, ou com as duas.
    */
   readonly zonaDaPortaDesligada?: boolean
   readonly zonaDeInvasaoDesligada?: boolean
+  readonly zonaDeIgnorarDesligada?: boolean
   readonly abaixar?: boolean
   /**
    * O que a câmera vigia (2026-10-02): pessoas, veículos ou os dois.

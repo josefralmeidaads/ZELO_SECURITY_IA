@@ -420,11 +420,19 @@ export class PonteDaCamera implements ControleDaCamera {
   }
 
   /**
-   * A zona da porta desenhada no painel, aplicada na hora: a ponte troca a
-   * vigia sem reabrir a câmera.
+   * A zona desenhada no painel — da porta, de invasão ou de ignorar —,
+   * aplicada na hora: a ponte troca a vigia sem reabrir a câmera.
    */
-  definirZona(zona: string, qual: 'porta' | 'invasao' = 'porta'): void {
-    const campo = qual === 'invasao' ? 'zonaDeInvasao' : 'zonaDaPorta'
+  definirZona(
+    zona: string,
+    qual: 'porta' | 'invasao' | 'ignorar' = 'porta',
+  ): void {
+    const campo =
+      qual === 'invasao'
+        ? 'zonaDeInvasao'
+        : qual === 'ignorar'
+          ? 'zonaDeIgnorar'
+          : 'zonaDaPorta'
     // Vazia continua no campo: sem ele, a próxima conexão com a ponte caía na
     // zona do `.env`, e a zona apagada voltava (2026-10-02).
     if (this.#fonte !== undefined)

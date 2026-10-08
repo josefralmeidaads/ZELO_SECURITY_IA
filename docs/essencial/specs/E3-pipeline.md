@@ -61,7 +61,8 @@ Cada item: o que muda, o que se espera, como provar. **Tudo atrás do perfil
   até 8/s na câmera com gente, folga de 5 s; o que sobra do teto não é gasto.
   Corrigida em 2026-10-08: caixa fraca não conta como atividade.
 - **Falta:** o expositor do Canal 3 ("Pessoa 67%") deixa a câmera ativa para
-  sempre → zona de ignorar (3.6).
+  sempre → zona de ignorar (3.6, implementada: o que ela tira não conta como
+  atividade).
 - **Depois:** ligada por padrão no `essencial`, teto total recalculado para 3
   câmeras pela medição.
 - **Prova:** linha de métricas com "teto N/s adaptativo"; campainha e chegada
@@ -84,14 +85,42 @@ Cada item: o que muda, o que se espera, como provar. **Tudo atrás do perfil
 - **Veículo parado** (aux, `CAMERA_VEICULO_EXIGE_MOVIMENTO`): veículo que
   nunca andou não vira passagem. Corrigido em 2026-10-08 para o carro vindo de
   frente. Ligado por padrão no `essencial` depois do sábado.
-- **Zona de ignorar** (novo): por câmera, desenhada no Config. Câmera como as
-  outras zonas. Caixa com a base dentro dela não conta para nada (nem aviso,
-  nem atividade, nem overlay). É o caminho para o expositor e qualquer objeto
-  fixo que o modelo confunda. Para **pessoa** não existe filtro automático de
-  parado: atendente atrás do balcão também fica parado.
+- **Zona de ignorar**: por câmera, desenhada no Config. Câmera como as
+  outras zonas. Caixa **quase inteira** dentro dela não conta para nada (nem
+  aviso, nem atividade, nem overlay). É o caminho para o expositor e qualquer
+  objeto fixo que o modelo confunda. Para **pessoa** não existe filtro
+  automático de parado: atendente atrás do balcão também fica parado.
+- **Implementado** na `mr_despachante_essencial_v2` (2026-10-08), em todos os
+  perfis — sem desenho, nada muda:
+  - **A regra** (`protocolo.coberta`): 24 dos 30 pontos do `PONTOS_DO_CORPO`
+    (grade 5x5 da caixa + a base) dentro da zona. Não é "a base dentro"
+    (o rascunho acima): quem passa **na frente** do expositor é maior que o
+    desenho e continua contando; só some o que cabe nele. É o contrário do
+    `encosta` das outras zonas, de propósito.
+  - **Onde** (`Transmissao._tirar_ignorados`): logo depois do `track`, antes
+    do filtro do veículo parado, da agenda adaptativa e de publicar as caixas
+    ao overlay — pessoas, veículos e as caixas fracas do relance. O
+    rastreador continua vendo tudo (as trilhas não mudam).
+  - **Câmera girada:** a zona não vale e nada some, como a campainha. Uma
+    zona de ignorar sozinha também liga a âncora.
+  - **Caminho:** `zonaDeIgnorar` e `zonaDeIgnorarDesligada` na câmera salva
+    (contrato `CameraConfigurada`); `qual: 'ignorar'` nos pedidos `zona` e
+    `zonaLigada`; a fonte da ponte leva `zonaDeIgnorar` sempre (vazia =
+    nenhuma), como a de invasão; a ponte troca na hora
+    (`definir_zona(..., "ignorar")`). "Apagar todas" apaga as três.
+  - **Painel:** botão "ignorar" no editor de zonas, desenho cinza com véu, e
+    liga/desliga sem perder o desenho, como as outras.
+  - **Log:** a linha de métricas ganha `N na zona de ignorar`. O
+    `depurar_video` lê a zona salva (ou `--ignorar`) e mostra a caixa
+    ignorada em cinza.
+  - Testes: `test_zona_de_ignorar.py`, `cameras-salvas.test.ts`,
+    `ponte-da-camera.test.ts`.
+  - **Cuidado de uso:** desenhe com folga em volta do objeto e **fora do
+    caminho das pessoas**. Quem para inteiro dentro da zona some enquanto
+    estiver lá.
 - **Prova:** a caixa da Garagem e o expositor sem aviso por 1 h; uma pessoa
-  passando pela zona de ignorar no caminho da porta ainda é avisada se pisar
-  fora dela.
+  passando na frente do expositor ainda é avisada; a linha de métricas do
+  Canal 3 com `teto 3.0/s` (agenda adaptativa) com a loja vazia.
 
 ## 3.7 Rótulos do veículo
 

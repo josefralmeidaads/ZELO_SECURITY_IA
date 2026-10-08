@@ -26,6 +26,9 @@ export const AMBAR = '#f59e0b'
 /** A zona de invasão: vermelha — é a da sirene. */
 export const VERMELHO = '#dc2626'
 
+/** A zona de ignorar (spec E3.6): cinza — o que fica dentro não conta. */
+export const CINZA = '#9ca3af'
+
 export interface EstadoDaCamera {
   tipo?: 'estado'
   fase: string
@@ -51,6 +54,8 @@ export interface EstadoDaCamera {
   zonaDaPorta?: number[][] | null
   /** A zona de invasão — a sirene. */
   zonaDeInvasao?: number[][] | null
+  /** A zona de ignorar: o que fica quase inteiro dentro dela não conta. */
+  zonaDeIgnorar?: number[][] | null
   /** A câmera está onde a zona foi desenhada? `null`: ainda sem referência. */
   zonaNoLugar?: boolean | null
   /** Quanto a cena andou desde o desenho, de 0 a 1 — a zona acompanha. */

@@ -172,6 +172,27 @@ test('o FPS do vídeo escolhido no painel vai à ponte, e só uma vez por valor'
   }
 })
 
+test('a zona de ignorar vai à ponte com o qual dela (spec E3.6)', async () => {
+  const falsa = await ponteFalsa()
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    const sair = ponte.assistir(painel())
+    ponte.definirZona('0.05,0.2;0.3,0.2;0.3,0.8', 'ignorar')
+    const daZona = (): unknown[] =>
+      falsa.recebidas.filter((mensagem) => mensagem.tipo === 'zona')
+    for (let volta = 0; volta < 200 && daZona().length < 1; volta += 1) {
+      await new Promise((pronto) => setTimeout(pronto, 5))
+    }
+
+    assert.deepEqual(daZona(), [
+      { tipo: 'zona', zona: '0.05,0.2;0.3,0.2;0.3,0.8', qual: 'ignorar' },
+    ])
+    sair()
+  } finally {
+    await falsa.encerrar()
+  }
+})
+
 test('o painel escondido pausa o próprio vídeo: a ponte para de codificar e volta com quadro-chave', async () => {
   const falsa = await ponteFalsa()
   const ponte = new PonteDaCamera(falsa.url)
@@ -190,7 +211,10 @@ test('o painel escondido pausa o próprio vídeo: a ponte para de codificar e vo
     assert.equal(ponte.semVideo, false)
     await falsa.chegaram(4)
     assert.deepEqual(doVideo(falsa.recebidas), [false, true])
-    assert.equal(falsa.recebidas[falsa.recebidas.length - 1]?.tipo, 'quadro-chave')
+    assert.equal(
+      falsa.recebidas[falsa.recebidas.length - 1]?.tipo,
+      'quadro-chave',
+    )
     sair()
   } finally {
     await falsa.encerrar()

@@ -350,6 +350,10 @@ Plano em `docs/essencial/BRIEFING.md`; o caminho da câmera em
   `CAMERA_TORCH_THREADS` passa por cima do perfil para o teste.
 - **Veículo que nunca andou não avisa** (`CAMERA_VEICULO_EXIGE_MOVIMENTO`,
   `objetos_parados.py`): a caixa de papelão da Garagem era "Veículo 50%".
+- **Zona de ignorar** (spec E3.6, todos os perfis, por câmera): caixa quase
+  inteira dentro dela (`protocolo.coberta`, 24 de 30 pontos) some antes de
+  qualquer vigia, da agenda e do overlay. O contrário do `encosta` das zonas
+  de campainha e invasão — não troque um pelo outro.
 - **A reserva de YOLOs** (`_RESERVA_DE_YOLOS`) é o que segura memória de
   câmera fechada. Com `CAMERA_YOLO_RESERVA_S`, o YOLO sem câmera sai depois
   do prazo pela `_soltar_reserva_vencida` (sob a trava da compilação, coleta
