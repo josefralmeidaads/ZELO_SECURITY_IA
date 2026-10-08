@@ -134,6 +134,11 @@ export function montarCameraEAvisos(
   const link = new LinkPublico(preferencias, ambiente.PUBLICO_URL)
   const push = new AvisoPorPush(preferencias, (id) => link.url(id))
   const whatsapp = new AvisoPorWhatsApp(join(dados, 'whatsapp'), preferencias)
+  // Perfil `essencial` (spec E2, 2026-10-08): só push, WhatsApp, a voz dos
+  // avisos e o alarme. A Alexa existe para as rotas do painel responderem
+  // "desligada", mas não toca nem retoma a sessão — nenhuma conexão com a
+  // Amazon, nenhum proxy de login, nenhum timer.
+  const semAlexa = ambiente.ZELO_PERFIL === 'essencial'
   const alexa = new CampainhaDaAlexa(join(dados, 'alexa'), {
     dispositivos: ambiente.ALEXA_DISPOSITIVOS,
     som: ambiente.ALEXA_SOM,
@@ -165,7 +170,8 @@ export function montarCameraEAvisos(
       // A zona de invasão: a sirene no lugar do "dim-dom".
       sirene: (frase: string) => falarComSom(frase, { sirene: true }),
     },
-    alexa,
+    // No `essencial` a Alexa fica de fora: nem toca, nem conecta (spec E2).
+    ...(semAlexa ? [] : [alexa]),
   ]
   const relogio = new RelogioDoSistema()
   // O perfil `essencial` não reconhece ninguém: a foto é informativa e
@@ -813,6 +819,7 @@ export function montarCameraEAvisos(
     push,
     whatsapp,
     alexa,
+    semAlexa,
     // Marcar a vigilância passa pelas câmeras salvas: a que entra sem nada
     // para detectar volta a detectar pessoas e veículos.
     camera: {
@@ -933,7 +940,7 @@ export function montarCameraEAvisos(
   // (2026-10-01: o `autenticacao.test.ts` preso por 8 minutos).
   if (ambiente.NODE_ENV !== 'test') {
     void whatsapp.retomar()
-    alexa.retomar()
+    if (!semAlexa) alexa.retomar()
   }
   // A sessão da Alexa arma um timer de renovação de 4 dias: sem soltá-lo, o
   // servidor fechado (o `tsx watch`, os testes) não encerra o processo.

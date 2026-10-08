@@ -116,6 +116,11 @@ export interface DependenciasDeNotificacoes {
   readonly push: AvisoPorPush
   readonly whatsapp: AvisoPorWhatsApp
   readonly alexa: CampainhaDaAlexa
+  /**
+   * Perfil `essencial` (spec E2): a Alexa fica de fora — o painel pedir para
+   * conectar não abre o proxy de login da Amazon. Ausente: como sempre.
+   */
+  readonly semAlexa?: boolean
   /** Todas as câmeras: a vigilância contínua liga e desliga as de uma vez. */
   readonly camera: {
     vigiar(ligada: boolean, cameras?: readonly string[] | null): void
@@ -183,6 +188,7 @@ export function registrarRotasDeNotificacoes(
     push,
     whatsapp,
     alexa,
+    semAlexa = false,
     camera,
     preferencias,
     passagens,
@@ -600,6 +606,7 @@ export function registrarRotasDeNotificacoes(
         whatsapp.definirNumeros(pedido.numeros)
         return
       case 'alexa.conectar':
+        if (semAlexa) return
         // Sem sessão, o endereço do login chega pelo evento `mudou`.
         alexa.conectar()
         return

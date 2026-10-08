@@ -221,6 +221,16 @@ const LEVE = process.env['ZELO_LEVE'] === '1'
 const PORTA_DO_COMPILADO = 4173
 const WEB_URL = `http://${WEB_LOCAL}:${LEVE ? PORTA_DO_COMPILADO : 5173}`
 const PONTE_CASA = process.env['PONTE_CASA_URL'] ?? 'http://127.0.0.1:8787'
+const CASA_JSON = join(RAIZ, 'integrations', 'tuya', 'casa.json')
+
+/**
+ * A casa (Tuya) sobe com este perfil? No `essencial`, não (spec E2,
+ * 2026-10-08): o cliente não tem luzes Tuya, e a ponte é um Python a mais no
+ * notebook de 8 GB. Nos outros perfis — e sem perfil gravado —, como sempre.
+ */
+function casaLigada(perfil = perfilAtual) {
+  return perfil?.perfil !== 'essencial'
+}
 const OLLAMA_URL = process.env['OLLAMA_URL'] ?? 'http://127.0.0.1:11434'
 // Funções e não constantes: trocar o perfil no painel troca o modelo, a
 // conversa e a escuta com o `pnpm dev` no ar.
@@ -347,7 +357,10 @@ function morrer(mensagem, comoResolver) {
  * Cada checagem responde uma pergunta que, se ignorada, vira um erro obscuro
  * lá na frente. A mensagem sempre diz o comando que resolve.
  */
-async function conferirPreRequisitos({ comOllama = true } = {}) {
+async function conferirPreRequisitos({
+  comOllama = true,
+  comCasa = casaLigada(),
+} = {}) {
   if (!existsSync(PYTHON)) {
     morrer(
       `Ambiente Python não encontrado em ${PYTHON}`,
@@ -355,8 +368,8 @@ async function conferirPreRequisitos({ comOllama = true } = {}) {
     )
   }
 
-  const casa = join(RAIZ, 'integrations', 'tuya', 'casa.json')
-  if (!existsSync(casa)) {
+  // No `essencial` a casa não sobe, e o `casa.json` não é cobrado (E2).
+  if (comCasa && !existsSync(CASA_JSON)) {
     morrer(
       'A casa não está configurada (integrations/tuya/casa.json).',
       'Copie integrations/tuya/casa.exemplo.json para casa.json e preencha. Ele fica fora do Git: local_key é credencial.',
@@ -901,12 +914,19 @@ async function subirVozPrivada() {
  * `trocarPerfil` sobe o resto com ele.
  */
 async function principalEsperandoEscolha() {
-  await conferirPreRequisitos({ comOllama: false })
+  // Sem perfil gravado ainda (a primeira vez), o `casa.json` não é cobrado
+  // aqui: quem escolher o `essencial` não precisa dele. A troca de perfil
+  // (`acertarCasa`) sobe a casa depois, se o perfil escolhido usar.
+  await conferirPreRequisitos({
+    comOllama: false,
+    comCasa: perfilAtual !== null && casaLigada(),
+  })
 
-  log('casa', 'subindo…')
-  subir('casa', PYTHON, ['-u', '-m', 'integrations.tuya.ponte'])
-  await esperarResponder(`${PONTE_CASA}/saude`, 'casa', 20)
-  log('ok', `Ponte da casa no ar em ${PONTE_CASA}`)
+  if (casaLigada() && existsSync(CASA_JSON)) {
+    await subirCasa()
+  } else if (!casaLigada()) {
+    log('ok', 'Perfil essencial: a casa (Tuya) não sobe.')
+  }
 
   // A API desta espera não conversa (o Ollama pode nem existir) e diz ao
   // painel que está esperando: é o que faz a primeira tela aparecer.
@@ -950,10 +970,12 @@ async function principal() {
   // A casa primeiro: a API lista os dispositivos no primeiro comando, e uma
   // ponte que ainda não subiu faz o agente dizer "não encontrei esse
   // dispositivo" — resposta plausível e errada, que é a pior espécie.
-  log('casa', 'subindo…')
-  subir('casa', PYTHON, ['-u', '-m', 'integrations.tuya.ponte'])
-  await esperarResponder(`${PONTE_CASA}/saude`, 'casa', 20)
-  log('ok', `Ponte da casa no ar em ${PONTE_CASA}`)
+  // No `essencial` não há comando de voz nem casa (E2).
+  if (casaLigada()) {
+    await subirCasa()
+  } else {
+    log('ok', 'Perfil essencial: a casa (Tuya) não sobe.')
+  }
 
   await subirCamera()
 
@@ -991,6 +1013,40 @@ async function principal() {
   )
 
   vigiarPerfil()
+}
+
+/** Sobe a ponte da casa (Tuya) e espera ela responder. */
+async function subirCasa() {
+  log('casa', 'subindo…')
+  subir('casa', PYTHON, ['-u', '-m', 'integrations.tuya.ponte'])
+  await esperarResponder(`${PONTE_CASA}/saude`, 'casa', 20)
+  log('ok', `Ponte da casa no ar em ${PONTE_CASA}`)
+}
+
+/**
+ * A casa de acordo com o perfil novo: sai ao entrar no `essencial`, sobe ao
+ * sair dele (ou na primeira escolha, se o perfil usar). Sem `casa.json`, o
+ * Zelo segue sem ela e diz por quê — no meio de uma troca não se derruba tudo.
+ */
+async function acertarCasa(perfil) {
+  const viva = filhos.find((item) => item.servico === 'casa')
+  if (!casaLigada(perfil)) {
+    if (viva !== undefined) {
+      await parar(viva)
+      log('ok', 'Perfil essencial: a casa (Tuya) saiu.')
+    }
+    return
+  }
+  if (viva !== undefined) return
+  if (!existsSync(CASA_JSON)) {
+    log(
+      'erro',
+      'A casa não está configurada (integrations/tuya/casa.json): o Zelo segue sem ela. ' +
+        'Copie integrations/tuya/casa.exemplo.json para casa.json e preencha.',
+    )
+    return
+  }
+  await subirCasa()
 }
 
 // --- troca de perfil com o agente no ar -----------------------------------
@@ -1075,6 +1131,9 @@ async function trocarPerfil() {
         `conversa com ${ollamaModelo()} — se não estiver baixado: ollama pull ${ollamaModelo()}`,
       )
     }
+
+    // A casa antes da API, como no boot (E2: o `essencial` não tem casa).
+    await acertarCasa(novo)
 
     for (const servico of ['voz', 'api', 'camera']) {
       const vivo = filhos.find((item) => item.servico === servico)

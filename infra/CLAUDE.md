@@ -150,12 +150,12 @@ Isso não é organização — é a proteção que impede material privado e dad
 
 ## Perfil essencial enxuto (2026-10-08)
 
-**A implementar (frente E2):** no `essencial`, o `dev.mjs` vai subir só a
-ponte das câmeras, a API, o console e a voz só avisos (Piper) — **sem** casa
-(Tuya) e XTTS, sem conferir Ollama e sem cobrar `casa.json`, Whisper, wake
-word nem as bibliotecas CUDA deles (`voice/requirements-essencial.txt`). Até
-lá, o `essencial` ainda sobe a casa. Spec:
-`docs/essencial/specs/E2-servicos.md`.
+Na branch `mr_despachante_essencial_v2` (frente E2): no `essencial`, o
+`dev.mjs` não sobe a casa (Tuya) nem cobra o `casa.json` (`casaLigada()`,
+`acertarCasa()` na troca de perfil); a API não liga a Alexa. Sobem a ponte
+das câmeras, a API, o painel e a voz só avisos (Piper), instalada com
+`voice/requirements-essencial.txt` — sem Whisper, wake word e as bibliotecas
+CUDA deles. Spec: `docs/essencial/specs/E2-servicos.md`.
 
 `medir-notebook.ps1` grava, desde 2026-10-08, a CPU e a memória por programa
 (com os Pythons do Zelo separados: ponte, voz, casa). Como medir: skill

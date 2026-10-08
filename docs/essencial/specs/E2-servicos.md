@@ -28,6 +28,32 @@ Whisper e wake word.
 
 O indicador de **qual voz está ativa** fica (regra do `apps/web/CLAUDE.md`).
 
+## Implementado (branch `mr_despachante_essencial_v2`, 2026-10-08)
+
+- **Casa (Tuya):** `infra/dev.mjs` decide por `casaLigada()` — falso só com o
+  perfil `essencial`. No boot direto (o "Zelo (leve)" com perfil gravado) e na
+  espera da escolha, a casa não sobe nem o `casa.json` é cobrado; na troca de
+  perfil, `acertarCasa` derruba a casa ao entrar no `essencial` e sobe ao sair
+  dele. Sem perfil gravado (a primeira vez), o `casa.json` não é cobrado na
+  espera; se o perfil escolhido usar a casa e o arquivo faltar, o Zelo segue
+  sem ela e diz por quê (antes, nem abria).
+- **Alexa:** com `ZELO_PERFIL=essencial`, a API não retoma a sessão, a Alexa
+  sai da lista de campainhas e o pedido de conectar do painel é ignorado. O
+  objeto continua existindo para a tela de avisos responder "desligada" (o
+  módulo `alexa-remote2` ainda é importado — é leve; sem conexão, sem proxy,
+  sem timer).
+- **Voz:** fica como está (só avisos). A instalação enxuta é
+  `voice/requirements-essencial.txt`.
+- **Ollama:** já não era conferido sem conversa.
+- **Fora do `essencial`, nada muda** com o `casa.json` presente.
+- **Não verificado aqui:** `pnpm verificar` e um boot de verdade. Testar no PC:
+  `essencial` sem `casa.json` sobe; troca para `baixo` sobe a casa; volta
+  derruba.
+
+**Falta:** os componentes no `perfil-da-maquina.json` (hoje a regra é o nome
+do perfil) e a tela "máquina" mostrar que a casa e a Alexa não sobem no
+`essencial`.
+
 ## Voz mais leve (opcional, decidido pela medição)
 
 O Piper fica residente o dia todo (0,3 GB de RAM medidos em 2026-10-07) para
