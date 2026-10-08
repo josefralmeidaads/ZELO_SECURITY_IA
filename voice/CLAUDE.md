@@ -136,9 +136,17 @@ Acima disso o agente "parece travado" e a experiência degrada rápido. Prefira 
 
 ## Perfil essencial (2026-10-08)
 
-Decisão do Jose: no `essencial` o pipeline de voz **deixa de subir** — nem
-escuta, nem Piper — e a campainha e a sirene tocam no console do painel. **A
-implementar** (hoje o `essencial` ainda sobe a voz em modo só avisos). Spec:
-`docs/essencial/specs/E2-servicos.md`. `VOICE_CARGA_PREGUICOSA` e
-`VOICE_DESCARREGAR_APOS_S` (Piper só na primeira fala) ficam para o perfil
-`baixo`.
+Decisão do Jose: no `essencial` a voz **fica só para falar os avisos** (o
+`so_avisos` de `principal.py`, como já é hoje): o Piper fala as frases e toca
+a campainha e a sirene nas caixas do PC. **Escuta não existe** — nem
+microfone, nem Whisper, nem wake word. O `faster_whisper` e o `openwakeword`
+só são importados quando há escuta; mantenha assim, para o modo só avisos não
+carregar nem exigir os dois.
+
+- `requirements-essencial.txt` instala só o que o modo só avisos usa (sem
+  Whisper, wake word e as bibliotecas CUDA).
+- `VOICE_CARGA_PREGUICOSA` e `VOICE_DESCARREGAR_APOS_S` (Piper só na primeira
+  fala, solto depois de calado) estão na branch aux, desligados; o sábado
+  (2026-10-10) mede se valem para o `essencial`.
+
+Spec: `docs/essencial/specs/E2-servicos.md`.

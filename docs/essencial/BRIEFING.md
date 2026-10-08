@@ -23,7 +23,9 @@ Zelo **com folga**:
   e o cartão do **Alarme Intelbras**;
 - **sem** rosto, roupa, biometria, placa, cor do veículo, foto ampliada,
   "você conhece?";
-- **sem** Ollama, Whisper, wake word, voz falada (Piper/XTTS), Tuya e Alexa;
+- a **voz que fala os avisos** (Piper, no modo só avisos) e toca campainha e
+  sirene nas caixas do PC;
+- **sem** Ollama, escuta (Whisper e wake word), XTTS, Tuya e Alexa;
 - **sem perder detecção** e sem quebrar o que já funciona — no `essencial` e
   nos outros perfis.
 
@@ -100,8 +102,9 @@ fechado, 30 minutos, Claude e VS Code fechados.
    20/s no Edge.
 5. **Decode contínuo** de 720p a 20/s por câmera (H3).
 6. **Conversão BGR em tamanho cheio** e redimensionamento no pré-processamento.
-7. **Memória:** Windows/Samsung (~1 GB), voz e casa (desnecessárias no
-   `essencial`), WhatsApp (fica), câmera fechada (H4).
+7. **Memória:** Windows/Samsung (~1 GB), casa (desnecessária no `essencial`),
+   Piper residente o dia todo (0,3 GB de RAM medidos), WhatsApp (fica),
+   câmera fechada (H4).
 8. **Falsos positivos fixos:** avisos repetidos e câmera "ativa" para sempre.
 
 ## 6. Cenário-alvo: `essencial` v2
@@ -126,34 +129,41 @@ assiste e vídeo a 10 fps quando alguém assiste.
 
 ### 6.1 Processos no `essencial` v2
 
-| Sobe                                                | Não sobe                               |
-| --------------------------------------------------- | -------------------------------------- |
-| ponte das câmeras (Python 3.12)                     | casa (Tuya)                            |
-| API (Node): push, WhatsApp, alarme, câmeras, avisos | voz (Piper, Whisper, wake word) e XTTS |
-| console compilado, servido pelo `dev.mjs`           | Ollama (nem conferido)                 |
-|                                                     | Alexa (nem instanciada)                |
+| Sobe                                                            | Não sobe                              |
+| --------------------------------------------------------------- | ------------------------------------- |
+| ponte das câmeras (Python 3.12)                                 | casa (Tuya)                           |
+| API (Node): push, WhatsApp, alarme, câmeras, avisos             | escuta: Whisper, wake word, microfone |
+| voz só avisos (Piper): fala as frases, campainha e sirene no PC | XTTS                                  |
+| console compilado, servido pelo `dev.mjs`                       | Ollama (nem conferido)                |
+|                                                                 | Alexa (nem instanciada)               |
 
-**Consequência:** sem o processo de voz, nada fala nem toca pelas caixas do
-notebook por conta própria. A campainha e a sirene tocam no **console aberto**
-(navegador do PC ou celular), além do push e do WhatsApp. Confirmar com o
-cliente no sábado se ele usa o som do PC.
+A voz **já sobe assim hoje** no `essencial` (`so_avisos` em
+`voice/principal.py`): o Whisper e o wake word só são importados quando há
+escuta, então não ocupam memória. O que muda é a **instalação** (§6.2) e, se o
+sábado mostrar ganho, o Piper carregado só na primeira fala
+(`VOICE_CARGA_PREGUICOSA`).
 
 ### 6.2 Pré-requisitos no `essencial` v2
 
-Node, pnpm, o Python 3.12 da câmera (`av`, `websockets`, `ultralytics`,
-`openvino`, `numpy`, `opencv`, `psutil`) e o `.env`. **Não** são cobrados:
-`voice/.venv`, a voz do Piper, `integrations/tuya/casa.json`, Ollama, XTTS,
-login da Alexa.
+**Cobrados:** Node, pnpm, o Python 3.12 da câmera (`av`, `websockets`,
+`ultralytics`, `openvino`, `numpy`, `opencv`, `psutil`), o `voice/.venv` com
+`voice/requirements-essencial.txt` (Piper, áudio, cliente HTTP) e a voz do
+Piper, e o `.env`.
+
+**Não cobrados:** `faster-whisper`, `openwakeword`, as bibliotecas CUDA do
+Whisper (`nvidia-cublas`, `nvidia-cudnn`), os modelos de wake word,
+`integrations/tuya/casa.json`, Ollama, XTTS, login da Alexa.
 
 ### 6.3 Painéis no `essencial` v2
 
-| Fica                                                           | Sai                                                       |
-| -------------------------------------------------------------- | --------------------------------------------------------- |
-| Início (console): câmeras, últimas passagens, alarme           | HUD: Core, anel orbital, brasas, partículas, parallax     |
-| Câmera: vídeo sob demanda                                      | histórico, diagnóstico de voz, latência, áudio, frases    |
-| Avisos: push, WhatsApp, regras de aviso                        | memória, biometria, chamada (nomear), veículos (placas)   |
-| Config. Câmera: cadastro e zonas (campainha, invasão, ignorar) | botão e indicador de voz, diálogo de autorização da nuvem |
-| Máquina: perfil (só no PC)                                     | mosaico ao vivo (vira mosaico de fotos)                   |
+| Fica                                                           | Sai                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------ |
+| Início (console): câmeras, últimas passagens, alarme           | HUD: Core, anel orbital, brasas, partículas, parallax        |
+| Câmera: vídeo sob demanda                                      | histórico, diagnóstico de escuta, latência, frases (rotinas) |
+| Avisos: push, WhatsApp, regras de aviso                        | memória, biometria, chamada (nomear), veículos (placas)      |
+| Config. Câmera: cadastro e zonas (campainha, invasão, ignorar) | botão e indicador de escuta, diálogo de autorização da nuvem |
+| Máquina: perfil (só no PC)                                     | mosaico ao vivo (vira mosaico de fotos)                      |
+| Áudio: a saída da voz (caixa do PC) e qual voz está ativa      |                                                              |
 
 ### 6.4 Tipo do veículo
 
@@ -164,16 +174,16 @@ quiser.
 
 ## 7. Frentes de trabalho
 
-| Frente | Spec                                                | O quê                                                                                                   | Ganho esperado (confiança)                                 | Risco        | Esforço        |
-| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------ | -------------- |
-| E0     | [E0-medicao](specs/E0-medicao.md)                   | CPU por programa, Pythons separados, teste de câmera fechada e painel em repouso                        | é o que decide o resto                                     | nenhum       | feito em parte |
-| E1     | [E1-maquina](specs/E1-maquina.md)                   | limite do processador, Windows/Samsung, Defender, RAM                                                   | **muito alto** no processador (média); ~1 GB de RAM (alta) | nenhum       | baixo          |
-| E2     | [E2-servicos](specs/E2-servicos.md)                 | `essencial` sem voz, casa, Alexa, Ollama; pré-requisitos enxutos                                        | ~0,3–0,75 GB da voz + a casa (alta)                        | baixo        | médio          |
-| E3     | [E3-pipeline](specs/E3-pipeline.md)                 | threads do torch, BGR no tamanho do modelo, agenda adaptativa, YOLO único, filtros, rótulos, secundário | alto no processador (média; H1 decide)                     | médio        | médio          |
-| E4     | [E4-cameras-fechadas](specs/E4-cameras-fechadas.md) | câmera fechada sem memória, em todo perfil                                                              | ~280–600 MB por câmera fechada (média)                     | médio (CUDA) | médio          |
-| E5     | [E5-console](specs/E5-console.md)                   | painel enxuto do `essencial`                                                                            | placa em repouso ~0 (média)                                | baixo        | médio          |
-| E6     | [E6-video](specs/E6-video.md)                       | vídeo sob demanda, pausa escondido, 10 fps, repasse do secundário                                       | alto com o painel aberto (alta)                            | baixo        | médio          |
-| E7     | [E7-regressao](specs/E7-regressao.md)               | o que não pode quebrar e como provar                                                                    | —                                                          | —            | contínuo       |
+| Frente | Spec                                                | O quê                                                                                                   | Ganho esperado (confiança)                                              | Risco        | Esforço        |
+| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------ | -------------- |
+| E0     | [E0-medicao](specs/E0-medicao.md)                   | CPU por programa, Pythons separados, teste de câmera fechada e painel em repouso                        | é o que decide o resto                                                  | nenhum       | feito em parte |
+| E1     | [E1-maquina](specs/E1-maquina.md)                   | limite do processador, Windows/Samsung, Defender, RAM                                                   | **muito alto** no processador (média); ~1 GB de RAM (alta)              | nenhum       | baixo          |
+| E2     | [E2-servicos](specs/E2-servicos.md)                 | `essencial` sem escuta, casa, Alexa, Ollama; voz só avisos; pré-requisitos enxutos                      | a casa e a instalação; até 0,3 GB da voz com a carga preguiçosa (média) | baixo        | médio          |
+| E3     | [E3-pipeline](specs/E3-pipeline.md)                 | threads do torch, BGR no tamanho do modelo, agenda adaptativa, YOLO único, filtros, rótulos, secundário | alto no processador (média; H1 decide)                                  | médio        | médio          |
+| E4     | [E4-cameras-fechadas](specs/E4-cameras-fechadas.md) | câmera fechada sem memória, em todo perfil                                                              | ~280–600 MB por câmera fechada (média)                                  | médio (CUDA) | médio          |
+| E5     | [E5-console](specs/E5-console.md)                   | painel enxuto do `essencial`                                                                            | placa em repouso ~0 (média)                                             | baixo        | médio          |
+| E6     | [E6-video](specs/E6-video.md)                       | vídeo sob demanda, pausa escondido, 10 fps, repasse do secundário                                       | alto com o painel aberto (alta)                                         | baixo        | médio          |
+| E7     | [E7-regressao](specs/E7-regressao.md)               | o que não pode quebrar e como provar                                                                    | —                                                                       | —            | contínuo       |
 
 ## 8. Fases e portões
 
@@ -218,7 +228,6 @@ quiser.
 | BGR no tamanho do modelo muda a interpolação                                        | A/B de contagem de pessoas e veículos nos clipes          |
 | YOLO único depende de detalhes internos do ultralytics                              | variável própria e cair para um modelo por câmera         |
 | Soltar o YOLO com CUDA já derrubou a ponte (2026-10-03)                             | protocolo da E4 e 50 ciclos de abrir/fechar no PC com RTX |
-| Sem a voz, o cliente perde o som no PC                                              | campainha e sirene no console; confirmar no sábado        |
 | Repasse do secundário: quem chega espera o próximo quadro-chave                     | guardar o último GOP e mandar na entrada                  |
 
 ## 11. Como trabalhar

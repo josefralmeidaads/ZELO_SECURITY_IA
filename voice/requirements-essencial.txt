@@ -1,0 +1,25 @@
+# Perfil essencial (2026-10-08): a voz só fala os avisos — sem microfone,
+# Whisper nem wake word. Instala só o que o `so_avisos` de `voice/principal.py`
+# usa; o `requirements.txt` inteiro continua sendo o dos outros perfis.
+# Spec: docs/essencial/specs/E2-servicos.md.
+#
+#   python -m venv voice/.venv
+#   voice\.venv\Scripts\pip install -r voice/requirements-essencial.txt
+#   python -m piper.download_voices pt_BR-faber-medium --download-dir voice/tts/voices
+#
+# Ainda não é o que o `dev.mjs` cobra: até a frente E2 sair, ele confere só o
+# `voice/.venv` e a voz do Piper, e isto basta para o `essencial` subir.
+
+# Saída de som (o mesmo pacote abre a placa de áudio para tocar).
+sounddevice>=0.5.0
+numpy>=1.26,<3
+
+# TTS. Os pesos da voz NÃO vêm com o pacote e nunca entram no Git.
+piper-tts>=1.6.0
+
+# Cliente do orquestrador e relato de estado ao painel.
+httpx>=0.28.0
+websocket-client>=1.8.0
+
+# Uso de CPU e memória para o painel.
+psutil>=6.0.0

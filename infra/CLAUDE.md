@@ -151,9 +151,10 @@ Isso não é organização — é a proteção que impede material privado e dad
 ## Perfil essencial enxuto (2026-10-08)
 
 **A implementar (frente E2):** no `essencial`, o `dev.mjs` vai subir só a
-ponte das câmeras, a API e o console — **sem** casa (Tuya), voz e XTTS, sem
-conferir Ollama e sem cobrar `voice/.venv`, `casa.json` nem a voz do Piper.
-Até lá, o `essencial` ainda sobe a casa e a voz (só avisos). Spec:
+ponte das câmeras, a API, o console e a voz só avisos (Piper) — **sem** casa
+(Tuya) e XTTS, sem conferir Ollama e sem cobrar `casa.json`, Whisper, wake
+word nem as bibliotecas CUDA deles (`voice/requirements-essencial.txt`). Até
+lá, o `essencial` ainda sobe a casa. Spec:
 `docs/essencial/specs/E2-servicos.md`.
 
 `medir-notebook.ps1` grava, desde 2026-10-08, a CPU e a memória por programa

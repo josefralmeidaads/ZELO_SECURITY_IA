@@ -27,9 +27,11 @@ frentes em `docs/essencial/specs/`.
    no caminho de sempre.
 2. **Outros perfis intocados**, salvo a E4 (câmera fechada sem memória).
 3. **Fica no `essencial`:** ponte das câmeras, API, console, push, WhatsApp
-   (`whatsapp-web.js`, sem mudança), Alarme Intelbras.
-   **Sai do `essencial`:** casa (Tuya), voz (Piper, Whisper, wake word),
-   XTTS, Ollama, Alexa, e as telas que dependem deles.
+   (`whatsapp-web.js`, sem mudança), Alarme Intelbras e a **voz que fala os
+   avisos** (Piper no modo só avisos, campainha e sirene nas caixas do PC).
+   **Sai do `essencial`:** casa (Tuya), escuta (Whisper, wake word,
+   microfone), XTTS, Ollama, Alexa, e as telas que dependem deles. O que sai
+   não é instalado nem cobrado (`voice/requirements-essencial.txt`).
 4. **Não reconhece:** nenhum modelo de rosto, roupa, placa ou cor carrega.
    Veículo é `carro`, `moto` ou `veículo`.
 5. **Não troca stack:** React, Fastify, PyAV, ultralytics, OpenVINO e torch

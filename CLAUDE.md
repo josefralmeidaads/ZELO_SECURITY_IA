@@ -152,8 +152,9 @@ não na RTX daqui. O plano é `docs/essencial/BRIEFING.md`; as frentes,
 - **Desligado = hoje:** toda mudança do `essencial` fica atrás do perfil ou de
   uma variável; sem ela, nada muda — nem nos outros perfis.
 - **Escopo:** pessoa e veículo (carro, moto, veículo), campainha, invasão,
-  push, WhatsApp e Alarme Intelbras. **Sem** rosto, roupa, biometria, placa,
-  cor, voz (Piper, Whisper, wake word, XTTS), Ollama, Tuya e Alexa.
+  push, WhatsApp, Alarme Intelbras e a voz que fala os avisos (Piper, só
+  avisos). **Sem** rosto, roupa, biometria, placa, cor, escuta (Whisper, wake
+  word), XTTS, Ollama, Tuya e Alexa.
 - **Fixo por decisão:** a biblioteca do WhatsApp (`whatsapp-web.js`) não
   muda; torch e ultralytics ficam.
 - **Câmera fechada não ocupa memória**, em nenhum perfil (spec E4).
