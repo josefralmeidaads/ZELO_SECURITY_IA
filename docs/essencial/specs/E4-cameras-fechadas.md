@@ -17,6 +17,25 @@ deixa nada na memória, em **nenhum** perfil. Pedido do Jose em 2026-10-08.
   placa (`cameras-1.json`, `cameras-2.json`) — não separado entre modelo e
   vídeo.
 
+## Implementado (branch `mr_despachante_essencial_v2`, 2026-10-08)
+
+- `CAMERA_YOLO_RESERVA_S=60`: YOLO sem câmera há 60 s sai da memória. Sem a
+  variável, a reserva fica como sempre (o modelo até a ponte fechar).
+- **Só o do OpenVINO** é solto por padrão. O do torch (CUDA) só com
+  `CAMERA_YOLO_RESERVA_TORCH=ligado`, depois do teste na RTX abaixo.
+- A soltura (`_soltar_reserva_vencida`): tira das listas sob as travas
+  delas; depois, sob a `_TRAVA_DA_COMPILACAO` e com a coleta automática
+  desligada, cada modelo desfaz o ciclo modelo → gancho → emprestado
+  (`_YoloEmprestado.soltar`) e um `gc.collect()` leva o resto ali mesmo.
+- Uma thread `camera-reserva` olha a reserva a cada 10 s; só sobe com a
+  variável.
+- Log: `[camera] N YOLO(s) sem câmera há 60 s soltos da memória · processo
+X → Y MB`.
+- Testes: `integrations/camera/test_reserva.py`.
+
+**Falta:** o `LeitorDePlacas` do processo (item 4 abaixo; não existe no
+`essencial`) e virar padrão do perfil depois das provas.
+
 ## O que fazer
 
 1. **Reserva com prazo:** YOLO sem dono há `CAMERA_YOLO_RESERVA_S` (padrão
@@ -38,10 +57,18 @@ deixa nada na memória, em **nenhum** perfil. Pedido do Jose em 2026-10-08.
 
 ## Como provar
 
-1. **No PC com a RTX primeiro** (onde o defeito apareceu): uma câmera ao vivo
-   e outra abrindo e fechando 50 vezes, com 61 s entre fechar e abrir em
-   metade das vezes (força a soltura). Nenhuma queda; `ponte-crash.log` sem
-   linha nova.
+1. **No PC com a RTX primeiro** (onde o defeito apareceu), em duas rodadas:
+   - **OpenVINO no processador** (`CAMERA_YOLO_MOTOR=openvino`,
+     `CAMERA_YOLO_APARELHO=CPU`, `CAMERA_YOLO_RESERVA_S=60`): o mesmo caminho
+     do notebook;
+   - **torch com CUDA** (`CAMERA_YOLO_RESERVA_S=60`,
+     `CAMERA_YOLO_RESERVA_TORCH=ligado`): o caminho que já derrubou a ponte.
+
+   Em cada uma: uma câmera ao vivo e outra abrindo e fechando 50 vezes, com
+   ~90 s entre fechar e abrir em metade das vezes (20 s de ociosa + 60 s de
+   reserva + a volta do vigia), para forçar a soltura. Nenhuma queda;
+   `ponte-crash.log` sem linha nova; o log mostra as solturas.
+
 2. **No notebook:** memória da ponte sem câmeras → com uma aberta → fechada
    há 70 s. O terceiro número volta para perto do primeiro (tolerância: o que
    o Python não devolve ao Windows, a medir).

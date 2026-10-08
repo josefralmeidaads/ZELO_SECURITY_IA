@@ -351,4 +351,8 @@ Plano em `docs/essencial/BRIEFING.md`; o caminho da câmera em
 - **Veículo que nunca andou não avisa** (`CAMERA_VEICULO_EXIGE_MOVIMENTO`,
   `objetos_parados.py`): a caixa de papelão da Garagem era "Veículo 50%".
 - **A reserva de YOLOs** (`_RESERVA_DE_YOLOS`) é o que segura memória de
-  câmera fechada; mexer nela só pelo protocolo da E4, testado na RTX primeiro.
+  câmera fechada. Com `CAMERA_YOLO_RESERVA_S`, o YOLO sem câmera sai depois
+  do prazo pela `_soltar_reserva_vencida` (sob a trava da compilação, coleta
+  desligada, ciclo desfeito). O do torch/CUDA só com
+  `CAMERA_YOLO_RESERVA_TORCH`, depois do teste na RTX (spec E4). Nunca solte
+  modelo fora dessa função.

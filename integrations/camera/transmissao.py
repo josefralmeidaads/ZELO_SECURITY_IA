@@ -28,6 +28,7 @@ decodifica com WebCodecs, também em hardware.
 from __future__ import annotations
 
 import base64
+import gc
 import os
 import queue
 import re
@@ -248,6 +249,14 @@ FPS_DO_VIDEO = fps_valido(int(numero("CAMERA_VIDEO_FPS", 0))) or 0
 DETECCAO_PELO_SUBSTREAM = ligado("CAMERA_DETECCAO_SUBSTREAM") and not RECONHECIMENTO
 # Veículo que nunca andou não vira passagem (a caixa da Garagem, 2026-10-07).
 VEICULO_EXIGE_MOVIMENTO = ligado("CAMERA_VEICULO_EXIGE_MOVIMENTO")
+# Câmera fechada não ocupa memória (spec E4, 2026-10-08): o YOLO que ficou sem
+# câmera há este tanto de segundos sai da memória. 0 ou vazio: fica na reserva
+# até a ponte fechar, como sempre foi.
+RESERVA_S = numero("CAMERA_YOLO_RESERVA_S", 0)
+# O YOLO do torch (CUDA) só é solto com esta ligada: a coleta dele, com outra
+# câmera ao vivo, derrubou a ponte em 2026-10-03. Ligar só depois das 50
+# aberturas no PC com a RTX (`docs/essencial/specs/E4-cameras-fechadas.md`).
+RESERVA_SOLTA_TORCH = ligado("CAMERA_YOLO_RESERVA_TORCH")
 # Threads do torch **por cima do perfil** (o perfil grava `CAMERA_YOLO_THREADS`
 # e ganha do `.env`). No notebook o perfil manda 5 — metade das 12 menos 1 —,
 # pensando no YOLO no processador. Com o YOLO no OpenVINO, o torch só faz contas
@@ -321,6 +330,9 @@ class _YoloEmprestado:
         self.trava = threading.Lock()
         self.dividido = False
         self.usuarios = 0
+        # Quando ficou sem câmera (`_devolver_yolo`); `None` enquanto alguma o
+        # usa. É por ele que a reserva sabe o que soltar (`RESERVA_S`).
+        self.devolvido_em: float | None = None
         # `torch` é o de sempre (CUDA, ou o processador). `openvino` é o da
         # máquina sem NVIDIA (`aceleracao.py`): o modelo exportado na forma da
         # imagem desta câmera, rodando em `aparelho` — a placa Intel ou o
@@ -386,6 +398,41 @@ class _YoloEmprestado:
             if compensador is not None:
                 compensador.reset_params()
 
+    def soltar(self) -> None:
+        """Desfaz o que prende o modelo, para ele sair da memória agora.
+
+        O modelo e o gancho `_antes_do_rastreador` formam um ciclo (modelo →
+        ganchos → este objeto → modelo): sem desfazê-lo, só a coleta cíclica o
+        solta, na hora em que ela quiser — que foi o que derrubou a ponte em
+        2026-10-03. Chamado por `_soltar_reserva_vencida`, sob a trava da
+        compilação e com a coleta automática desligada.
+        """
+        self.dono = None
+        modelo = getattr(self, "modelo", None)
+        self.modelo = None
+        if modelo is None:
+            return
+        try:
+            ganchos = modelo.callbacks.get("on_predict_postprocess_end", [])
+            modelo.callbacks["on_predict_postprocess_end"] = [
+                gancho for gancho in ganchos if getattr(gancho, "__self__", None) is not self
+            ]
+        except Exception:  # noqa: BLE001 — soltar nunca derruba
+            pass
+        preditor = getattr(modelo, "predictor", None)
+        if preditor is not None:
+            # O backend (o modelo compilado do OpenVINO, ou os pesos do torch)
+            # e os rastreadores moram no preditor.
+            for nome in ("trackers", "model", "results", "batch"):
+                try:
+                    setattr(preditor, nome, None)
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                modelo.predictor = None
+            except Exception:  # noqa: BLE001
+                pass
+
 
 _RESERVA_DE_YOLOS: list[_YoloEmprestado] = []
 _TRAVA_DA_RESERVA = threading.Lock()
@@ -431,6 +478,7 @@ def _pegar_yolo_dividido(
         emprestado = _DIVIDIDOS.get(pedido)
         if emprestado is not None:
             emprestado.usuarios += 1
+            emprestado.devolvido_em = None
             return emprestado, True
         emprestado, da_reserva = _pegar_yolo_proprio(motor, aparelho, forma)
         emprestado.dividido = True
@@ -462,6 +510,7 @@ def _pegar_yolo_proprio(
     with _TRAVA_DA_RESERVA:
         for indice, guardado in enumerate(_RESERVA_DE_YOLOS):
             if (guardado.motor, guardado.forma) == (motor, forma):
+                guardado.devolvido_em = None
                 return _RESERVA_DE_YOLOS.pop(indice), True
     if motor == "openvino":
         for tentativa in dict.fromkeys((aparelho or "CPU", "CPU")):
@@ -483,10 +532,120 @@ def _devolver_yolo(emprestado: _YoloEmprestado) -> None:
         # limpar no modelo. Ele fica para a próxima.
         with _TRAVA_DOS_DIVIDIDOS:
             emprestado.usuarios = max(0, emprestado.usuarios - 1)
+            if emprestado.usuarios == 0:
+                emprestado.devolvido_em = time.monotonic()
+        _garantir_vigia_da_reserva()
         return
     emprestado.limpar()
     with _TRAVA_DA_RESERVA:
+        emprestado.devolvido_em = time.monotonic()
         _RESERVA_DE_YOLOS.append(emprestado)
+    _garantir_vigia_da_reserva()
+
+
+def _pode_soltar(emprestado: _YoloEmprestado) -> bool:
+    """O do OpenVINO sempre; o do torch só com `CAMERA_YOLO_RESERVA_TORCH`."""
+    return emprestado.motor == "openvino" or RESERVA_SOLTA_TORCH
+
+
+def _memoria_do_processo_mb() -> float | None:
+    try:
+        import psutil
+
+        return psutil.Process().memory_info().rss / 2**20
+    except Exception:  # noqa: BLE001 — sem psutil, só não diz
+        return None
+
+
+def _soltar_reserva_vencida(agora: float | None = None) -> int:
+    """Solta os YOLOs sem câmera há `RESERVA_S` segundos. Devolve quantos.
+
+    **Como** soltar é o que importa (spec E4): o que solta sai das listas sob
+    as travas delas; depois, **sob a trava da compilação** — nenhuma câmera
+    carregando ou compilando ao mesmo tempo —, com a coleta automática
+    desligada, cada modelo desfaz as próprias referências e uma coleta
+    explícita leva o resto ali mesmo, e não no meio da carga de outra câmera.
+    """
+    if RESERVA_S <= 0:
+        return 0
+    agora = time.monotonic() if agora is None else agora
+
+    def venceu(emprestado: _YoloEmprestado) -> bool:
+        return (
+            emprestado.devolvido_em is not None
+            and agora - emprestado.devolvido_em >= RESERVA_S
+            and _pode_soltar(emprestado)
+        )
+
+    with _TRAVA_DA_RESERVA:
+        vencidos = [emprestado for emprestado in _RESERVA_DE_YOLOS if venceu(emprestado)]
+        _RESERVA_DE_YOLOS[:] = [
+            emprestado for emprestado in _RESERVA_DE_YOLOS if not venceu(emprestado)
+        ]
+    with _TRAVA_DOS_DIVIDIDOS:
+        chaves = [
+            chave
+            for chave, emprestado in _DIVIDIDOS.items()
+            if emprestado.usuarios == 0 and venceu(emprestado)
+        ]
+        for chave in chaves:
+            sem_dono = _DIVIDIDOS.pop(chave)
+            if not any(sem_dono is outro for outro in vencidos):
+                vencidos.append(sem_dono)
+        sem_dono = None
+    if not vencidos:
+        return 0
+
+    quantos = len(vencidos)
+    antes = _memoria_do_processo_mb()
+    with _TRAVA_DA_COMPILACAO:
+        coletor_ligado = gc.isenabled()
+        gc.disable()
+        try:
+            while vencidos:
+                vencidos.pop().soltar()
+            gc.collect()
+        finally:
+            if coletor_ligado:
+                gc.enable()
+        _soltar_gpu()
+    depois = _memoria_do_processo_mb()
+    print(
+        f"[camera] {quantos} YOLO(s) sem câmera há {RESERVA_S:g} s soltos da memória"
+        + (
+            f" · processo {antes:.0f} → {depois:.0f} MB"
+            if antes is not None and depois is not None
+            else ""
+        )
+    )
+    return quantos
+
+
+_VIGIA_DA_RESERVA: threading.Thread | None = None
+_TRAVA_DO_VIGIA = threading.Lock()
+
+
+def _vigiar_reserva() -> None:
+    while True:
+        time.sleep(max(1.0, min(10.0, RESERVA_S / 4)))
+        try:
+            _soltar_reserva_vencida()
+        except Exception:  # noqa: BLE001 — o vigia não pode morrer calado
+            traceback.print_exc()
+
+
+def _garantir_vigia_da_reserva() -> None:
+    """Sobe, uma vez, a thread que olha a reserva — só com `RESERVA_S`."""
+    global _VIGIA_DA_RESERVA
+    if RESERVA_S <= 0:
+        return
+    with _TRAVA_DO_VIGIA:
+        if _VIGIA_DA_RESERVA is not None and _VIGIA_DA_RESERVA.is_alive():
+            return
+        _VIGIA_DA_RESERVA = threading.Thread(
+            target=_vigiar_reserva, name="camera-reserva", daemon=True
+        )
+        _VIGIA_DA_RESERVA.start()
 
 
 # Piso para desenhar e avisar. O vaso de flor do quintal saiu `pessoa` a

@@ -18,6 +18,8 @@ Só stdlib: este módulo é testado sem PyAV, torch nem OpenCV
 | `CAMERA_VEICULO_EXIGE_MOVIMENTO`| desligado  | veículo que nunca andou não avisa            |
 | `CAMERA_VIDEO_FPS`              | 0 (todos)  | quadros/s do vídeo para quem assiste (§41)   |
 | `CAMERA_DETECCAO_SUBSTREAM`     | desligado  | detecção pelo secundário do DVR (§35)        |
+| `CAMERA_YOLO_RESERVA_S`         | 0 (nunca)  | YOLO sem câmera sai da memória (E4)          |
+| `CAMERA_YOLO_RESERVA_TORCH`     | desligado  | inclui o YOLO do torch/CUDA na soltura (E4)  |
 """
 
 from __future__ import annotations
