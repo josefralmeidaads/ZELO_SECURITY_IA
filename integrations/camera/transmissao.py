@@ -96,6 +96,7 @@ from .desempenho import (
     fps_valido,
     ligado,
     numero,
+    tamanho_da_deteccao,
     url_do_substream,
 )
 from .fonte_rtsp import CanalRtsp
@@ -257,6 +258,12 @@ RESERVA_S = numero("CAMERA_YOLO_RESERVA_S", 0)
 # câmera ao vivo, derrubou a ponte em 2026-10-03. Ligar só depois das 50
 # aberturas no PC com a RTX (`docs/essencial/specs/E4-cameras-fechadas.md`).
 RESERVA_SOLTA_TORCH = ligado("CAMERA_YOLO_RESERVA_TORCH")
+# O quadro convertido direto no tamanho em que o YOLO o vê (E3.2): 640x360 em
+# vez de 1280x720. A foto continua cheia (`_cheio`). Só sem reconhecimento —
+# rosto e placa recortam do quadro cheio.
+DETECCAO_NO_TAMANHO_DO_MODELO = (
+    ligado("CAMERA_DETECCAO_NO_TAMANHO_DO_MODELO") and not RECONHECIMENTO
+)
 # Threads do torch **por cima do perfil** (o perfil grava `CAMERA_YOLO_THREADS`
 # e ganha do `.env`). No notebook o perfil manda 5 — metade das 12 menos 1 —,
 # pensando no YOLO no processador. Com o YOLO no OpenVINO, o torch só faz contas
@@ -1089,6 +1096,10 @@ class Transmissao:
         self._trilhas: list | None = None
         self._parados = FiltroDeVeiculoParado() if VEICULO_EXIGE_MOVIMENTO else None
         self._teto_atual = 0.0
+        # A detecção no tamanho do modelo (E3.2): o quadro original do
+        # momento, para virar foto cheia só se for preciso (`_cheio`).
+        self._quadro_da_foto: av.VideoFrame | None = None
+        self._bgr_cheio = None
 
         self.fase = "conectando"
         self.mensagem = f"conectando à câmera {nome}…"
@@ -2095,7 +2106,20 @@ class Transmissao:
                 ultima_deteccao = time.monotonic()
                 try:
                     marca = time.perf_counter()
-                    bgr = quadro.to_ndarray(format="bgr24")
+                    tamanho = (
+                        tamanho_da_deteccao(quadro.width, quadro.height, TAMANHO_DE_ENTRADA)
+                        if DETECCAO_NO_TAMANHO_DO_MODELO
+                        else None
+                    )
+                    if tamanho is None:
+                        bgr = quadro.to_ndarray(format="bgr24")
+                    else:
+                        # Numa passada: converte e reduz ao tamanho do modelo.
+                        # O original fica até o fim deste quadro, para a foto.
+                        bgr = quadro.to_ndarray(
+                            width=tamanho[0], height=tamanho[1], format="bgr24"
+                        )
+                        self._quadro_da_foto = quadro
                     # A cópia em `bgr` é tudo o que a detecção usa: o quadro da
                     # GPU sai agora, na thread em que o decodificador vive.
                     quadro = None
@@ -2105,6 +2129,7 @@ class Transmissao:
                     self._deteccoes.append(time.monotonic())
                 except Exception as erro:  # noqa: BLE001 — um quadro ruim não encerra
                     print(f"[camera] detecção falhou num quadro: {erro}")
+                    self._soltar_quadro_da_foto()
                     continue
                 if self._parados is not None and self._veiculos:
                     self._veiculos = self._filtrar_parados(self._veiculos)
@@ -2126,6 +2151,7 @@ class Transmissao:
                         print(f"[camera] o pós-detecção falhou ({falhas}x):")
                         traceback.print_exc()
                 self._metricas.anotar("pós", marca)
+                self._soltar_quadro_da_foto()
                 linha = self._metricas.linha(self._nome)
                 if linha is not None:
                     # À vista na medição: este período foi sem codificar vídeo?
@@ -2160,6 +2186,7 @@ class Transmissao:
             with _TRAVA_DO_TETO:
                 _DETECTANDO.discard(self)
             _AGENDA.esquecer(self)
+            self._soltar_quadro_da_foto()
             self._pessoas = []
             self._veiculos = []
             self._trilhas = None
@@ -2167,6 +2194,28 @@ class Transmissao:
             # De volta à reserva, e não solto: ver `_YoloEmprestado`.
             del modelo
             _devolver_yolo(emprestado)
+
+    def _cheio(self, bgr):  # noqa: ANN001, ANN202
+        """O quadro em tamanho original, para virar foto (E3.2).
+
+        Com a detecção no tamanho do modelo, o `bgr` da detecção é pequeno
+        (640x360). A foto do aviso continua cheia: o quadro original é
+        convertido aqui, uma vez por quadro, e só quando ele vai ser guardado
+        como candidato a foto. Sem a variável, devolve o próprio `bgr`.
+        """
+        quadro = self._quadro_da_foto
+        if quadro is None:
+            return bgr
+        if self._bgr_cheio is None:
+            marca = time.perf_counter()
+            self._bgr_cheio = quadro.to_ndarray(format="bgr24")
+            self._metricas.anotar("bgr cheio", marca)
+        return self._bgr_cheio
+
+    def _soltar_quadro_da_foto(self) -> None:
+        """O quadro original sai na thread da detecção, ao fim de cada quadro."""
+        self._quadro_da_foto = None
+        self._bgr_cheio = None
 
     def _filtrar_parados(self, veiculos: list[Pessoa]) -> list[Pessoa]:
         """Tira o "veículo" que nunca andou (`objetos_parados.py`)."""
@@ -2342,7 +2391,7 @@ class Transmissao:
         if passou is not None:
             caixa, primeira_vista = passou
             passagem = vigia.de_relance(caixa, primeira_vista, agora)
-            passagem.candidato = (qualidade_da_foto(caixa), bgr, [caixa], caixa)
+            passagem.candidato = (qualidade_da_foto(caixa), self._cheio(bgr), [caixa], caixa)
             print(
                 f"[camera] {rotulo_do_veiculo(caixa)} de relance — "
                 "nota fraca, mas atravessando a cena"
@@ -2389,7 +2438,7 @@ class Transmissao:
             if caixa is not None:
                 nota = qualidade_da_foto(caixa)
                 if passagem.candidato is None or nota > passagem.candidato[0]:
-                    passagem.candidato = (nota, bgr, self._veiculos, caixa)
+                    passagem.candidato = (nota, self._cheio(bgr), self._veiculos, caixa)
                 certa = passagem.votacao.certa()
                 limite = LEITURAS_DEPOIS_DE_CERTA if certa else LEITURAS_POR_VEICULO
                 if self._leitor is not None and passagem.leituras_pedidas < limite:
@@ -2654,11 +2703,11 @@ class Transmissao:
             mais_certa = max(pessoas, key=lambda p: p.confianca)
             nota = qualidade_da_foto(mais_certa)
             if self._candidato is None or nota > self._candidato[0]:
-                self._candidato = (nota, bgr, pessoas)
+                self._candidato = (nota, self._cheio(bgr), pessoas)
             # Sem modelos de rosto não há rosto a esperar assentar: a foto sai
             # assim que a pessoa está inteira no quadro.
             if self._rostos is None and self._espera.pronta(pessoas):
-                self._fotografar(bgr, pessoas, mais_certa)
+                self._fotografar(self._cheio(bgr), pessoas, mais_certa)
                 return
             # Inteira no quadro: a foto ainda espera o rosto assentar — até 2 s,
             # ou meio segundo se ninguém mostra o rosto (`EscolhaDoRosto`).
@@ -2676,7 +2725,7 @@ class Transmissao:
                     analise.assinatura if analise is not None else None,
                 )
                 if melhorou or self._melhor is None:
-                    self._melhor = (bgr, pessoas, mais_certa, analise)
+                    self._melhor = (self._cheio(bgr), pessoas, mais_certa, analise)
                 if fotografar_agora:
                     self._fotografar_melhor()
                     return

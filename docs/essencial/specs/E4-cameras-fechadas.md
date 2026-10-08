@@ -29,8 +29,8 @@ deixa nada na memória, em **nenhum** perfil. Pedido do Jose em 2026-10-08.
   (`_YoloEmprestado.soltar`) e um `gc.collect()` leva o resto ali mesmo.
 - Uma thread `camera-reserva` olha a reserva a cada 10 s; só sobe com a
   variável.
-- Log: `[camera] N YOLO(s) sem câmera há 60 s soltos da memória · processo
-X → Y MB`.
+- Log: `[camera] N YOLO(s) sem câmera há 60 s soltos da memória`, com a
+  memória do processo antes e depois.
 - Testes: `integrations/camera/test_reserva.py`.
 
 **Falta:** o `LeitorDePlacas` do processo (item 4 abaixo; não existe no

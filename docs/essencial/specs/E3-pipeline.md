@@ -28,6 +28,14 @@ Cada item: o que muda, o que se espera, como provar. **Tudo atrás do perfil
   640x384): a entrada dele não muda.
 - **A foto continua cheia:** o quadro em tamanho original só é convertido
   quando há foto pendente (`EsperaDaFoto`, candidato a foto do veículo).
+- **Implementado** na `mr_despachante_essencial_v2` (2026-10-08):
+  `CAMERA_DETECCAO_NO_TAMANHO_DO_MODELO=ligado`, só sem reconhecimento.
+  `tamanho_da_deteccao` (`desempenho.py`) calcula o tamanho;
+  `Transmissao._cheio` converte o quadro original só para os candidatos a
+  foto (pessoa, veículo e veículo de relance) e o solta ao fim de cada
+  quadro. A linha de métricas ganha `bgr cheio … ×N` — quantas vezes o
+  quadro cheio foi preciso. Testes: `test_tamanho_do_modelo.py`.
+- **Falta:** o A/B de contagem nos clipes de sábado e a medição no notebook.
 - **Esperado:** some a maior parte dos 9–26 ms do `bgr` e o redimensionamento
   do pré-processamento, por detecção.
 - **Prova:** `bancada_etapas` antes/depois; A/B de contagem de pessoas e

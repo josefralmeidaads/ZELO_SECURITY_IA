@@ -9,6 +9,7 @@ from .desempenho import (
     eh_partida,
     fps_valido,
     ligado,
+    tamanho_da_deteccao,
     tipo_nal,
     url_do_substream,
 )
@@ -190,3 +191,17 @@ def test_decodificadores_do_h264_seguem_a_placa() -> None:
     assert decodificadores_para("hevc", ordem) == ordem
     assert decodificadores_para("h264", ordem) == ("h264_d3d11va", "h264_qsv", "h264")
     assert decodificadores_para("h264", ("hevc",)) == ("h264",)
+
+
+# --- tamanho_da_deteccao ----------------------------------------------------
+
+
+def test_tamanho_da_deteccao() -> None:
+    assert tamanho_da_deteccao(1280, 720, 640) == (640, 360)
+    assert tamanho_da_deteccao(1280, 720, 960) == (960, 540)
+    assert tamanho_da_deteccao(704, 480, 640) == (640, 436)
+    assert tamanho_da_deteccao(2304, 2592, 640) == (568, 640)
+    # Já do tamanho do modelo, ou menor: o próprio quadro.
+    assert tamanho_da_deteccao(640, 360, 640) is None
+    assert tamanho_da_deteccao(352, 240, 640) is None
+    assert tamanho_da_deteccao(1280, 720, 0) is None

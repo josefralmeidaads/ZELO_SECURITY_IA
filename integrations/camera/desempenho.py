@@ -18,6 +18,7 @@ Só stdlib: este módulo é testado sem PyAV, torch nem OpenCV
 | `CAMERA_VEICULO_EXIGE_MOVIMENTO`| desligado  | veículo que nunca andou não avisa            |
 | `CAMERA_VIDEO_FPS`              | 0 (todos)  | quadros/s do vídeo para quem assiste (§41)   |
 | `CAMERA_DETECCAO_SUBSTREAM`     | desligado  | detecção pelo secundário do DVR (§35)        |
+| `CAMERA_DETECCAO_NO_TAMANHO_DO_MODELO` | desligado | quadro já no tamanho do YOLO (E3.2) |
 | `CAMERA_YOLO_RESERVA_S`         | 0 (nunca)  | YOLO sem câmera sai da memória (E4)          |
 | `CAMERA_YOLO_RESERVA_TORCH`     | desligado  | inclui o YOLO do torch/CUDA na soltura (E4)  |
 """
@@ -121,6 +122,29 @@ class AgendaDeDeteccao:
             ativa=max(0.5, numero("CAMERA_DETECCAO_ATIVA", 8.0, ambiente)),
             folga_s=max(0.0, numero("CAMERA_DETECCAO_FOLGA_S", 5.0, ambiente)),
         )
+
+
+# --- O quadro no tamanho do modelo (E3.2) -------------------------------------
+
+
+def tamanho_da_deteccao(largura: int, altura: int, lado_maior: int) -> tuple[int, int] | None:
+    """(largura, altura) em que o quadro já chega ao YOLO; `None` = o próprio.
+
+    O YOLO reduz o quadro até o lado maior caber em `lado_maior` (640 no
+    notebook) antes de inferir. Convertido direto nesse tamanho, numa passada
+    do swscale, o quadro de 1280x720 vira 640x360: a conversão para BGR
+    trabalha com 1/4 dos pixels, e o redimensionamento do ultralytics não
+    acontece — a entrada da rede é a mesma. Lados pares, como o swscale gosta.
+    Quadro menor que o modelo não cresce.
+    """
+    maior = max(largura, altura)
+    if lado_maior <= 0 or maior <= lado_maior:
+        return None
+    escala = lado_maior / maior
+    return (
+        max(2, round(largura * escala / 2) * 2),
+        max(2, round(altura * escala / 2) * 2),
+    )
 
 
 # --- Vídeo do painel com menos quadros (§41) ----------------------------------
