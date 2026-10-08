@@ -237,3 +237,94 @@ test('um painel pausado e outro assistindo: o vídeo continua para quem assiste'
     await falsa.encerrar()
   }
 })
+
+/** A ponte de mentira que responde ao pedido da foto do mosaico (E5). */
+async function ponteComFoto(jpeg: string | null): Promise<{
+  url: string
+  pedidos: () => number
+  encerrar(): Promise<void>
+}> {
+  const servidor = Fastify()
+  await servidor.register(websocket)
+  let pedidos = 0
+  servidor.get(
+    '/fluxo',
+    { websocket: true },
+    (socket: SocketDaPonte & { send(texto: string): void }) => {
+      socket.on('message', (dados: unknown) => {
+        const pedido = JSON.parse(String(dados)) as {
+          tipo: string
+          pedido?: number
+        }
+        if (pedido.tipo !== 'miniatura') return
+        pedidos += 1
+        socket.send(
+          JSON.stringify({ tipo: 'miniatura', pedido: pedido.pedido, jpeg }),
+        )
+      })
+    },
+  )
+  const endereco = await servidor.listen({ host: '127.0.0.1', port: 0 })
+  return {
+    url: `${endereco.replace(/^http/, 'ws')}/fluxo`,
+    pedidos: () => pedidos,
+    encerrar: () => servidor.close(),
+  }
+}
+
+test('a foto do mosaico nunca abre a câmera: sem conexão, não há foto', async () => {
+  const falsa = await ponteFalsa()
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    assert.equal(await ponte.miniatura(), undefined)
+    await new Promise((pronto) => setTimeout(pronto, 50))
+    assert.deepEqual(falsa.recebidas, [])
+  } finally {
+    await falsa.encerrar()
+  }
+})
+
+test('a foto do mosaico vem da ponte e serve a quem pedir nos 2 s seguintes', async () => {
+  const falsa = await ponteComFoto(
+    Buffer.from([0xff, 0xd8, 1]).toString('base64'),
+  )
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    const sair = ponte.assistir(painel())
+    // Abrindo: espera a conexão antes do primeiro pedido.
+    let foto: Buffer | undefined
+    for (let volta = 0; volta < 200 && foto === undefined; volta += 1) {
+      foto = await ponte.miniatura()
+      if (foto === undefined) {
+        await new Promise((pronto) => setTimeout(pronto, 5))
+      }
+    }
+    assert.deepEqual(foto, Buffer.from([0xff, 0xd8, 1]))
+    const [deNovo, outra] = await Promise.all([
+      ponte.miniatura(),
+      ponte.miniatura(),
+    ])
+    assert.deepEqual(deNovo, foto)
+    assert.deepEqual(outra, foto)
+    assert.equal(falsa.pedidos(), 1)
+    sair()
+  } finally {
+    await falsa.encerrar()
+  }
+})
+
+test('sem detecção na ponte, a foto do mosaico não existe', async () => {
+  const falsa = await ponteComFoto(null)
+  const ponte = new PonteDaCamera(falsa.url)
+  try {
+    const sair = ponte.assistir(painel())
+    for (let volta = 0; volta < 200 && falsa.pedidos() === 0; volta += 1) {
+      assert.equal(await ponte.miniatura(), undefined)
+      await new Promise((pronto) => setTimeout(pronto, 5))
+    }
+    assert.ok(falsa.pedidos() >= 1)
+    sair()
+  } finally {
+    await falsa.encerrar()
+  }
+})

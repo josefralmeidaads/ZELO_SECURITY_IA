@@ -170,6 +170,31 @@ export function registrarRotaDaCamera(
     },
   )
 
+  /**
+   * A foto do mosaico do console do `essencial` (spec E5): o último quadro
+   * que a detecção da câmera viu. O console pede a cada 3 s, só com o mosaico
+   * na tela — daí o log só de aviso para cima. Câmera fechada não abre por
+   * isto: 404, e o console mostra "fechada".
+   */
+  servidor.get<{ Params: { id: string } }>(
+    '/camera/miniatura/:id',
+    { logLevel: 'warn' },
+    async (requisicao, resposta) => {
+      const camera = cameras.ponte(requisicao.params.id)
+      const jpeg = camera === undefined ? undefined : await camera.miniatura()
+      if (jpeg === undefined) {
+        return resposta.status(404).send({
+          codigo: 'sem_miniatura',
+          mensagem: 'Câmera fechada ou sem detecção agora.',
+        })
+      }
+      return resposta
+        .header('content-type', 'image/jpeg')
+        .header('cache-control', 'no-store')
+        .send(jpeg)
+    },
+  )
+
   /** A foto de uma amostra da biometria — o `src` da tela Biometria. */
   servidor.get<{ Params: { id: string } }>(
     '/camera/biometria/:id',

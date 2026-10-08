@@ -140,6 +140,14 @@ INTERVALO_DA_COLETA_S = 0.35
 ROSTOS_NA_COLETA = 15
 ROUPAS_NA_COLETA = 12
 QUALIDADE_DA_COLETA = 0.5
+
+# A foto do mosaico do console do `essencial` (spec E5): o último quadro da
+# detecção, reduzido a esta largura, em JPEG. Quadro mais velho que isto não
+# vale (a detecção parou): o console mostra "sem imagem" em vez de uma cena
+# antiga como se fosse de agora.
+LARGURA_DA_MINIATURA = 640
+QUALIDADE_DA_MINIATURA = 70
+MINIATURA_VALE_S = 15.0
 ROSTO_PARECIDO = 0.9
 ROUPA_PARECIDA = 0.93
 
@@ -1106,6 +1114,11 @@ class Transmissao:
         # momento, para virar foto cheia só se for preciso (`_cheio`).
         self._quadro_da_foto: av.VideoFrame | None = None
         self._bgr_cheio = None
+        # O último quadro que a detecção viu, para a foto do mosaico (E5). É o
+        # mesmo array que o laço da detecção já segura até o próximo quadro:
+        # não custa memória a mais, e sai junto com a detecção.
+        self._ultimo_bgr = None
+        self._ultimo_bgr_em = 0.0
 
         self.fase = "conectando"
         self.mensagem = f"conectando à câmera {nome}…"
@@ -2155,6 +2168,7 @@ class Transmissao:
                     # GPU sai agora, na thread em que o decodificador vive.
                     quadro = None
                     marca = self._metricas.anotar("bgr", marca)
+                    self._ultimo_bgr, self._ultimo_bgr_em = bgr, time.monotonic()
                     pessoas, veiculos = self._inferir(modelo, bgr)
                     self._metricas.anotar("track", marca)
                     self._deteccoes.append(time.monotonic())
@@ -2235,6 +2249,7 @@ class Transmissao:
                 _DETECTANDO.discard(self)
             _AGENDA.esquecer(self)
             self._soltar_quadro_da_foto()
+            self._ultimo_bgr = None
             self._pessoas = []
             self._veiculos = []
             self._trilhas = None
@@ -2242,6 +2257,30 @@ class Transmissao:
             # De volta à reserva, e não solto: ver `_YoloEmprestado`.
             del modelo
             _devolver_yolo(emprestado)
+
+    def miniatura(self, agora: float | None = None) -> bytes | None:
+        """O último quadro da detecção em JPEG pequeno — a foto do mosaico do
+        console do `essencial` (spec E5), pedida pela API a cada poucos
+        segundos, e só com o mosaico na tela.
+
+        Sem detecção rodando (câmera só com vídeo, ou parada) ou com o quadro
+        velho, nada: a foto nunca liga a câmera nem o YOLO. Chamada da thread
+        dos pedidos; o array não é alterado por ninguém depois de pronto.
+        """
+        bgr = self._ultimo_bgr
+        agora = time.monotonic() if agora is None else agora
+        if bgr is None or agora - self._ultimo_bgr_em > MINIATURA_VALE_S:
+            return None
+        import cv2
+
+        altura, largura = bgr.shape[:2]
+        if largura > LARGURA_DA_MINIATURA:
+            nova_altura = max(2, round(altura * LARGURA_DA_MINIATURA / largura))
+            bgr = cv2.resize(
+                bgr, (LARGURA_DA_MINIATURA, nova_altura), interpolation=cv2.INTER_AREA
+            )
+        ok, jpeg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, QUALIDADE_DA_MINIATURA])
+        return jpeg.tobytes() if ok else None
 
     def _cheio(self, bgr):  # noqa: ANN001, ANN202
         """O quadro em tamanho original, para virar foto (E3.2).

@@ -206,6 +206,14 @@ const SEGURAR_SEGUINDO_MS = 10 * 60_000
 const MAXIMO_DE_PENDENTES = 20
 
 /**
+ * A foto do mosaico do console do `essencial` (spec E5): a mesma serve a quem
+ * pedir dentro deste prazo — o PC e o celular olhando juntos pedem uma só à
+ * ponte. E quanto se espera por ela antes de desistir.
+ */
+const MINIATURA_VALE_MS = 2_000
+const PRAZO_DA_MINIATURA_MS = 2_000
+
+/**
  * Um socket só com a ponte da câmera, aberto enquanto houver espectador.
  *
  * **Um, e não um por aba.** A ponte abre uma sessão com a câmera por conexão
@@ -262,6 +270,14 @@ export class PonteDaCamera implements ControleDaCamera {
    * ponte. A detecção não muda: só o encode e o desenho no navegador.
    */
   #fpsDoVideo: number | undefined
+  /** A última foto do mosaico (E5) e os pedidos dela esperando a ponte. */
+  #miniatura: { jpeg: Buffer; em: number } | undefined
+  #miniaturaEmCurso: Promise<Buffer | undefined> | undefined
+  readonly #pedidosDeMiniatura = new Map<
+    number,
+    (jpeg: Buffer | undefined) => void
+  >()
+  #proximoPedido = 1
 
   /**
    * Nasce sem ouvintes: o `ProcessarEnunciado` precisa dela (o PTZ por voz)
@@ -408,6 +424,42 @@ export class PonteDaCamera implements ControleDaCamera {
       this.#socket?.readyState === WebSocket.OPEN &&
       this.situacao?.fase === 'ao_vivo'
     )
+  }
+
+  /**
+   * A foto do mosaico do console (spec E5): o último quadro que a detecção
+   * viu, em JPEG pequeno. **Nunca abre a câmera**: sem conexão com a ponte
+   * (ninguém assiste e ela não está na vigilância), ou sem detecção rodando,
+   * não há foto — `undefined`.
+   */
+  miniatura(agora = Date.now()): Promise<Buffer | undefined> {
+    const guardada = this.#miniatura
+    if (guardada !== undefined && agora - guardada.em < MINIATURA_VALE_MS) {
+      return Promise.resolve(guardada.jpeg)
+    }
+    if (this.#socket?.readyState !== WebSocket.OPEN) {
+      return Promise.resolve(undefined)
+    }
+    if (this.#miniaturaEmCurso !== undefined) return this.#miniaturaEmCurso
+    const pedido = this.#proximoPedido
+    this.#proximoPedido += 1
+    const emCurso = new Promise<Buffer | undefined>((resolver) => {
+      const prazo = setTimeout(() => {
+        this.#pedidosDeMiniatura.delete(pedido)
+        resolver(undefined)
+      }, PRAZO_DA_MINIATURA_MS)
+      this.#pedidosDeMiniatura.set(pedido, (jpeg) => {
+        clearTimeout(prazo)
+        this.#pedidosDeMiniatura.delete(pedido)
+        if (jpeg !== undefined) this.#miniatura = { jpeg, em: Date.now() }
+        resolver(jpeg)
+      })
+    }).finally(() => {
+      this.#miniaturaEmCurso = undefined
+    })
+    this.#miniaturaEmCurso = emCurso
+    this.#mandar({ tipo: 'miniatura', pedido })
+    return emCurso
   }
 
   /** A câmera saiu da lista: solta a sessão, a vigilância e os pedidos. */
@@ -743,6 +795,11 @@ export class PonteDaCamera implements ControleDaCamera {
     this.#seguindo = false
     // A próxima conexão nasce com vídeo, e quem entrar primeiro decide.
     this.#semVideo = false
+    // Câmera fechada não guarda foto (E4/E5); quem esperava, desiste agora.
+    this.#miniatura = undefined
+    for (const responder of [...this.#pedidosDeMiniatura.values()]) {
+      responder(undefined)
+    }
     socket?.close()
   }
 
@@ -779,10 +836,25 @@ export class PonteDaCamera implements ControleDaCamera {
       veiculos?: unknown
       naPorta?: unknown
       naInvasao?: unknown
+      pedido?: unknown
     }
     try {
       evento = JSON.parse(texto) as typeof evento
     } catch {
+      return
+    }
+
+    // A foto do mosaico (E5) é resposta a um pedido daqui: não vai ao painel.
+    if (evento.tipo === 'miniatura') {
+      const responder =
+        typeof evento.pedido === 'number'
+          ? this.#pedidosDeMiniatura.get(evento.pedido)
+          : undefined
+      responder?.(
+        typeof evento.jpeg === 'string' && evento.jpeg !== ''
+          ? Buffer.from(evento.jpeg, 'base64')
+          : undefined,
+      )
       return
     }
 

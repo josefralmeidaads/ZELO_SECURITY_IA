@@ -298,6 +298,16 @@ class Gerente:
             transmissao.parar()
 
 
+def _miniatura_em_base64(transmissao: Any) -> str | None:  # noqa: ANN401
+    """A foto do mosaico, pronta para o JSON — ou nada, sem derrubar ninguém."""
+    try:
+        jpeg = transmissao.miniatura()
+    except Exception as erro:  # noqa: BLE001 — a foto do mosaico não vale a conexão
+        print(f"[camera] a foto do mosaico falhou: {erro}")
+        return None
+    return base64.b64encode(jpeg).decode("ascii") if jpeg else None
+
+
 def atender(gerente: Gerente, conexao: ServerConnection) -> None:
     """Uma conexão em `/fluxo`: quadros descendo, pedidos subindo.
 
@@ -406,6 +416,18 @@ def atender(gerente: Gerente, conexao: ServerConnection) -> None:
                     except ValueError:
                         continue
                     transmissao.analisar_foto(pedido["id"][:40], jpeg)
+                elif pedido.get("tipo") == "miniatura" and isinstance(pedido.get("pedido"), int):
+                    # A foto do mosaico do console (spec E5): só para quem
+                    # pediu, e nunca derruba a conexão.
+                    espectador.entregar(
+                        protocolo.evento(
+                            {
+                                "tipo": "miniatura",
+                                "pedido": pedido["pedido"],
+                                "jpeg": _miniatura_em_base64(transmissao),
+                            }
+                        )
+                    )
                 elif (
                     pedido.get("tipo") == "identidade"
                     and isinstance(pedido.get("trilha"), int)
