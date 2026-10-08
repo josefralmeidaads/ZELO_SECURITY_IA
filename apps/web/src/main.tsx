@@ -1,9 +1,21 @@
-import { StrictMode } from 'react'
+import type { PerfilDeMaquina } from '@zelo/contracts'
+import { StrictMode, Suspense, lazy, useCallback, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { App } from './App.js'
 import { Porteiro } from './Inicio.js'
+import { guardarPerfil, perfilGuardado, qualPainel } from './qual-painel.js'
 import './estilos.css'
+
+/**
+ * Cada painel no seu pedaço do build (spec E5): o console do `essencial` não
+ * carrega o HUD (`packages/ui/src/hud/`, o Core, as brasas, o anel), e o
+ * painel de sempre não carrega o console. O navegador baixa e roda só o que
+ * vai mostrar.
+ */
+const App = lazy(async () => ({ default: (await import('./App.js')).App }))
+const Console = lazy(async () => ({
+  default: (await import('./essencial/Console.js')).Console,
+}))
 
 const raiz = document.getElementById('raiz')
 if (raiz === null) {
@@ -18,10 +30,29 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   })
 }
 
+function Raiz(): React.JSX.Element {
+  const [perfil, setPerfil] = useState(perfilGuardado)
+  const aoSaberOPerfil = useCallback((novo: PerfilDeMaquina | null) => {
+    guardarPerfil(novo)
+    setPerfil(novo)
+  }, [])
+  return (
+    <Porteiro aoSaberOPerfil={aoSaberOPerfil}>
+      <Suspense
+        fallback={
+          <p className="rotulo-hud p-6" role="status">
+            carregando o painel…
+          </p>
+        }
+      >
+        {qualPainel(perfil) === 'console' ? <Console /> : <App />}
+      </Suspense>
+    </Porteiro>
+  )
+}
+
 createRoot(raiz).render(
   <StrictMode>
-    <Porteiro>
-      <App />
-    </Porteiro>
+    <Raiz />
   </StrictMode>,
 )

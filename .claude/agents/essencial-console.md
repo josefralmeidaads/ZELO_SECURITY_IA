@@ -15,9 +15,12 @@ Fastify + DDD). Antes de mexer:
 
 ## Regras do console
 
-- Segunda entrada do Vite (`essencial.html`), no mesmo build. Os outros
-  perfis continuam abrindo o painel de hoje.
-- **Nenhum import de `packages/ui/src/hud/`** no console. Confira no bundle.
+- O console mora em `apps/web/src/essencial/` e entra por `import()`
+  dinâmico no `main.tsx`, escolhido pelo perfil (`qual-painel.ts`); os outros
+  perfis continuam abrindo o painel de hoje. Não volte a uma segunda entrada
+  do Vite sem motivo novo (spec E5, "Implementado").
+- **Nenhum import de `packages/ui/src/hud/` nem do `App.tsx`** no console. O
+  `vite build` confere (`consoleSemHud`) e diz o tamanho.
 - Nada anima em repouso: sem `requestAnimationFrame` parado, sem animação CSS
   infinita, sem `backdrop-filter`.
 - Vídeo só sob demanda, pausa no `visibilitychange`, fecha sozinho (E6).

@@ -62,17 +62,34 @@ const NESTA_MAQUINA = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(
  */
 export function Porteiro({
   children,
+  aoSaberOPerfil,
 }: {
   children: React.ReactNode
+  /**
+   * O perfil com que o Zelo subiu (`emVigor`), dito antes de liberar: é por
+   * ele que a página escolhe o console do `essencial` ou o painel de sempre
+   * (spec E5). Sem resposta da API, não é chamado.
+   */
+  aoSaberOPerfil?: (perfil: PerfilDeMaquina | null) => void
 }): React.JSX.Element {
   const [liberado, setLiberado] = useState(false)
   const liberar = useCallback(() => {
     setLiberado(true)
   }, [])
-  return liberado ? <>{children}</> : <Espera aoLiberar={liberar} />
+  return liberado ? (
+    <>{children}</>
+  ) : (
+    <Espera aoLiberar={liberar} aoSaberOPerfil={aoSaberOPerfil} />
+  )
 }
 
-function Espera({ aoLiberar }: { aoLiberar: () => void }): React.JSX.Element {
+function Espera({
+  aoLiberar,
+  aoSaberOPerfil,
+}: {
+  aoLiberar: () => void
+  aoSaberOPerfil: ((perfil: PerfilDeMaquina | null) => void) | undefined
+}): React.JSX.Element {
   const socket = useRef<WebSocket | undefined>(undefined)
   const [estado, setEstado] = useState<Estado | undefined>()
   const [falha, setFalha] = useState<string | undefined>()
@@ -103,8 +120,9 @@ function Espera({ aoLiberar }: { aoLiberar: () => void }): React.JSX.Element {
         }
         const novo = evento.data
         if (novo.aguardando !== true) {
-          // Tudo no ar (ou um `pnpm dev` comum): o painel de sempre.
+          // Tudo no ar (ou um `pnpm dev` comum): o painel do perfil.
           clearTimeout(desistir)
+          aoSaberOPerfil?.(novo.emVigor)
           aoLiberar()
           return
         }
@@ -135,7 +153,7 @@ function Espera({ aoLiberar }: { aoLiberar: () => void }): React.JSX.Element {
       clearTimeout(desistir)
       socket.current?.close()
     }
-  }, [aoLiberar])
+  }, [aoLiberar, aoSaberOPerfil])
 
   const pedir = useCallback((pedido: PedidoDaMaquina) => {
     if (socket.current?.readyState === WebSocket.OPEN) {

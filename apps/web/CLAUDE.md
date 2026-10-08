@@ -78,7 +78,15 @@ Componentes shadcn vivem em `packages/ui` e são consumidos daqui. **Não instal
 ## Console do perfil essencial (2026-10-08)
 
 No `essencial` (o notebook do cliente MR Despachante) o painel vira um
-**console**: segunda entrada do Vite no mesmo build, sem nada de
-`packages/ui/src/hud/`, sem animação em repouso, vídeo só sob demanda e
-mosaico de fotos. Spec: `docs/essencial/specs/E5-console.md` e `E6-video.md`.
-Os outros perfis continuam com o painel de sempre.
+**console** (`src/essencial/`): sem nada de `packages/ui/src/hud/`, sem
+animação em repouso, vídeo só sob demanda e mosaico de fotos. Spec:
+`docs/essencial/specs/E5-console.md` e `E6-video.md`. Os outros perfis
+continuam com o painel de sempre.
+
+- **Quem escolhe é o `main.tsx`**, pelo perfil que o `Porteiro` lê do
+  `/maquina` (`qual-painel.ts`); `?painel=console|completo` passa por cima.
+  `App` e `Console` entram por `import()` dinâmico: pedaços separados do
+  build. **Não importe nada do `App.tsx` nem do `hud/` em `src/essencial/`**
+  — o `vite build` avisa (`consoleSemHud`, `vite.config.ts`).
+- Componente novo que o console reaproveita (câmera, avisos, config.) não
+  pode importar o HUD nem animar em repouso.

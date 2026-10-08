@@ -14,13 +14,53 @@ avisos, config. câmera, áudio e máquina).
 
 ## O que é
 
-Uma segunda entrada do Vite (`apps/web/essencial.html` +
-`src/essencial/main.tsx`), compilada no mesmo `dist`. O `dev.mjs` e o
-`painel-compilado.mjs` servem essa entrada no `/` quando o perfil é
-`essencial` — no PC e no celular. Nos outros perfis, nada muda.
+~~Uma segunda entrada do Vite (`apps/web/essencial.html`)~~ — ver
+"Implementado": o mesmo `index.html`, com o painel e o console em pedaços
+separados do build (`import()` dinâmico), escolhidos pelo perfil. Nos outros
+perfis, nada muda.
 
 **O pacote do console não importa nada de `packages/ui/src/hud/`** — o teste é
 o tamanho do bundle e a ausência desses módulos nele.
+
+## Implementado (branch `mr_despachante_essencial_v2`, 2026-10-08)
+
+- **Escolha do painel** (`src/main.tsx`, `src/qual-painel.ts`): o `Porteiro`
+  já abre o `/maquina` para saber se o Zelo espera a escolha do perfil; agora
+  diz também com que perfil ele subiu (`emVigor`). `essencial` → console;
+  qualquer outro → o painel de sempre. Sem resposta da API, vale o último
+  perfil visto neste navegador. `?painel=console` e `?painel=completo`
+  passam por cima (testar o console no PC de casa; depurar no cliente).
+- **Por que não uma segunda entrada do Vite:** com `import()` dinâmico, o
+  console e o painel são pedaços separados do mesmo build, e a escolha
+  funciona igual no Vite de desenvolvimento, no compilado do Zelo leve, no
+  celular e pelo Tailscale — sem mexer em quem serve a página (`dev.mjs`,
+  `painel-compilado.mjs`) nem no push, que abre `/?foto=`.
+- **Sem HUD:** `packages/ui` marcado `"sideEffects": false`, para o `cn` e o
+  `BadgeDeVoz` não puxarem o resto do índice. O `vite.config.ts` confere a
+  cada build (`consoleSemHud`): segue os imports do pedaço do console e diz
+  `[zelo] console do essencial: N arquivo(s), X KB de JavaScript, sem o HUD`
+  — ou avisa com a lista do que veio do `hud/`. Aviso, nunca erro.
+- **Telas** (`src/essencial/`): início (alarme, câmeras com "vigiando" e
+  "ao vivo", as 8 últimas passagens com foto — `use-ultimas-passagens.ts`,
+  um socket só), câmeras (mosaico de **fotos**, `MosaicoDeFotos.tsx`, a cada
+  3 s e só com a aba à vista), ao vivo (`Camera` com `economizarVideo` e
+  `idInicial`, a tocada no mosaico), avisos (`Notificacoes`, com as regras),
+  config. câmera, áudio e máquina (só no notebook, com o link para o painel
+  completo). A foto do push abre numa `Janela` opaca (sem véu, sem animação).
+- **`use-console.ts`:** o `/eventos` sem microfone, escuta, conversa,
+  memória, frases e autorização da nuvem. Fica o diagnóstico (alarme, perfil),
+  a voz ativa, a internet, a saída de áudio e o aviso falado no celular (no
+  notebook ele já saiu nas caixas). Perfil trocado na tela "máquina": uma
+  faixa oferece abrir o painel do perfil novo — sem recarregar sozinho.
+- **Foto do mosaico:** `/camera/miniatura/:id` (API) ← `{tipo:"miniatura"}`
+  (ponte): o último quadro da detecção em JPEG de 640 px, cache de 2 s na API,
+  pedidos do PC e do celular juntos viram um. Câmera fechada não abre por
+  isso (404, "fechada"). Testes: `test_miniatura.py`,
+  `ponte-da-camera.test.ts`.
+- **Falta:** a prova no notebook (msedge/3d e CPU do Edge perto de 0 na
+  Início; memória do Edge menor que a do painel de hoje), o tamanho do bundle
+  no primeiro build, e o `pnpm verificar` (lint e tipos do console não
+  rodaram aqui).
 
 ## Telas
 

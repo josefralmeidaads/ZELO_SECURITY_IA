@@ -44,12 +44,19 @@ const VIDEO_OCIOSO_MS = 3 * 60_000
 
 export function Camera({
   economizarVideo = false,
+  idInicial,
 }: {
   /**
    * Perfil `essencial` (spec E6): o vídeo pausa com a janela escondida e
    * depois de 3 min sem mexer. O estado, as zonas e os avisos continuam.
    */
   economizarVideo?: boolean
+  /**
+   * A câmera que abre primeiro, no lugar da principal — a tocada no mosaico
+   * de fotos do console (spec E5). Ausente, ou de uma câmera que não existe
+   * mais: a principal, como sempre.
+   */
+  idInicial?: string
 } = {}): React.JSX.Element {
   const tela = useRef<HTMLCanvasElement>(null)
   const moldura = useRef<HTMLDivElement>(null)
@@ -87,10 +94,15 @@ export function Camera({
   const [escolhida, setEscolhida] = useState<
     { id: string; principal: string | undefined } | undefined
   >()
+  const inicial = cameras.estado?.cameras.some(
+    (camera) => camera.id === idInicial,
+  )
+    ? idInicial
+    : undefined
   const alvoId =
     escolhida !== undefined && escolhida.principal === principal?.id
       ? escolhida.id
-      : principal?.id
+      : (inicial ?? principal?.id)
   const ativa = cameras.estado?.cameras.find((camera) => camera.id === alvoId)
   const carregouLista = cameras.estado !== undefined
   // A aba "todas": o mosaico com cada câmera num azulejo. Com ela aberta,
